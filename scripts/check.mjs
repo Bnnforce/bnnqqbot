@@ -2133,6 +2133,63 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 62. 模块质量：清单规范、不越界 import、走 ctx.base ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd, existsSync: ex, statSync: st } = await import('node:fs');
+    const problems44 = [];
+
+    const dirs = rd(j(ROOT, 'modules'))
+      .filter((n) => !n.startsWith('_') && !n.endsWith('.md'))
+      .filter((n) => {
+        try { return st(j(ROOT, 'modules', n)).isDirectory(); } catch { return false; }
+      });
+
+    if (dirs.length < 10) problems44.push('模块数异常少（' + dirs.length + '）');
+
+    for (const d of dirs) {
+      const dir = j(ROOT, 'modules', d);
+      const propFile = j(dir, 'module.prop');
+      const idx = j(dir, 'index.mjs');
+
+      if (!ex(propFile)) { problems44.push(d + ' 缺 module.prop'); continue; }
+      if (!ex(idx)) { problems44.push(d + ' 缺 index.mjs'); continue; }
+
+      const prop = readFileSync(propFile, 'utf8');
+      const get = (k) => {
+        for (const line of prop.split('\n')) {
+          if (line.startsWith(k + '=')) return line.slice(k.length + 1);
+        }
+        return '';
+      };
+      const id = get('id').trim();
+      const name = get('name').trim();
+      const version = get('version').trim();
+
+      if (!id) problems44.push(d + ' 缺 id');
+      else if (id !== d) problems44.push(d + ' 的 id 与目录名不一致');
+      if (!name) problems44.push(d + ' 缺 name');
+      if (!/^\d+\.\d+\.\d+/.test(version)) problems44.push(d + ' version 非语义化');
+
+      const src = readFileSync(idx, 'utf8');
+      // 模块在 Bot/modules 下，不能 import 插件内部路径
+      if (/from '\.\.\/\.\.\//.test(src)) problems44.push(d + ' import 了宿主路径');
+      if (!/register\s*\(\s*ctx\s*\)/.test(src)) problems44.push(d + ' 缺 register(ctx)');
+
+      // example-ping 是给新模块抄的示例，允许不碰 ctx.base
+      if (d !== 'example-ping' && !src.includes('ctx.base')) {
+        problems44.push(d + ' 没用 ctx.base');
+      }
+    }
+
+    if (problems44.length === 0) pass('module-quality', dirs.length + ' 个模块清单规范、无越界 import');
+    else fail('module-quality', problems44.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('module-quality', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
