@@ -23,7 +23,7 @@
 模块原来这样返回错误：
 
 ```
-群记忆读取失败：ENOENT: no such file or directory, open '/sdcard/...'
+群记忆读取失败：ENOENT: no such file or directory, open '<数据目录>/...'
 ```
 
 用户看不懂。新增 `friendlyError()`：
