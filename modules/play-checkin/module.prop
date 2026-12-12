@@ -1,0 +1,6 @@
+id=play-checkin
+name=每日签到
+version=1.0.0
+apiVersion=1
+description=每天签到拿积分，连续签到有额外奖励
+author=Bnnforce

@@ -1,0 +1,6 @@
+id=nar-chronicle
+name=群史
+version=1.0.0
+apiVersion=1
+description=读最近的群史叙述（命令 /群史，工具 read_group_chronicle）
+author=Bnnforce

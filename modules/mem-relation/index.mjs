@@ -1,0 +1,167 @@
+/**
+ * mem-relation — 群内关系档案
+ *
+ * 数据来自基础层管道自动累积的互动表（`relations/interactions/<gid>.json`）：
+ * 每对成员一条记录，含 closeness（亲近度 0~1）、interactions（互动次数）、
+ * sync（同步度）、tension（张力）。
+ *
+ * 命令：
+ *   /关系 [@某人]   看自己与某人的关系
+ *   /关系榜        本群最亲近的几对
+ */
+
+/** 亲密度分档（纯展示用） */
+const TIERS = [
+  { min: 0.7, label: '很亲近' },
+  { min: 0.45, label: '挺熟' },
+  { min: 0.2, label: '有过交流' },
+  { min: 0, label: '基本没互动' },
+];
+
+function tierOf(closeness) {
+  const v = Number(closeness) || 0;
+  for (const t of TIERS) if (v >= t.min) return t.label;
+  return '基本没互动';
+}
+
+function pct(v) {
+  return Math.round((Number(v) || 0) * 100) + '%';
+}
+
+export default {
+  id: 'mem-relation',
+  name: '群内关系',
+  version: '1.0.0',
+
+  register(ctx) {
+    const R = ctx.base.kinds.relations;
+    const M = ctx.base.kinds.members;
+
+    /**
+     * 成员台账转 [{openid, name}]。
+     *
+     * 台账形状是 `{version, gid, members: {uid: {name, ...}}}` ——
+     * 直接 Object.values 会拿到 version/gid 而不是成员（踩过）。
+     */
+    const rosterOf = (groupId) => {
+      try {
+        const ledger = M.readMembers(ctx.base.deps, groupId);
+        const table = ledger && ledger.members && typeof ledger.members === 'object' ? ledger.members : {};
+        return Object.entries(table).map(([openid, v]) => ({
+          openid,
+          name: String(v && v.name ? v.name : ''),
+        }));
+      } catch {
+        return [];
+      }
+    };
+
+    /** 从成员台账反查昵称 */
+    const nameOf = (groupId, uid) => {
+      const hit = rosterOf(groupId).find((x) => x.openid === String(uid));
+      return hit ? hit.name : '';
+    };
+
+    /** 从 @mention 或纯文本里取目标 uid */
+    const targetOf = (c) => {
+      // 官方 SDK ctx：mentions 里有被 @ 的人
+      const mentions = c?.message?.mentions;
+      if (Array.isArray(mentions) && mentions.length > 0) {
+        const first = mentions.find((m) => m && m.is_you !== true) ?? mentions[0];
+        const id = String(first?.member_openid ?? first?.id ?? '');
+        if (id) return id;
+      }
+      // 扁平 ctx：文本里可能是名字
+      const text = String(c?.text ?? '').replace(/^\/关系\s*/, '').replace(/^@\S+\s*/, '').trim();
+      if (!text || !c?.groupId) return '';
+      const hit = rosterOf(c.groupId).find((x) => x.name === text);
+      return hit ? hit.openid : '';
+    };
+
+    ctx.command({
+      name: ['关系', 'relation'],
+      description: '看你和某人的关系；不指定人就看本群最亲近的几对',
+      async run(c) {
+        const groupId = String(c?.groupId ?? '');
+        if (!groupId) return '关系只能在群里看。';
+        const selfId = String(c?.senderId ?? '');
+        const targetId = targetOf(c);
+
+        // 不带人 → 排行榜
+        if (!targetId) {
+          const rows = R.relationsOf(ctx.base.deps, groupId, selfId, 5);
+          if (!rows || rows.length === 0) return '这个群还没有关系记录，多聊几句就有了。';
+          const lines = rows.map((x) => {
+            const uid = String(x.peer ?? '');
+            const name = nameOf(groupId, uid) || uid.slice(0, 8);
+            return '· ' + name + '：' + tierOf(x.closeness) + '（' + pct(x.closeness) + '，' + (x.interactions ?? 0) + ' 次）';
+          });
+          return '你在本群最亲近的：\n' + lines.join('\n');
+        }
+
+        // 带人 → 和这个人的关系
+        const rows = R.relationsOf(ctx.base.deps, groupId, selfId, 200);
+        const hit = (rows ?? []).find((x) => String(x.peer ?? '') === targetId);
+        const name = nameOf(groupId, targetId) || targetId.slice(0, 8);
+        if (!hit) return '你和「' + name + '」还没有互动记录。';
+        const parts = [tierOf(hit.closeness) + '（' + pct(hit.closeness) + '）'];
+        parts.push('聊过 ' + (hit.interactions ?? 0) + ' 次');
+        if (Number(hit.tension) > 0) parts.push('有点张力');
+        return '你和「' + name + '」：' + parts.join('，') + '。';
+      },
+    });
+
+    ctx.command({
+      name: ['关系榜'],
+      description: '本群最亲近的几对',
+      async run(c) {
+        const groupId = String(c?.groupId ?? '');
+        if (!groupId) return '关系榜只能在群里看。';
+        const table = R.readInteractions(ctx.base.deps, groupId);
+        const items = Object.entries(table ?? {})
+          .map(([key, v]) => {
+            const [a, b] = String(key).split('|');
+            return { a, b, closeness: Number(v?.closeness) || 0, interactions: Number(v?.interactions) || 0 };
+          })
+          .filter((x) => x.a && x.b)
+          .sort((x, y) => y.closeness - x.closeness)
+          .slice(0, 5);
+        if (items.length === 0) return '本群还没有关系记录。';
+        const lines = items.map((x, i) => {
+          const na = nameOf(groupId, x.a) || x.a.slice(0, 6);
+          const nb = nameOf(groupId, x.b) || x.b.slice(0, 6);
+          return (i + 1) + '. ' + na + ' × ' + nb + '：' + tierOf(x.closeness) + '（' + x.interactions + ' 次）';
+        });
+        return '本群最亲近的：\n' + lines.join('\n');
+      },
+    });
+
+    ctx.tool({
+      name: 'read_group_relation',
+      description: '读取群内某人的关系档案（亲密度、互动次数、张力），或列出本群最亲近的几对。',
+      parameters: {
+        group_id: { type: 'string', required: true, description: '群 OpenID' },
+        user_id: { type: 'string', description: '要查的人的 OpenID；不填则返回本群最亲近的几对' },
+      },
+      async run({ group_id, user_id }) {
+        const groupId = String(group_id ?? '');
+        if (!groupId) return { ok: false, error: '缺少 group_id' };
+        if (user_id) {
+          const rows = R.relationsOf(ctx.base.deps, groupId, String(user_id), 5);
+          return { ok: true, user_id: String(user_id), items: rows ?? [] };
+        }
+        const table = R.readInteractions(ctx.base.deps, groupId);
+        const items = Object.entries(table ?? {})
+          .map(([key, v]) => ({ pair: key, closeness: Number(v?.closeness) || 0, interactions: Number(v?.interactions) || 0 }))
+          .sort((a, b) => b.closeness - a.closeness)
+          .slice(0, 10);
+        return { ok: true, group_id: groupId, items };
+      },
+    });
+
+    ctx.prompt({
+      name: 'mem-relation-hint',
+      text: '群里有 /关系 与 /关系榜：数据来自成员之间的互动累积（亲密度 0~100%、互动次数）。',
+    });
+  },
+};

@@ -1,0 +1,309 @@
+# bnnqqbot
+
+> 以官方 `@tencent-connect/dsh-qqbot` 为地基重建的 QQ 机器人插件。
+> 官方有的走官方实现，官方没有的才自创；架构统一、模块化、带完整检测。
+>
+> 与官方的关系：fork 上游 0.5.6，官方 94 个文件全部保留并逐项对齐；
+> 在此之上加了模块系统、记忆/叙事、玩法、面板、检测体系。
+
+> 基于 [腾讯官方 dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)（MIT）的**模块化分支**：
+> QQ 通道 + 模块系统。核心只提供基础设施，玩法与功能以模块扩展。
+
+## 为什么有这个仓库
+
+官方版是干净、活跃、MIT 的 QQ 通道，但没有扩展机制；
+zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
+
+这个分支取两者之长：
+
+| | 官方 | zaofan | **本仓库** |
+|---|---|---|---|
+| 代码量 | 437 KB | 24 MB | **437 KB + 模块层** |
+| 许可 | MIT | AFL-3.0 | **MIT** |
+| 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
+| 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
+| 加功能要改核心 | 要 | 不要 | **不要** |
+
+## 安装
+
+```bash
+# 从本地 tgz
+dsh plugin --profile web add ./dsh-bnnqqbot-1.0.2.tgz
+
+# 或从 npm（发布后）
+dsh plugin --profile web add dsh-bnnqqbot
+```
+
+装完**重启 DSH**（模块和面板在启动时加载）。
+
+配置（`cordis.patch.yml`）：
+
+```yaml
+- id: bnnqqbot
+  name: 'dsh-bnnqqbot'
+  config:
+    appId: '你的 AppID'
+    appSecret: '你的 AppSecret'
+    modulesEnabled: true
+    modulesDefaultEnabled: false
+    replyGate: smart        # all / mention / smart
+```
+
+不填 `appId` / `appSecret` 也行 —— 打开面板扫码绑定。
+
+### 面板入口
+
+左侧栏会有两个：
+
+| 入口 | 用途 |
+|---|---|
+| **QQ 机器人** | 概览、运行诊断、模块启停、扫码绑定 |
+| **记忆管理** | 群记忆、小传、黑话、生日、关系、存档、日志 |
+
+设置页里也有「QQ 机器人」区块（同样内容，方便从设置找）。
+
+## 使用
+
+### 对话
+
+群里 @ 机器人，或私聊（需在面板开白名单）。被 @ 时回复会带上 @ 回敬。
+长回复按句子自动分成多条，像人一样一条条发。
+
+### 内置命令
+
+| 命令 | 说明 | 谁可用 |
+|---|---|---|
+| `/bot-help` | 所有命令 | 按面板的命令权限 |
+| `/bot-ping` | 网络延迟 | 同上 |
+| `/bot-version` | 版本信息 | 同上 |
+| `/bot-me` | 你的 OpenID | 同上 |
+| `/bot-status` | 会话状态 | 同上 |
+| `/new` `/reset` `/clear` | 开新会话 | 同上 |
+| `/compact` | 压缩历史 | 同上 |
+| `/stop` | 中止生成 | 同上 |
+| `/model` | 查看/切换模型 | 同上 |
+| `/preset` | 查看/切换 preset | 同上 |
+| `/unarchive` `/restore` | 取消归档 | 同上 |
+| `/改群名 <名字>` | 给群起别名（也是会话标题来源） | 主人 |
+| `/群名` | 看当前群名 | 所有人 |
+
+### 玩法模块
+
+| 命令 | 说明 |
+|---|---|
+| `/签到` | 每日签到，连签有加成（每日上限 30 分） |
+| `/掷骰 2d6` | 掷骰，支持 `d20` `3d10+2` 等表达式 |
+| `/猜拳 石头` | 猜拳，赢 +2 / 平 0 / 输 -1 |
+| `/抽签` | 每日抽签，签由日期+openid 固定，重抽同一支 |
+| `/抽卡` | 花 30 积分抽奖，奖池含积分与图片 |
+| `/结缘` | 从群成员里抽一位算今日缘分 |
+
+**积分**：所有玩法共用同一本账（`Bot/用户数据/content/points/<openid>.json`），
+换模块积分不丢。
+
+## 配置项（面板可改）
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| `requireMention` | true | 群里是否只回 @ 的消息 |
+| `replyFormat` | text | 对话格式：text 纯文本 / markdown 卡片 |
+| `mentionReply` | true | 被 @ 时是否 @ 回去 |
+| `messageSplit` | true | 长回复是否自动分条 |
+| `messageSplitMax` | 4 | 最多分几条 |
+| `textChunkBytes` | 3500 | 单条上限（UTF-8 字节） |
+| `streaming` | false | 流式输出（仅单聊有效） |
+| `showToolResults` | true | 是否显示工具调用结果 |
+| `messageHandlingMode` | queue | queue 排队 / interrupt 插话 |
+| `access` | — | 私聊/群/命令的开放、白名单、禁用 |
+| `cwd` | — | 工作目录（Bot 根由其推导） |
+| `provider` / `model` / `preset` | — | 模型路由 |
+| `vision` / `sendFile` | — | 图片识别 / 文件发送开关 |
+| `toolsRead` | true | 注册只读工具（28 个） |
+| `toolsWrite` | true | 注册写工具（8 个，会改数据） |
+| `toolsPlay` | true | 注册玩法工具（6 个） |
+| `modulesEnabled` | true | 是否启用模块系统 |
+| `modulesAutoInstall` | true | 首次启动把插件自带模块装到 Bot/modules |
+| `ownerIds` | — | 主人 OpenID（权限判定依据） |
+| `dataRoot` | — | 数据根目录覆盖（留空用 <Bot根>/用户数据） |
+| `modulesDefaultEnabled` | false | 新模块默认是否启用（安全默认关） |
+
+## 数据在哪
+
+```
+Bot/用户数据/
+  _registry.json          路径唯一真相源
+  content/points/         积分账户（所有玩法共用）
+  content/history/        消息存档（按群按天）
+  content/members/        成员台账
+  content/chronicle/      群史
+  content/diary/          日记
+  content/life/           生活流
+  content/modules/<id>/   各模块私有数据
+```
+
+**归档是自动的**：装好就跑，不需要配置。
+
+## 已知限制
+
+| 限制 | 说明 |
+|---|---|
+| **不回引用** | QQ 的引用回复要传「被引用消息 id」，SDK 拿不到机器人自己发的消息 id，已放弃 |
+| 群消息范围 | 要收到全部群消息，需群主在手机 QQ 开「机器人可获取群聊消息范围 → 全部消息」 |
+| 被动回复窗口 | 60 分钟内、每条消息最多回复 4~5 次（普通机器人） |
+| 消息长度 | 单条上限按 UTF-8 字节算，中文 1 字约 3 字节；超了自动分条 |
+| 白名单接口 | 群资料、成员列表等需申请权限（错误码 11253） |
+
+## 卸载与清除数据
+
+```bash
+dsh plugin --profile web remove dsh-bnnqqbot
+```
+
+数据不会自动删。彻底清除：
+
+```bash
+rm -rf <工作区>/Bot/用户数据
+```
+
+## 开发
+
+```bash
+node scripts/check.mjs           # 16 项自检
+node scripts/audit-official.mjs  # 官方基线审计
+node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
+node scripts/pack.mjs            # 打包 tgz
+```
+
+模块开发见 [modules/DEVELOPING.md](modules/DEVELOPING.md)。
+
+## 架构
+
+```
+QQ ──► 官方基础设施（继承，不改）
+         ├── 网关 / 心跳 / 重连
+         ├── 会话 / 队列 / 超时 / 历史
+         ├── 媒体 / 富媒体理解 / 视觉
+         └── 内置命令（new/model/stop/ping/help…）
+                │
+                ├──► lib/modules/（本仓库新增）
+                │      ├── scan    扫 {workspace}/Bot/modules/
+                │      ├── state   启用状态 _state.json
+                │      ├── loader  动态 import + ctx
+                │      └── index   聚合 + 命令表注入
+                │
+                └──► 模块（不在本仓库，用户自己放）
+                       ├── 命令 / 工具 / 能力
+                       ├── 定时任务 / 事件
+                       └── 静态资源
+```
+
+## 模块能做什么
+
+```js
+export default {
+  id: 'play-dice',
+  register(ctx) {
+    // 斜杠命令
+    ctx.command({ name: ['骰子', 'dice'], description: '掷骰子', run: async () => '掷出 ' + ctx.rng.int(1, 6) });
+
+    // 模型工具
+    ctx.tool({ name: 'roll_dice', description: '掷骰子', schema: {}, run: async () => ({ ok: true, msg: '6' }) });
+
+    // 定时任务
+    ctx.task({ id: 'daily_reset', everyMs: 86400000, run: async () => {} });
+
+    // 事件
+    ctx.on('message', (msg) => {});
+
+    // 能力（给别的模块/扩展包调）
+    ctx.cap('play.dice', () => 6);
+
+    // 系统提示段（给模型加指令）
+    ctx.prompt({ name: 'play:dice-hint', order: 500, text: '掷骰子时用 🎲 开头' });
+
+    // 自己的数据（隔离在 {dataRoot}/modules/<id>/）
+    const st = ctx.data.json('state.json', { total: 0 });
+    ctx.data.writeJson('state.json', { total: st.total + 1 });
+  },
+};
+```
+
+### 完整 API
+
+| 接口 | 作用 |
+|---|---|
+| `ctx.command({name, description, run})` | 斜杠命令 |
+| `ctx.tool({name, description, schema, run})` | 模型工具 |
+| `ctx.task({id, everyMs, run})` | 定时任务 |
+| `ctx.on(type, fn)` | 事件监听 |
+| `ctx.cap(name, fn)` | 注册能力 |
+| `ctx.prompt({name, order, text})` | 系统提示段 |
+| `ctx.data.json/text/append/writeJson` | 模块数据读写 |
+| `ctx.asset(name)` | 读模块内 assets/ |
+| `ctx.rng.int/pick/weighted` | 随机 |
+| `ctx.logger.info/warn/error` | 日志 |
+
+### 内置基础设施（继承官方）
+
+- 人格注入：`{workspace}/Bot/人格/`（配置 + 规则 + 角色卡）
+- 运行时上下文过滤：`config.suppressRuntimeContext`（默认关）
+- 工具可见性：DSH 的 agent preset
+- 会话 / 队列 / 超时 / 历史 / 媒体：官方原样
+
+## 装模块
+
+```
+{workspace}/Bot/modules/
+  my-module/
+    module.prop      id / name / version / apiVersion=1
+    index.mjs        export default { register(ctx) }
+    assets/          可选
+  simple.mjs         单文件模块也行
+```
+
+然后启用：
+
+```json
+// {workspace}/Bot/modules/_state.json
+{ "version": 1, "enabled": ["my-module"], "disabled": [] }
+```
+
+**新装模块默认停用**，必须在 `_state.json` 里显式启用。
+
+## 与官方版的差异
+
+**上游**：`@tencent-connect/dsh-qqbot@0.5.6`（94 个 js 文件全部保留）。
+**改动**：22 个文件（逐个在 [THIRD_PARTY.md](THIRD_PARTY.md) 里说明改了什么、为什么）。
+
+主要方向：
+
+| 方向 | 说明 |
+|---|---|
+| **模块系统** | `lib/modules/` + `modules/`，16 个功能模块可独立启停 |
+| **数据层** | `lib/base/`：15 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
+| **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
+| **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
+| **面板** | `lib/client.js`：两个独立面板（主管理 / 记忆管理） |
+| **检测** | `scripts/check.mjs`：50 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
+
+**官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
+一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
+
+**升级策略**：上游发新版时，按 THIRD_PARTY.md 的改动清单逐个 rebase。
+
+## 许可
+
+MIT。上游版权见 `LICENSE`（腾讯官方）。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [QQ 官方 API 速查](docs/QQ-官方API-速查.md) | 接口路径、请求体、按钮结构、错误码、限制 |
+| [官方文档离线副本](docs/wiki/README.md) | 376 篇官方 markdown（消息/事件/错误码/群管理） |
+| [准则-消息与按钮](docs/准则-消息与按钮.md) | msg_type、Markdown 语法、keyboard 结构、action 类型 |
+| [准则-错误码与限频](docs/准则-错误码与限频.md) | 错误码全表、被动窗口、主动配额 |
+| [准则-事件与接入](docs/准则-事件与接入.md) | 鉴权、WebSocket、Webhook、事件清单 |
+| [SDK API 使用说明](docs/SDK-API-使用说明.md) | 33 个 SDK 方法用了哪些、为什么不用其余 |
+
+

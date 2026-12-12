@@ -1,0 +1,5 @@
+id=play-fortune
+name=每日抽签
+version=1.0.0
+description=每人每天一支签，结果由日期+用户固定
+author=bnn

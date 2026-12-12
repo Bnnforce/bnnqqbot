@@ -1,0 +1,170 @@
+/**
+ * play-hub — 玩法中心
+ *
+ * 把散在各模块的玩法入口、积分、排行、图库收成几个聚合命令：
+ *   /玩法      一张卡片列出所有玩法（每个都是可点的指令按钮）
+ *   /积分      看自己的余额与今日已玩
+ *   /排行榜    本群积分排行
+ *   /来张图    随机发一张图库里的图
+ *
+ * 不重复造数据：
+ *   · 余额/排行 → 基础层 points（与签到/抽签/猜拳同一份账户）
+ *   · 图库      → 数据根下 images/（用户自己放图）
+ *
+ * @module play-hub
+ */
+
+/** 玩法清单（与各模块的命令保持一致） */
+const GAMES = [
+  { text: '/签到', desc: '每日领积分，连签有加成' },
+  { text: '/抽签', desc: '每日一签，看吉凶' },
+  { text: '/猜拳', desc: '石头剪刀布，赢 +2' },
+  { text: '/掷骰', desc: '2d6 / d20，一次 +1' },
+  { text: '/结缘', desc: '抽一个群友，看有没有缘分' },
+  { text: '/抽卡', desc: '花 30 分抽一次' },
+  { text: '/排行榜', desc: '本群积分排名' },
+  { text: '/积分', desc: '看自己的余额' },
+  { text: '/来张图', desc: '随机一张图' },
+];
+
+/** 本地日期键 */
+function dayKey(ms = Date.now()) {
+  return new Date(Number(ms) + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export default {
+  id: 'play-hub',
+  name: '玩法中心',
+  version: '1.0.0',
+
+  register(ctx) {
+    const P = ctx.base.points;
+    const L = ctx.base.ledger;
+    const pointsDir = () => ctx.base.dataRoot + '/content/points';
+
+    ctx.command({
+      name: ['玩法', 'games'],
+      description: '一张卡片列出所有玩法',
+      async run(c) {
+        const lines = GAMES.map((g) => '- ' + g.text + '　' + g.desc).join('\n');
+        const sent = await ctx.base.play.sendCard(c, {
+          title: '玩法',
+          body: lines + '\n\n点下面的按钮直接玩。',
+          buttons: [
+            { text: '签到', cmd: '/签到', style: 1 },
+            { text: '抽签', cmd: '/抽签', style: 1 },
+            { text: '猜拳', cmd: '/猜拳', style: 1 },
+            { text: '掷骰', cmd: '/掷骰', style: 1 },
+            { text: '结缘', cmd: '/结缘', style: 0 },
+            { text: '抽卡', cmd: '/抽卡', style: 0 },
+            { text: '排行榜', cmd: '/排行榜', style: 0 },
+            { text: '看积分', cmd: '/积分', style: 0 },
+          ],
+          perRow: 4,
+        });
+        return sent.ok ? { kind: 'noop' } : lines;
+      },
+    });
+
+    ctx.command({
+      name: ['积分', 'points', '余额'],
+      description: '看自己的积分余额和今日玩法状态',
+      async run(c) {
+        const uid = String(c?.senderId ?? '');
+        if (!uid) return '拿不到你的身份。';
+        const balance = L.balance(uid);
+        const today = dayKey();
+        let used = 0;
+        let byGame = {};
+        try {
+          const store = P.createPointsStore({ dataRoot: pointsDir() });
+          const data = store.readOrCreate(uid, String(c?.senderName ?? ''), new Date().toISOString());
+          if (data && data.dailyPlay && String(data.dailyPlay.date || '') === today) {
+            used = Number(data.dailyPlay.used) || 0;
+            byGame = data.dailyPlay.byGame || {};
+          }
+        } catch { /* 读不到就只显示余额 */ }
+
+        const gameText = Object.entries(byGame)
+          .filter(([, n]) => Number(n) > 0)
+          .map(([k, n]) => k + ' ' + n + ' 次')
+          .join('、');
+
+        const bodyText = [
+          '**' + balance + ' 分**',
+          '',
+          '今天玩了 ' + used + ' 次' + (gameText ? '（' + gameText + '）' : ''),
+        ].join('\n');
+        const sent = await ctx.base.play.sendCard(c, {
+          title: '我的积分',
+          body: bodyText,
+          buttons: [
+            { text: '签到', cmd: '/签到', style: 1 },
+            { text: '排行榜', cmd: '/排行榜', style: 0 },
+          ],
+          perRow: 2,
+        });
+        return sent.ok ? { kind: 'noop' } : bodyText;
+      },
+    });
+
+    ctx.command({
+      name: ['排行榜', 'rank'],
+      description: '本群积分排行',
+      async run(c) {
+        const uid = String(c?.senderId ?? '');
+        let list = [];
+        try {
+          const store = P.createPointsStore({ dataRoot: pointsDir() });
+          list = P.top(store, { limit: 10 }) || [];
+        } catch (error) {
+          return '读排行榜失败：' + (error instanceof Error ? error.message : String(error));
+        }
+        if (list.length === 0) return '还没有人玩过，发 /签到 开个头。';
+        const lines = list.map((x, i) => {
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
+          const name = String(x.name || String(x.openid || '').slice(0, 8));
+          const self = String(x.openid || '') === uid ? ' ←你' : '';
+          return medal + ' ' + name + '　' + (Number(x.balance) || 0) + ' 分' + self;
+        });
+        const sent = await ctx.base.play.sendCard(c, {
+          title: '积分排行榜',
+          body: lines.join('\n'),
+          buttons: [
+            { text: '看我的', cmd: '/积分', style: 1 },
+            { text: '去签到', cmd: '/签到', style: 1 },
+          ],
+          perRow: 2,
+        });
+        return sent.ok ? { kind: 'noop' } : lines.join('\n');
+      },
+    });
+
+    ctx.command({
+      name: ['来张图', '图', 'image'],
+      description: '随机发一张图库里的图',
+      async run(c) {
+        // 图库：数据根/images/。插件不内置图片（版权与体积考虑），用户自己放。
+        const path = ctx.base.lottery?.pickImage ? ctx.base.lottery.pickImage(ctx.base.deps) : null;
+        if (!path) {
+          const dir = ctx.base.deps?.paths?.imageRoot || (ctx.base.dataRoot + '/images');
+          return '图库还是空的。把图片放到 ' + dir + ' 下就能用了（jpg/png/webp/gif）。';
+        }
+        try {
+          const sent = await ctx.base.play.sendImage(c, path);
+          if (!sent || sent.ok !== true) {
+            return '图片发送失败：' + ((sent && sent.error) || '未知原因');
+          }
+        } catch (error) {
+          return '图片发送失败：' + (error instanceof Error ? error.message : String(error));
+        }
+        return { kind: 'noop' };
+      },
+    });
+
+    ctx.prompt({
+      name: 'play-hub:hint',
+      text: '群里有 /玩法（总览卡片）、/积分（看余额）、/排行榜（群内排名）、/来张图（随机图库图片）。',
+    });
+  },
+};

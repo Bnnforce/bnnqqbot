@@ -1,0 +1,6 @@
+id=nar-memoir
+name=回忆录
+version=1.0.0
+apiVersion=1
+description=按最近 N 天群消息写一段回忆（命令 /回忆录，工具 read_group_memoir，需要模型）
+author=Bnnforce

@@ -1,0 +1,5 @@
+id=mem-wake
+name=唤醒
+version=1.0.0
+description=手动叫醒机器人（私聊不能 @，用它）
+author=bnn

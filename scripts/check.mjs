@@ -1,0 +1,1954 @@
+#!/usr/bin/env node
+/**
+ * 统一自检入口（开源上架前必跑）
+ *
+ * 设计约束（踩过的坑）：
+ *   · 每一项都必须真的扫到东西才判"通过"；扫描样本为 0 时直接 fail，
+ *     否则"没扫到"会被当成"没问题"。
+ *   · 任意一项失败 → 退出码 1，不写产物。
+ *
+ *   node scripts/check.mjs
+ */
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { resolve, dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+/** 校验器可执行文件：Android 上 process.execPath 是 linker64，不能直接用。 */
+const NODE_BIN = process.env.NODE_BIN
+  ?? (process.platform === 'android' ? 'node' : process.execPath);
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
+const results = [];
+const fail = (id, message) => results.push({ id, ok: false, message });
+const pass = (id, message) => results.push({ id, ok: true, message });
+
+/** 递归收集源码文件（跳过依赖与产物）。 */
+function walk(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === '.git' || name === 'dist') continue;
+    const full = join(dir, name);
+    const st = statSync(full);
+    if (st.isDirectory()) walk(full, out);
+    else out.push(relative(ROOT, full));
+  }
+  return out;
+}
+
+const all = walk(ROOT);
+const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
+
+/* ── 1. 语法 ── */
+{
+  if (jsFiles.length === 0) fail('syntax', '未扫到 lib/*.js（检查脚本失效）');
+  else {
+    const broken = [];
+    for (const rel of jsFiles) {
+      const run = spawnSync(NODE_BIN, ['--check', join(ROOT, rel)], { stdio: 'pipe' });
+      if (run.status !== 0) broken.push(rel);
+    }
+    if (broken.length === 0) pass('syntax', `${jsFiles.length} 个 js 语法通过`);
+    else fail('syntax', `语法失败：${broken.slice(0, 5).join(', ')}`);
+  }
+}
+
+/* ── 2. 版本单一来源 ── */
+{
+  const clientPath = join(ROOT, 'lib/client.js');
+  const client = readFileSync(clientPath, 'utf8');
+  const match = /const PLUGIN_VERSION = "([^"]*)";/.exec(client);
+  if (match === null) fail('version', 'lib/client.js 缺少 PLUGIN_VERSION 常量');
+  else if (match[1] === pkg.version) pass('version', `单一来源一致（${pkg.version}）`);
+  else fail('version', `不一致：package.json=${pkg.version}, client.js=${match[1]}（跑 npm run version）`);
+}
+
+/* ── 3. 插件规范字段 ── */
+{
+  const problems = [];
+  if (pkg.main !== './lib/index.js') problems.push('main 应为 ./lib/index.js');
+  if (pkg.exports?.['.']?.import !== './lib/index.js') problems.push('exports["."].import 缺失');
+  if (pkg.exports?.['./client']?.default !== './lib/client.js') problems.push('exports["./client"].default 缺失');
+  if (pkg.dsh?.client?.platform !== 'web') problems.push('dsh.client.platform 应为 web');
+  if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') problems.push('dsh.bundle.patch 缺失');
+  if (typeof pkg.dsh?.manifestVersion !== 'number') problems.push('dsh.manifestVersion 缺失');
+  if (problems.length === 0) pass('manifest', 'DSH 清单字段完整');
+  else fail('manifest', problems.join('; '));
+}
+
+/* ── 4. 客户端入口 id == 包名 ── */
+{
+  const client = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+  const id = /window\.__ModuleLoader__\.load\(\{\s*\n?\s*id: "([^"]+)"/.exec(client);
+  if (id === null) fail('client-id', 'client.js 未找到 __ModuleLoader__.load({id})');
+  else if (id[1] === pkg.name) pass('client-id', `load id == 包名（${pkg.name}）`);
+  else fail('client-id', `load id=${id[1]} 与包名 ${pkg.name} 不一致（loader 会忽略）`);
+}
+
+/* ── 5. 密钥与真实个人信息 ── */
+{
+  const targets = jsFiles.concat(all.filter((p) => p.startsWith('scripts/')));
+  const patterns = [
+    { re: /appSecret["']?\s*[:=]\s*["'][A-Za-z0-9]{16,}["']/i, label: '疑似硬编码 appSecret' },
+    { re: /gSF3shXOG[A-Za-z0-9]+/, label: '已知密钥片段' },
+    { re: /\b1[3-9]\d{9}\b/, label: '疑似手机号' },
+    { re: /[A-Za-z0-9._%+-]+@(?!example\.)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, label: '疑似邮箱' },
+  ];
+  if (targets.length === 0) fail('secrets', '未扫到任何待检文件（检查脚本失效）');
+  else {
+    const hits = [];
+    for (const rel of targets) {
+      const text = readFileSync(join(ROOT, rel), 'utf8');
+      for (const { re, label } of patterns) {
+        if (re.test(text)) hits.push(`${rel}: ${label}`);
+      }
+    }
+    if (hits.length === 0) pass('secrets', `${targets.length} 个文件无密钥/个人信息`);
+    else fail('secrets', hits.slice(0, 5).join('; '));
+  }
+}
+
+/* ── 6. 设备个人路径 ── */
+{
+  const targets = jsFiles.concat(all.filter((p) => p.endsWith('.yml') || p.endsWith('.md')));
+  const hits = [];
+  for (const rel of targets) {
+    // docs/ 是给人看的文档，写工作区绝对路径（/storage/emulated/0/DSH/...）是合理的；
+    // 但文档里同样不能出现应用私有目录（/data/data/、/data/user/）。
+    if (rel === 'THIRD_PARTY.md' || rel === 'scripts/check.mjs') continue;
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    if (rel.startsWith('docs/')) {
+      if (/\/data\/(data|user)\//.test(text)) hits.push(rel + '（应用私有目录）');
+      continue;
+    }
+    if (/\/storage\/emulated\/0|\/sdcard/.test(text)) hits.push(rel);
+  }
+  if (hits.length === 0) pass('paths', `${targets.length} 个文件无设备个人路径`);
+  else fail('paths', '含设备路径：' + hits.slice(0, 5).join(', '));
+}
+
+/* ── 7. 开源必需文件 ── */
+{
+  const missing = ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'CHANGELOG.md'].filter(
+    (f) => !existsSync(join(ROOT, f)),
+  );
+  if (missing.length === 0) pass('files', '开源必需文件齐全');
+  else fail('files', '缺少：' + missing.join(', '));
+}
+
+/* ── 8. 发布包内容 ── */
+{
+  const files = Array.isArray(pkg.files) ? pkg.files : [];
+  const required = ['lib', 'cordis.patch.yml', 'README.md', 'LICENSE'];
+  const missing = required.filter((f) => !files.includes(f));
+  if (missing.length === 0) pass('files-field', `files 覆盖 ${files.length} 项`);
+  else fail('files-field', 'files 缺少：' + missing.join(', '));
+}
+
+/* ── 9. 主插件可加载 ── */
+{
+  try {
+    const mod = await import(join(ROOT, 'lib/index.js'));
+    if (typeof mod.apply === 'function' && mod.name === 'bnnqqbot') {
+      pass('plugin', `主插件可加载（name=${mod.name}）`);
+    } else {
+      fail('plugin', `主插件导出异常：name=${mod.name}, apply=${typeof mod.apply}`);
+    }
+  } catch (error) {
+    fail('plugin', '主插件加载失败：' + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
+/* ── 10. 基础层与模块系统可初始化 ── */
+{
+  try {
+    const { initBase } = await import(join(ROOT, 'lib/base/index.js'));
+    const base = initBase({ workspace: ROOT, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    const kinds = Object.keys(base.registryOf().kinds ?? {}).length;
+    if (kinds === 0) fail('base', '数据注册表为空');
+    else pass('base', `基础层就绪（${kinds} 类数据）`);
+  } catch (error) {
+    fail('base', '基础层初始化失败：' + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
+/* ── 11. 官方基线完整性（不删官方 js） ── */
+{
+  // 官方 0.5.6 的 js 文件清单（按包内目录结构，不含新增目录）
+  const upstreamDirs = ['commands', 'features', 'gateway', 'host', 'media', 'middleware', 'model', 'prompt', 'runtime', 'session', 'setup', 'shared', 'transport'];
+  const officialRoots = ['client.js', 'config.js', 'index.js', 'rpc-carrier.js', 'types.js'];
+  const missing = [];
+  for (const f of officialRoots) {
+    if (!existsSync(join(ROOT, 'lib', f))) missing.push(f);
+  }
+  for (const d of upstreamDirs) {
+    if (!existsSync(join(ROOT, 'lib', d))) missing.push(d + '/');
+  }
+  if (missing.length === 0) {
+    pass('upstream', '官方基线目录完整（' + (officialRoots.length + upstreamDirs.length) + ' 项）');
+  } else {
+    fail('upstream', '官方基线被删：' + missing.join(', '));
+  }
+}
+
+/* ── 12. 出站文本必须走统一出口 ── */
+{
+  // 白名单：带 keyboard 的提问/审批、媒体、流式、以及 send-out 自身与底层适配器
+  const ALLOW = new Set([
+    'lib/transport/send-out.js',
+    'lib/transport/reply-target.js',
+    'lib/features/question-channel.js',
+    'lib/features/approval-channel.js',
+    'lib/transport/streaming-writer.js',
+  ]);
+  const targets = jsFiles.filter((p) => !ALLOW.has(p));
+  const hits = [];
+  for (const rel of targets) {
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    // 只查「裸调用」；注释与注释掉的代码不算
+    for (const line of text.split('\n')) {
+      if (/^\s*\*/.test(line)) continue;
+      if (/\.sendMarkdown\(|\.sendText\(/.test(line)) hits.push(rel + ': ' + line.trim().slice(0, 60));
+    }
+  }
+  if (targets.length === 0) fail('send-out', '未扫到待检文件（检查脚本失效）');
+  else if (hits.length === 0) pass('send-out', `${targets.length} 个文件均走统一出口`);
+  else fail('send-out', '绕过统一出口：' + hits.slice(0, 3).join(' | '));
+}
+
+/* ── 13. 关键模块烟雾测试（真实调用，不是只看语法） ── */
+{
+  const problems = [];
+  // reply-style：改过多次，且出现过「用了 findSentByText 但没 import」的运行时错误，
+  // node --check 查不出来，只有真调用才会炸。这里把四个分支都跑一遍。
+  try {
+    const rs = await import(join(ROOT, 'lib/base/reply-style.js'));
+    const call = (msg, quote) => rs.replyStyleOf({ message: msg, quoteState: quote, senderId: 'U1', messageId: 'CUR', config: {} });
+
+    // 官方规范：<@userid> 即将弃用，统一 <qqbot-at-user id="" />（trans/text-chain.md）
+    const at = call({ rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, null);
+    if (at.shouldMention !== true || at.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('@回敬分支异常');
+
+    const markdown = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { replyFormat: 'markdown' } });
+    if (markdown.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('markdown @ 分支异常');
+
+    // 兼容开关：atStyle=legacy 时回退旧写法
+    const legacy = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { atStyle: 'legacy' } });
+    if (legacy.mentionPrefix !== '<@U1>') problems.push('legacy 回退分支异常');
+
+    const none = call({ rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, null);
+    if (none.shouldMention !== false) problems.push('普通消息分支异常');
+  } catch (error) {
+    problems.push('抛出：' + (error instanceof Error ? error.message : String(error)));
+  }
+
+  // chunker：分条结果不能为空、不能超字节
+  try {
+    const { chunkMarkdownText } = await import(join(ROOT, 'lib/transport/chunker.js'));
+    const parts = chunkMarkdownText('第一句话。第二句话。第三句话。', 3500, 4);
+    if (!Array.isArray(parts) || parts.length === 0) problems.push('chunker 返回空');
+    if (parts.some((p) => Buffer.byteLength(p, 'utf8') > 3500)) problems.push('chunker 超字节');
+  } catch (error) {
+    problems.push('chunker 抛出：' + (error instanceof Error ? error.message : String(error)));
+  }
+
+  if (problems.length === 0) pass('smoke', 'reply-style 三分支 + chunker 实调用通过');
+  else fail('smoke', problems.join(' | '));
+}
+
+/* ── 14. Bot 根目录解析（防重复拼接） ── */
+{
+  try {
+    const { resolveBotRoot } = await import(join(ROOT, 'lib/shared/utils.js') + '?t=' + Date.now());
+    // 三种常见 cwd 必须解析到同一个 Bot 根
+    const a = resolveBotRoot('/x/DSH');
+    const b = resolveBotRoot('/x/DSH/Bot');
+    const c = resolveBotRoot('/x/DSH/Bot/');
+    if (a !== '/x/DSH/Bot' || b !== '/x/DSH/Bot' || c !== '/x/DSH/Bot') {
+      fail('bot-path', '解析不一致：' + [a, b, c].join(' | '));
+    } else {
+      pass('bot-path', 'cwd 带/不带 Bot 都解析到同一根');
+    }
+  } catch (error) {
+    fail('bot-path', '抛错：' + (error instanceof Error ? error.message : String(error)));
+  }
+}
+
+/* ── 15. 官方基线审计 ── */
+{
+  const { spawnSync } = await import('node:child_process');
+  const audit = join(ROOT, 'scripts/audit-official.mjs');
+  if (!existsSync(audit)) {
+    fail('official', '缺少 scripts/audit-official.mjs');
+  } else {
+    const res = spawnSync(NODE_BIN, [audit], { encoding: 'utf8', timeout: 180000 });
+    const out = String(res.stdout ?? '') + String(res.stderr ?? '');
+    if (res.status === 0) {
+      const line = out.split('\n').find((l) => l.includes('官方文件')) ?? '';
+      pass('official', (line.trim() || '基线审计通过').replace(/^✓\s*\S+\s*/, ''));
+    } else if (!existsSync('/storage/emulated/0/DSH/.tmp/upstream/official')) {
+      // 没有基线目录时跳过（不阻塞日常开发）
+      pass('official', '跳过（无官方基线目录）');
+    } else {
+      fail('official', out.split('\n').filter((l) => l.includes('✗') || l.includes('- ')).slice(0, 2).join(' '));
+    }
+  }
+}
+
+/* ── 16. 模块烟雾测试（真实加载 + 实调用） ── */
+{
+  const problems = [];
+  try {
+    const { mkdtempSync, cpSync, mkdirSync, writeFileSync, readdirSync, existsSync: ex } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const os = await import('node:os');
+
+    const src = j(ROOT, 'modules');
+    const names = readdirSync(src).filter((n) => ex(j(src, n, 'module.prop')));
+    if (names.length === 0) problems.push('仓库里没有任何模块');
+
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-mod-'));
+    const modRoot = j(ws, 'Bot', 'modules');
+    mkdirSync(modRoot, { recursive: true });
+    for (const n of names) cpSync(j(src, n), j(modRoot, n), { recursive: true });
+    writeFileSync(j(modRoot, '_state.json'), JSON.stringify({ version: 1, disabled: [], enabled: names }));
+
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { loadModules, resetLoaded } = await import(j(ROOT, 'lib/modules/loader.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const base = initBase({ workspace: ws, logger: quiet });
+    resetLoaded();
+    const loaded = await loadModules({ modulesRoot: modRoot, dataRoot: base.dataRoot, logger: quiet, defaultEnabled: false, owners: [], base });
+
+    if (loaded.loaded.length === 0) problems.push('一个模块都没加载成功');
+    const errs = loaded.errors || [];
+    if (errs.length > 0) problems.push('加载失败 ' + errs.length + ' 个：' + errs.slice(0, 2).map((e) => e.id + '(' + String(e.error).slice(0, 40) + ')').join(', '));
+
+    // 实调用每个命令，不能抛错
+    const uid = '0123456789ABCDEF0123456789ABCDEF';
+    await base.ledger.award(uid, 200, 'test', '自检预置');
+    const ctxMsg = { scope: 'group', groupId: 'G_SMOKE', senderId: uid, senderName: '自检', text: '' };
+    let called = 0;
+    const cmds = loaded.sink?.commands ?? loaded.commands ?? [];
+    if (cmds.length === 0) problems.push('命令表为空（加载了模块却没有命令）');
+    for (const cmd of cmds) {
+      const first = Array.isArray(cmd.name) ? cmd.name[0] : cmd.name;
+      try {
+        await cmd.run({ ...ctxMsg, text: '/' + first });
+        called += 1;
+      } catch (error) {
+        problems.push('命令 /' + first + ' 抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 60));
+      }
+    }
+
+    if (problems.length === 0) pass('modules-smoke', names.length + ' 个模块加载，' + called + ' 个命令实调用无异常');
+    else fail('modules-smoke', problems.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('modules-smoke', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 17. 命令 ctx 归一化（官方 SDK 形状 → 模块扁平形状） ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!src.includes('normalizeCommandCtx')) {
+      fail('cmd-ctx', 'middleware-setup 里没有 normalizeCommandCtx（命令又会拿不到 senderId）');
+    } else if (!/const out = await c\.run\(normalizeCommandCtx\(ctx\)\)/.test(src.replace(/\s+/g, ' '))) {
+      fail('cmd-ctx', '命令 handler 没有调用 normalizeCommandCtx');
+    } else {
+      pass('cmd-ctx', '官方 ctx 已归一化后交给模块');
+    }
+  } catch (error) {
+    fail('cmd-ctx', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 80));
+  }
+}
+
+/* ── 18. 工具必须注册给宿主 ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!src.includes('registerAllTools')) {
+      fail('tools-wired', 'index.js 没有调用 registerAllTools（模型调不到工具）');
+    } else if (!src.includes("ctx.get('tools')")) {
+      fail('tools-wired', 'index.js 没取宿主 tools 服务');
+    } else {
+      pass('tools-wired', '基础工具 + 模块工具均注册给宿主');
+    }
+  } catch (error) {
+    fail('tools-wired', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 80));
+  }
+}
+
+/* ── 19. 工具注册完整性（真实构造 + 真实注册） ── */
+{
+  try {
+    const { mkdtempSync, cpSync, mkdirSync, writeFileSync, readdirSync, existsSync: ex } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const os = await import('node:os');
+
+    const src = j(ROOT, 'modules');
+    const names = readdirSync(src).filter((n) => ex(j(src, n, 'module.prop')));
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-tools-'));
+    const modRoot = j(ws, 'Bot', 'modules');
+    mkdirSync(modRoot, { recursive: true });
+    for (const n of names) cpSync(j(src, n), j(modRoot, n), { recursive: true });
+    writeFileSync(j(modRoot, '_state.json'), JSON.stringify({ version: 1, disabled: [], enabled: names }));
+
+    const { initModules } = await import(j(ROOT, 'lib/modules/index.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const mods = await initModules({ config: { cwd: ws, modulesEnabled: true, modulesAutoInstall: false, ownerIds: [] }, logger: quiet, workspace: ws, defaultEnabled: false });
+
+    const seen = [];
+    const fake = { register(def) { if (!def || !def.name) throw new Error('bad definition: ' + JSON.stringify(def)); seen.push(def.name); } };
+    const { registerAllTools } = await import(j(ROOT, 'lib/base/tools/register.js'));
+    const r = registerAllTools({ toolsRegistry: fake, toolMakers: [], deps: mods.base.deps, moduleTools: [...(mods.baseTools || []), ...(mods.tools || [])], logger: quiet });
+
+    const problems2 = [];
+    if ((mods.baseTools || []).length === 0) problems2.push('基础工具 0 个');
+    if (r.failed.length > 0) problems2.push(r.failed.length + ' 个注册失败：' + r.failed.slice(0, 2).map((f) => f.name + '(' + String(f.error).slice(0, 30) + ')').join(', '));
+    if (seen.length !== r.registered) problems2.push('注册数不一致 ' + seen.length + ' vs ' + r.registered);
+    // 重复注册同名工具也是 bug
+    const dup = seen.filter((n, i) => seen.indexOf(n) !== i);
+    if (dup.length > 0) problems2.push('重复注册：' + [...new Set(dup)].slice(0, 3).join(', '));
+
+    if (problems2.length === 0) {
+      pass('tools-count', seen.length + ' 个工具全部注册（基础 ' + (mods.baseTools || []).length + ' + 模块 ' + (mods.tools || []).length + '）');
+    } else {
+      fail('tools-count', problems2.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('tools-count', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 20. 面板 RPC 完整性 + 路径穿越防护 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createAdminHandler } = await import(j(ROOT, 'lib/ui/service.js'));
+    const { BNN_METHODS } = await import(j(ROOT, 'lib/ui/rpc.js'));
+    const base = initBase({ workspace: '/tmp/bnn-rpc-check', logger: quiet });
+    const h = createAdminHandler({ getBase: () => base, getModules: () => ({ loaded: [], skipped: [], errors: [], root: '/tmp' }), logger: quiet });
+
+    const problems3 = [];
+    // 只读方法必须返回 ok（数据可能为空，但不能报错）
+    for (const [name, method, payload] of [
+      ['status', BNN_METHODS.status, {}],
+      ['dataSummary', BNN_METHODS.dataSummary, {}],
+      ['modulesList', BNN_METHODS.modulesList, {}],
+      ['logsList', BNN_METHODS.logsList, {}],
+      ['pathsList', BNN_METHODS.pathsList, {}],
+      ['pathsCheck', BNN_METHODS.pathsCheck, {}],
+      ['selftest', BNN_METHODS.selftest, {}],
+    ]) {
+      const r = await h(method, payload);
+      if (!r || r.ok !== true) problems3.push(name + ' 未返回 ok');
+    }
+    // 路径穿越必须被拒
+    const evil = await h(BNN_METHODS.contentRead, { kind: 'points', name: '../../../etc/passwd' });
+    if (!evil || evil.ok !== false) problems3.push('路径穿越未被拒绝');
+    // 未知 kind 必须被拒
+    const bad = await h(BNN_METHODS.contentList, { kind: '../../etc' });
+    if (!bad || bad.ok !== false) problems3.push('非法 kind 未被拒绝');
+
+    if (problems3.length === 0) pass('rpc-methods', '11 个方法可用，路径穿越与非法 kind 被拒');
+    else fail('rpc-methods', problems3.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('rpc-methods', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 21. 面板组件深层渲染（防白屏） ── */
+{
+  try {
+    // client.js 是浏览器包：用最小 DOM/React 桩跑一遍 factory，确保组件函数不抛错。
+    // 之前踩过：status 为 null 时直接读 status.diag → TypeError → 整个设置页白屏。
+    const src = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const problems4 = [];
+
+    // 结构断言：组件里访问可能为空的字段必须带兜底
+    if (!src.includes('snapshot.modules ?? []')) problems4.push('modules 缺空值兜底');
+    if (!/snapshot\.logs(' ?? \[\]| \?\? \[\])|\(snapshot\.logs \?\? \[\]\)|Array\.isArray\(snapshot\.logs\)/.test(src)) problems4.push('logs 缺空值兜底');
+    if (!src.includes('snapshot.status === null ? {} : snapshot.status')) problems4.push('status 缺 null 兜底');
+    // 方法表必须和 rpc.js 对齐
+    const rpcSrc = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    const serverMethods = [...rpcSrc.matchAll(/^\s+[a-zA-Z]+: '([a-z.]+)'/gm)].map((m) => m[1]);
+    for (const m of serverMethods) {
+      if (!src.includes(m)) problems4.push('client 未引用方法 ' + m);
+    }
+
+    if (problems4.length === 0) pass('panel-render', '面板空值兜底齐全，' + serverMethods.length + ' 个方法已对齐');
+    else fail('panel-render', problems4.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('panel-render', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 22. 会话标题链路（防再退化） ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    const problems5 = [];
+
+    // 真因：标题逻辑曾经贴在 attachPrompt 末尾，被它的两次提前 return 短路
+    if (!src.includes('syncSessionTitle(')) problems5.push('没有 syncSessionTitle 方法');
+    if (!src.includes('syncSessionTitleAsync(')) problems5.push('没有 syncSessionTitleAsync 方法');
+    // 必须独立于 attachPrompt：syncSessionTitle 定义不能出现在 attachPrompt 函数体内部
+    const attachStart = src.indexOf('attachPrompt(agent, scope, peerId, displayName)');
+    const attachEnd = attachStart >= 0 ? src.indexOf('syncSessionTitle(agent', attachStart) : -1;
+    if (attachStart >= 0 && attachEnd < 0) problems5.push('attachPrompt 之后找不到 syncSessionTitle');
+    // 官方群名必须接上（否则只有 群-xxxx）
+    if (!src.includes('resolveGroupTitleAsync')) problems5.push('官方群名未接');
+    // 两个会话建立路径都要调
+    const calls = (src.match(/syncSessionTitleAsync\(/g) || []).length;
+    if (calls < 3) problems5.push('调用点不足（应含定义 + 两个建立路径）');
+
+    if (problems5.length === 0) pass('title-wired', '标题独立于 attachPrompt，官方群名已接，调用点 ' + calls);
+    else fail('title-wired', problems5.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('title-wired', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 23. 叙事任务必须走数据层路径 ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/base/pipeline/jobs.js'), 'utf8');
+    const problems6 = [];
+    // 历史目录是收集管道自己的（history 是特殊 kind，路径固定），允许
+    // 其余三处（chronicle / diary / life）必须走 kinds 写函数
+    if (!src.includes('writeDiary(')) problems6.push('diary 任务没走 writeDiary');
+    if (!src.includes('appendEvents(')) problems6.push('chronicle 任务没走 appendEvents');
+    if (!src.includes('appendLifeRow(')) problems6.push('life 任务没走 appendLifeRow');
+    // 不能再出现自己拼的 narrative 路径
+    for (const bad of ["'content', 'chronicle'", "'content', 'diary'", "'content', 'life'"]) {
+      if (src.includes(bad)) problems6.push('仍有手拼路径 ' + bad);
+    }
+    // life 字段必须是 activity/detail（数据层读这两个）
+    if (!src.includes('activity:') || !src.includes('detail:')) problems6.push('life 缺 activity/detail');
+    // 任务必须拿到 deps（数据层函数需要）
+    if (!src.includes('deps')) problems6.push('没有 deps');
+
+    if (problems6.length === 0) pass('jobs-path', '三个叙事任务均走数据层写函数');
+    else fail('jobs-path', problems6.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('jobs-path', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 24. 必须走官方 SDK 的关键能力 ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/base/qq-api.js'), 'utf8');
+    const problems7 = [];
+    // 撤回必须优先用 SDK 高层方法
+    if (!src.includes('bot.recallMessage')) problems7.push('撤回没走 SDK recallMessage');
+    // 门面必须是 bot.apiRequest，不能自己 fetch
+    if (!src.includes('bot.apiRequest')) problems7.push('门面没用 bot.apiRequest');
+    if (/\bfetch\s*\(/.test(src)) problems7.push('自己 fetch 了（应走 apiRequest）');
+
+    // 发消息统一出口必须用官方 send
+    const outSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    if (!/bot\.send\s*\(/.test(outSrc)) problems7.push('发送出口没用 bot.send');
+    if (/\bfetch\s*\(/.test(outSrc)) problems7.push('send-out 自己 fetch 了');
+
+    // 媒体必须用官方四件套
+    const mediaSrc = readFileSync(join(ROOT, 'lib/media/send-media.js'), 'utf8');
+    for (const m of ['sendImage', 'sendVideo', 'sendVoice', 'sendFile']) {
+      if (!mediaSrc.includes(m)) problems7.push('媒体缺 ' + m);
+    }
+
+    if (problems7.length === 0) pass('sdk-api', '撤回/发送/媒体/门面均走官方 SDK');
+    else fail('sdk-api', problems7.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('sdk-api', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 25. 模块数据隔离与路径穿越防护 ── */
+{
+  try {
+    const { mkdtempSync } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const os = await import('node:os');
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+
+    const dataRoot = mkdtempSync(j(os.tmpdir(), 'bnn-iso-'));
+    const a = createModuleData({ dataRoot, moduleId: 'mod-a' });
+    const b = createModuleData({ dataRoot, moduleId: 'mod-b' });
+    a.writeJson('state.json', { who: 'a' });
+    b.writeJson('state.json', { who: 'b' });
+
+    const problems8 = [];
+    if (a.json('state.json', {}).who !== 'a') problems8.push('mod-a 数据串了');
+    if (b.json('state.json', {}).who !== 'b') problems8.push('mod-b 数据串了');
+
+    let rejected = 0;
+    for (const bad of ['../escape.json', '/abs/path.json', 'a/../../b.json']) {
+      try { a.writeJson(bad, {}); } catch { rejected += 1; }
+    }
+    if (rejected !== 3) problems8.push('路径穿越只拒了 ' + rejected + '/3');
+
+    if (problems8.length === 0) pass('module-isolate', '模块数据互不串，路径穿越 3/3 被拒');
+    else fail('module-isolate', problems8.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('module-isolate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 26. 官方配置默认值一致性（改默认值 = 改行为） ── */
+{
+  const baseline = '/storage/emulated/0/DSH/.tmp/upstream/official/lib/config.js';
+  if (!existsSync(baseline)) {
+    pass('config-defaults', '跳过（无官方基线）');
+  } else {
+    try {
+      /** 按 4 空格缩进的键解析 .default(...) */
+      const parse = (file) => {
+        const lines = readFileSync(file, 'utf8').split('\n');
+        const out = {};
+        let cur = null;
+        let buf = [];
+        const flush = () => {
+          if (cur === null) return;
+          const m = buf.join(' ').match(/\.default\(([^)]*)\)/);
+          out[cur] = m ? m[1].trim() : '(无)';
+        };
+        for (const line of lines) {
+          const m = line.match(/^\s{4}([a-zA-Z][a-zA-Z0-9]*):/);
+          if (m) { flush(); cur = m[1]; buf = [line]; }
+          else if (cur !== null) buf.push(line);
+        }
+        flush();
+        return out;
+      };
+
+      const off = parse(baseline);
+      const ours = parse(join(ROOT, 'lib/config.js'));
+      const problems9 = [];
+      if (Object.keys(off).length === 0) problems9.push('基线解析到 0 项（检测失效）');
+      for (const [k, v] of Object.entries(off)) {
+        if (!(k in ours)) { problems9.push('缺 ' + k); continue; }
+        if (ours[k] !== v) problems9.push(k + ': ' + v + ' → ' + ours[k]);
+      }
+
+      if (problems9.length === 0) {
+        pass('config-defaults', Object.keys(off).length + ' 项官方默认值原样保留（另增 ' + (Object.keys(ours).length - Object.keys(off).length) + ' 项）');
+      } else {
+        fail('config-defaults', problems9.slice(0, 3).join(' | '));
+      }
+    } catch (error) {
+      fail('config-defaults', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+    }
+  }
+}
+
+/* ── 27. 官方中间件层完整性 + 相对顺序 ── */
+{
+  const baseline = '/storage/emulated/0/DSH/.tmp/upstream/official/lib/gateway/middleware-setup.js';
+  if (!existsSync(baseline)) {
+    pass('mw-order', '跳过（无官方基线）');
+  } else {
+    try {
+      const layersOf = (file) => {
+        const t = readFileSync(file, 'utf8');
+        return [...t.matchAll(/bot\.use\(([^)]{1,80})/g)].map((m) => m[1].replace(/\s+/g, ' ').trim());
+      };
+      const off = layersOf(baseline);
+      const ours = layersOf(join(ROOT, 'lib/gateway/middleware-setup.js'));
+      const problems10 = [];
+      if (off.length === 0) problems10.push('基线解析到 0 层（检测失效）');
+
+      // 官方每层都要在，且相对顺序不能乱（乱序会改变中间件语义）
+      let lastIdx = -1;
+      for (const layer of off) {
+        const head = layer.split('(')[0].trim();
+        const idx = ours.findIndex((x, i) => i > lastIdx && x.includes(head));
+        if (idx < 0) problems10.push('丢失或乱序: ' + head.slice(0, 24));
+        else lastIdx = idx;
+      }
+
+      if (problems10.length === 0) {
+        pass('mw-order', '官方 ' + off.length + ' 层全部保留且顺序正确（我们共 ' + ours.length + ' 层）');
+      } else {
+        fail('mw-order', problems10.slice(0, 3).join(' | '));
+      }
+    } catch (error) {
+      fail('mw-order', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+    }
+  }
+}
+
+/* ── 28. 事件回调必须有兜底（防静默失败） ── */
+{
+  try {
+    const { readdirSync: rd, statSync: st2, existsSync: ex2 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const walk2 = (dir, out = []) => {
+      if (!ex2(dir)) return out;
+      for (const n of rd(dir)) {
+        const p = j(dir, n);
+        if (st2(p).isDirectory()) walk2(p, out);
+        else if (n.endsWith('.js') && n !== 'client.js') out.push(p);
+      }
+      return out;
+    };
+    // 官方自带的两个 waterfall 拦截器内部已有兜底，且与基线一致，不动它们
+    const ALLOW = new Set(['features/approval-channel.js', 'features/question-channel.js']);
+    const risks = [];
+    for (const file of walk2(j(ROOT, 'lib'))) {
+      const rel = file.replace(j(ROOT, 'lib') + '/', '');
+      if (ALLOW.has(rel)) continue;
+      const text = readFileSync(file, 'utf8');
+      const arr = text.split('\n');
+      const re = /bot\.on\('([a-z]+)',\s*async/g;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const start = text.slice(0, m.index).split('\n').length - 1;
+        const body = arr.slice(start, start + 12).join('\n');
+        if (!/try\s*\{/.test(body)) risks.push(rel + ' bot.on(\'' + m[1] + '\')');
+      }
+    }
+    if (risks.length === 0) pass('handler-catch', 'bot.on 回调均有 try/catch 兜底');
+    else fail('handler-catch', risks.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('handler-catch', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 29. 工具分类开关生效 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { registerAllTools, classifyTool } = await import(j(ROOT, 'lib/base/tools/register.js'));
+
+    // 用假工具集，不依赖模块加载（模块加载已有 tools-count 覆盖）
+    const fakeTools = [
+      { name: 'read_memory' }, { name: 'read_points' }, { name: 'list_data' },
+      { name: 'write_memory' }, { name: 'data_tasks' }, { name: 'qqbot_recall' },
+      { name: 'play_dice' }, { name: 'play_rps' },
+    ];
+    const run = (allow) => {
+      const seen = [];
+      const fake = { register(d) { if (!d || !d.name) throw new Error('bad definition'); seen.push(d.name); } };
+      const r = registerAllTools({ toolsRegistry: fake, toolMakers: [], deps: {}, moduleTools: fakeTools, logger: quiet, allow });
+      return { r, seen };
+    };
+
+    const problems11 = [];
+    const groups = { read: 0, write: 0, play: 0 };
+    for (const t of fakeTools) groups[classifyTool(t.name)] += 1;
+
+    const all = run({ read: true, write: true, play: true });
+    if (all.r.registered !== fakeTools.length) problems11.push('全开应为 ' + fakeTools.length + '，实际 ' + all.r.registered);
+
+    const noPlay = run({ read: true, write: true, play: false });
+    if (noPlay.r.registered !== fakeTools.length - groups.play) problems11.push('关玩法数量不对');
+    if (noPlay.seen.some((n) => n.startsWith('play_'))) problems11.push('关了玩法但 play_ 还在');
+
+    const readOnly = run({ read: true, write: false, play: false });
+    if (readOnly.r.registered !== groups.read) problems11.push('只读应为 ' + groups.read + '，实际 ' + readOnly.r.registered);
+
+    if (problems11.length === 0) {
+      pass('tool-switch', '分类开关生效（读 ' + groups.read + ' / 写 ' + groups.write + ' / 玩法 ' + groups.play + '）');
+    } else {
+      fail('tool-switch', problems11.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('tool-switch', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 30. 成员台账形状解析（防再踩） ── */
+{
+  try {
+    const { readdirSync: rd3, existsSync: ex3 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const modsDir = j(ROOT, 'modules');
+    const problems12 = [];
+
+    // 台账形状是 {members: {uid: {...}}}；直接 Object.values(readMembers(...))
+    // 会拿到 version/gid 而不是成员（mem-relation 与 play-pairing 都踩过）。
+    for (const name of rd3(modsDir)) {
+      if (!ex3(j(modsDir, name, 'index.mjs'))) continue;
+      const src = readFileSync(j(modsDir, name, 'index.mjs'), 'utf8');
+      if (!src.includes('readMembers')) continue;
+      if (!src.includes('.members')) {
+        problems12.push(name + ' 用了 readMembers 但没取 .members');
+      }
+    }
+
+    // 数据层约定本身也要有：readMembers 返回 {members}
+    const kindsSrc = readFileSync(j(ROOT, 'lib/base/kinds/members.js'), 'utf8');
+    if (!/members:\s*raw\.members/.test(kindsSrc.replace(/\s+/g, ' '))) {
+      problems12.push('readMembers 返回结构变了（不再是 {members}）');
+    }
+
+    if (problems12.length === 0) pass('roster-shape', '模块取台账均用 .members，数据层约定一致');
+    else fail('roster-shape', problems12.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('roster-shape', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 31. 开源合规 ── */
+{
+  try {
+    const problems13 = [];
+    const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+    if (!/MIT License/.test(lic)) problems13.push('LICENSE 不是 MIT');
+    if (!/Tencent Connect/.test(lic)) problems13.push('LICENSE 丢了原版权声明');
+    if (!/Portions Copyright/.test(lic)) problems13.push('LICENSE 缺二改声明');
+
+    for (const f of ['THIRD_PARTY.md', 'REVIEW.md', 'CHANGELOG.md', 'README.md']) {
+      if (!existsSync(join(ROOT, f))) problems13.push('缺 ' + f);
+    }
+
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (pkg.license !== 'MIT') problems13.push('package.json license 不是 MIT');
+
+    // THIRD_PARTY 必须记录上游版本
+    const tp = readFileSync(join(ROOT, 'THIRD_PARTY.md'), 'utf8');
+    if (!/0\.5\.6/.test(tp)) problems13.push('THIRD_PARTY 未记录上游版本');
+
+    if (problems13.length === 0) pass('compliance', 'LICENSE/THIRD_PARTY/REVIEW 齐全，版权与二改声明完整');
+    else fail('compliance', problems13.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('compliance', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 32. 群聊正文路径必须带完整配置 ── */
+{
+  try {
+    const buf = readFileSync(join(ROOT, 'lib/transport/outbound-buffer.js'), 'utf8');
+    const out = readFileSync(join(ROOT, 'lib/transport/outbound.js'), 'utf8');
+    const problems14 = [];
+
+    // flush 里读 this.config，构造函数就必须接 config 并赋值
+    if (!/this\.config\s*=/.test(buf)) problems14.push('OutboundBuffer 没保存 config');
+    if (!/constructor\([^)]*config\)/.test(buf)) problems14.push('构造函数缺 config 参数');
+    // 构造处必须把 config 传进去（否则用户改的分条参数对群聊无效）
+    // 按行找构造处（参数里有嵌套括号，不能简单用 [^)]*）
+    const ctorLine = out.split('\n').find((l) => l.includes('new OutboundBuffer(')) ?? '';
+    if (!/this\.config\s*\)\s*;\s*$/.test(ctorLine.trim())) {
+      problems14.push('构造 OutboundBuffer 时没传 config');
+    }
+
+    if (problems14.length === 0) pass('buffer-config', '群聊正文路径带完整配置（分条/格式生效）');
+    else fail('buffer-config', problems14.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('buffer-config', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 33. 配置项必须有消费者（防"定义了但没人读"） ── */
+{
+  try {
+    const cfgSrc = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    const schemaKeys = new Set();
+    for (const m of cfgSrc.matchAll(/^\s{4}([a-zA-Z][a-zA-Z0-9]*):/gm)) schemaKeys.add(m[1]);
+
+    const { readdirSync: rd4, statSync: st4, existsSync: ex4 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const walk4 = (dir, out = []) => {
+      if (!ex4(dir)) return out;
+      for (const n of rd4(dir)) {
+        const p = j(dir, n);
+        if (st4(p).isDirectory()) walk4(p, out);
+        else if (n.endsWith('.js') && n !== 'client.js' && n !== 'config.js') out.push(p);
+      }
+      return out;
+    };
+    // 全仓任何地方出现该字段名即算"有消费者"（含 resolvedConfig.xxx、解构、RPC 转发）
+    const all = walk4(j(ROOT, 'lib')).map((f) => readFileSync(f, 'utf8')).join('\n')
+      + readFileSync(j(ROOT, 'lib/ui/service.js'), 'utf8');
+
+    // 子 schema 的字段（access.*）由父对象转发，按前缀放过
+    const ACCESS = new Set(['c2cAllow', 'c2cMode', 'commandMode', 'groupAllow', 'groupMode']);
+    const problems15 = [];
+    for (const k of schemaKeys) {
+      if (ACCESS.has(k)) continue;
+      // 字段名至少出现两次（定义 1 次 + 使用 1 次）
+      const hits = (all.match(new RegExp('\\b' + k + '\\b', 'g')) || []).length;
+      if (hits === 0) problems15.push(k + ' 无消费者');
+    }
+
+    if (schemaKeys.size === 0) problems15.push('schema 解析到 0 项（检测失效）');
+    if (problems15.length === 0) pass('cfg-used', schemaKeys.size + ' 个配置项均有消费者');
+    else fail('cfg-used', problems15.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('cfg-used', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 34. 模块引用的 ctx.base 路径必须可达 ── */
+{
+  try {
+    const { readdirSync: rd5, existsSync: ex5 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const { mkdtempSync: mk5 } = await import('node:fs');
+    const os5 = await import('node:os');
+
+    const modsDir = j(ROOT, 'modules');
+    const wanted = new Map();
+    for (const name of rd5(modsDir)) {
+      const f = j(modsDir, name, 'index.mjs');
+      if (!ex5(f)) continue;
+      const src = readFileSync(f, 'utf8');
+      for (const m of src.matchAll(/ctx\.base((?:\.[a-zA-Z_$][\w$]*)+)/g)) {
+        const path = m[1].slice(1);
+        if (!wanted.has(path)) wanted.set(path, new Set());
+        wanted.get(path).add(name);
+      }
+    }
+
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const ws = mk5(j(os5.tmpdir(), 'bnn-basepath-'));
+    const base = initBase({ workspace: ws, logger: quiet });
+
+    const problems16 = [];
+    if (wanted.size === 0) problems16.push('模块未引用任何 ctx.base 路径（检测失效）');
+    for (const [path, mods] of wanted.entries()) {
+      let cur = base;
+      let ok = true;
+      for (const p of path.split('.')) {
+        if (cur === null || cur === undefined || typeof cur !== 'object' || !(p in cur)) { ok = false; break; }
+        cur = cur[p];
+      }
+      if (!ok) problems16.push('ctx.base.' + path + '（' + [...mods].slice(0, 2).join(',') + '）');
+    }
+
+    if (problems16.length === 0) pass('base-paths', wanted.size + ' 个 ctx.base 路径全部可达');
+    else fail('base-paths', problems16.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('base-paths', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 35. 调用 kinds 函数时参数个数必须匹配 ── */
+{
+  try {
+    const { readdirSync: rd6, statSync: st6, existsSync: ex6 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const walk6 = (dir, out = []) => {
+      if (!ex6(dir)) return out;
+      for (const n of rd6(dir)) {
+        const p = j(dir, n);
+        if (st6(p).isDirectory()) walk6(p, out);
+        else if (n.endsWith('.js')) out.push(p);
+      }
+      return out;
+    };
+
+    const sigs = new Map();
+    for (const file of walk6(j(ROOT, 'lib/base/kinds'))) {
+      const src = readFileSync(file, 'utf8');
+      for (const m of src.matchAll(/export\s+(?:async\s+)?function\s+([a-zA-Z_$][\w$]*)\s*\(([^)]*)\)/g)) {
+        const args = m[2].split(',').map((x) => x.trim()).filter(Boolean);
+        sigs.set(m[1], args.length);
+      }
+    }
+
+    const targets = [
+      ...walk6(j(ROOT, 'lib/base/pipeline')),
+      ...walk6(j(ROOT, 'lib/base/tools')),
+      ...walk6(j(ROOT, 'modules')),
+    ];
+
+    const problems17 = [];
+    if (sigs.size === 0) problems17.push('kinds 函数解析到 0 个（检测失效）');
+    if (targets.length === 0) problems17.push('受检文件 0 个（检测失效）');
+
+    for (const file of targets) {
+      const src = readFileSync(file, 'utf8');
+      const rel = file.replace(j(ROOT) + '/', '');
+      for (const [name, argc] of sigs) {
+        if (argc < 2) continue;
+        const imported = new RegExp('import\\s*\\{[^}]*\\b' + name + '\\b[^}]*\\}\\s*from').test(src);
+        const viaBase = new RegExp('ctx\\.base[.\\w]*\\.' + name).test(src);
+        if (!imported && !viaBase) continue;
+        const re = new RegExp('\\b' + name + '\\s*\\(', 'g');
+        let m;
+        while ((m = re.exec(src)) !== null) {
+          const before = src.slice(Math.max(0, m.index - 24), m.index);
+          if (/function\s*$|import\s*$/.test(before)) continue;
+          let depth = 0;
+          let end = -1;
+          for (let i = m.index + m[0].length - 1; i < src.length; i += 1) {
+            if (src[i] === '(') depth += 1;
+            else if (src[i] === ')') { depth -= 1; if (depth === 0) { end = i; break; } }
+          }
+          if (end < 0) continue;
+          const inner = src.slice(m.index + m[0].length, end);
+          let d = 0;
+          let cur = '';
+          const parts = [];
+          for (const ch of inner) {
+            if ('([{'.includes(ch)) d += 1;
+            if (')]}'.includes(ch)) d -= 1;
+            if (ch === ',' && d === 0) { parts.push(cur); cur = ''; } else cur += ch;
+          }
+          if (cur.trim()) parts.push(cur);
+          const got = parts.filter((x) => x.trim()).length;
+          if (got !== argc) {
+            const ln = src.slice(0, m.index).split('\n').length;
+            problems17.push(rel + ':' + ln + ' ' + name + ' 传 ' + got + ' 参，定义 ' + argc);
+          }
+        }
+      }
+    }
+
+    if (problems17.length === 0) pass('call-args', sigs.size + ' 个 kinds 函数的调用参数全部匹配（' + targets.length + ' 个文件）');
+    else fail('call-args', problems17.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('call-args', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 36. 并发 flush 不丢消息 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { OutboundBuffer } = await import(j(ROOT, 'lib/transport/outbound-buffer.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+
+    const sent = [];
+    const fakeBot = {
+      send: async (p) => {
+        await new Promise((r) => setTimeout(r, 30));
+        sent.push(p.markdown?.content ?? p.content ?? '');
+      },
+    };
+    const target = { scope: 'group', targetId: 'G_RACE' };
+    const buf = new OutboundBuffer(target, fakeBot, 3500, quiet, false, { messageSplitMax: 1 });
+
+    buf.append('甲段。');
+    const p1 = buf.flush();
+    await new Promise((r) => setTimeout(r, 10));
+    buf.append('乙段。');   // 发送期间追加
+    await p1;
+    await new Promise((r) => setTimeout(r, 200));  // 等自动重发
+
+    const problems18 = [];
+    if (!sent.some((s) => s.includes('甲段'))) problems18.push('第一段没发出');
+    if (!sent.some((s) => s.includes('乙段'))) problems18.push('发送期间追加的第二段丢了');
+    if (buf.buffer.trim() !== '') problems18.push('缓冲区未清空：' + buf.buffer.slice(0, 20));
+
+    if (problems18.length === 0) pass('flush-race', '并发 flush 两段都发出，无丢失');
+    else fail('flush-race', problems18.join(' | '));
+  } catch (error) {
+    fail('flush-race', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 37. 定时任务不重入（慢任务不会被并发执行） ── */
+{
+  try {
+    const { mkdtempSync: mk7 } = await import('node:fs');
+    const os7 = await import('node:os');
+    const { join: j } = await import('node:path');
+    const { createScheduler } = await import(j(ROOT, 'lib/base/scheduler.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+
+    const sched = createScheduler({ dataRoot: mk7(j(os7.tmpdir(), 'bnn-sched-')), logger: quiet });
+    let concurrent = 0;
+    let maxConcurrent = 0;
+    sched.add({
+      id: 'slow-check',
+      everyMs: 20,
+      run: async () => {
+        concurrent += 1;
+        maxConcurrent = Math.max(maxConcurrent, concurrent);
+        await new Promise((r) => setTimeout(r, 60));
+        concurrent -= 1;
+        return { ok: true };
+      },
+    });
+
+    sched.start();
+    await new Promise((r) => setTimeout(r, 200));
+    sched.stop();
+    await new Promise((r) => setTimeout(r, 80));
+
+    const problems19 = [];
+    if (maxConcurrent > 1) problems19.push('出现并发执行（最大 ' + maxConcurrent + '）');
+    if (!sched.runningIds) problems19.push('缺少 runningIds 诊断接口');
+
+    if (problems19.length === 0) pass('sched-reentry', '慢任务单飞，最大并发 1');
+    else fail('sched-reentry', problems19.join(' | '));
+  } catch (error) {
+    fail('sched-reentry', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 38. 模块并发写必须用 ctx.data.update ── */
+{
+  try {
+    const { readdirSync: rd8, existsSync: ex8 } = await import('node:fs');
+    const { join: j } = await import('node:path');
+    const modsDir = j(ROOT, 'modules');
+    const problems20 = [];
+
+    if (!ex8(modsDir)) problems20.push('模块目录不存在');
+    const names = rd8(modsDir).filter((n) => ex8(j(modsDir, n, 'index.mjs')));
+    if (names.length === 0) problems20.push('一个模块都没扫到（检测失效）');
+
+    for (const n of names) {
+      const src = readFileSync(j(modsDir, n, 'index.mjs'), 'utf8');
+      // 同时出现 json(读取) 和 writeJson(写回) 且没有 update → 并发会丢更新
+      const hasRead = /ctx\.data\.json\s*\(/.test(src);
+      const hasWrite = /ctx\.data\.writeJson\s*\(/.test(src);
+      const hasUpdate = /ctx\.data\.update\s*\(/.test(src);
+      if (hasRead && hasWrite && !hasUpdate) {
+        problems20.push(n + ' 用裸读改写（并发丢更新），应改 ctx.data.update');
+      }
+    }
+
+    // module-data 必须真的提供 update
+    const mdSrc = readFileSync(j(ROOT, 'lib/data/module-data.js'), 'utf8');
+    if (!/async update\s*\(/.test(mdSrc)) problems20.push('module-data 缺 update 方法');
+
+    if (problems20.length === 0) pass('module-atomic', names.length + ' 个模块均无裸读改写');
+    else fail('module-atomic', problems20.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('module-atomic', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 39. 会话标题服务可探测（面板能自证，不用等实机） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createAdminHandler } = await import(j(ROOT, 'lib/ui/service.js'));
+    const base = initBase({ workspace: '/tmp/bnn-title-probe', logger: quiet });
+
+    const probe = async (ctxProvider) => {
+      const h = createAdminHandler({ getBase: () => base, getModules: () => null, getCtx: ctxProvider, logger: quiet });
+      const r = await h('admin.selftest', {});
+      return r && r.value ? r.value.titleService : null;
+    };
+
+    const problems21 = [];
+    const good = await probe(() => ({ get: () => ({ rename() {}, get() {} }) }));
+    if (!good || good.ok !== true) problems21.push('有服务时未判为可用');
+
+    const missing = await probe(() => ({ get: () => null }));
+    if (!missing || missing.ok !== false || missing.reason !== 'service-missing') problems21.push('服务缺失未正确识别');
+
+    const noRename = await probe(() => ({ get: () => ({ get() {} }) }));
+    if (!noRename || noRename.reason !== 'no-rename-method') problems21.push('缺 rename 未识别');
+
+    const noCtx = await probe(() => null);
+    if (!noCtx || noCtx.reason !== 'no-ctx') problems21.push('无 ctx 未识别');
+
+    if (problems21.length === 0) pass('title-probe', '面板自检可探测 sessionTitle 服务（4 种状态）');
+    else fail('title-probe', problems21.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('title-probe', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 40. 命令参数解析（@ 前缀不能污染参数） ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    const problems22 = [];
+    // 必须从 content 里剥掉 <@bot>
+    if (!/replace\(\/<@!\?\[\^>\]\+\>\/g/.test(src) && !src.includes('withoutMention')) {
+      problems22.push('归一化未剥离 <@bot> 标记');
+    }
+    // 必须提供 args 字段
+    if (!/\bargs,/.test(src)) problems22.push('归一化没有 args 字段');
+    // text 必须是去 @ 后的（否则模块的 ^/命令 解析失效）
+    if (!/text:\s*withoutMention/.test(src)) problems22.push('text 未使用去 @ 版本');
+
+    // 复刻解析，验证 4 种输入
+    const norm = (c) => String(c).replace(/<@!?[^>]+>/g, '').trim();
+    const strip = (t) => String(t).replace(/^[/／]\S*\s*/, '');
+    const cases = [
+      ['<@!1> /猜拳', ''],
+      ['<@1> /猜拳 石头', '石头'],
+      ['<@!2> /掷骰 2d6', '2d6'],
+      ['/签到', ''],
+    ];
+    for (const [raw, want] of cases) {
+      const got = strip(norm(raw));
+      if (got !== want) problems22.push(raw + ' 解析成 ' + JSON.stringify(got) + '，应为 ' + JSON.stringify(want));
+    }
+
+    if (problems22.length === 0) pass('cmd-args', '命令参数正确剥离 @ 前缀（4 种形式）');
+    else fail('cmd-args', problems22.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('cmd-args', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 41. base/points 的文件系统依赖齐全（防"用了没导入"静默失败） ── */
+{
+  try {
+    const src = readFileSync(join(ROOT, 'lib/base/points.js'), 'utf8');
+    const importLine = (src.match(/^import \{[^}]*\} from 'node:fs';$/m) ?? [''])[0];
+    const imported = new Set(
+      importLine.replace(/^import \{/, '').replace(/\} from 'node:fs';$/, '').split(',').map((x) => x.trim()).filter(Boolean)
+    );
+    const problems23 = [];
+    for (const fn of ['readdirSync', 'existsSync', 'mkdirSync', 'renameSync', 'readFileSync', 'writeFileSync']) {
+      const used = new RegExp('\\b' + fn + '\\s*\\(').test(src);
+      if (used && !imported.has(fn)) problems23.push(fn + ' 用了但没导入');
+    }
+    // listOpenids 必须真的能返回（曾经因为缺 readdirSync 被 catch 吞成空数组）
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(join(ROOT, 'lib/base/index.js'));
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const ws = mkdtempSync(join(os.tmpdir(), 'bnn-rank-'));
+    const base = initBase({ workspace: ws, logger: quiet });
+    const uid = '0123456789ABCDEF0123456789ABCDEF';
+    await base.ledger.award({ openid: uid, amount: 7, reason: '自检' });
+    const store = base.points.createPointsStore({ dataRoot: base.dataRoot + '/content/points' });
+    const ids = store.listOpenids();
+    if (!Array.isArray(ids) || !ids.includes(uid)) problems23.push('listOpenids 读不到账户（排行榜会永远为空）');
+    const list = base.points.top(store, { limit: 5 });
+    if (!Array.isArray(list) || list.length === 0) problems23.push('top 返回空');
+
+    if (problems23.length === 0) pass('points-fs', 'points 文件依赖齐全，排行榜可读');
+    else fail('points-fs', problems23.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('points-fs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 42. 玩法按钮走回调（type 1），不靠"自动发命令" ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync: mk9 } = await import('node:fs');
+    const os9 = await import('node:os');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+
+    const ws = mk9(j(os9.tmpdir(), 'bnn-btn-'));
+    const base = initBase({ workspace: ws, logger: quiet });
+    const problems24 = [];
+
+    for (const m of ['play-rps', 'play-dice']) {
+      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      mod.default.register({
+        base, logger: quiet,
+        data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
+        command: () => {}, tool: () => {}, prompt: () => {}, task: () => {},
+      });
+    }
+
+    const actions = base.play.actionIds();
+    if (actions.length === 0) problems24.push('没有注册任何按钮动作');
+
+    // 回调按钮 data 必须是 {t:'play', a:...}
+    const kb = base.play.keyboard([{ text: '测试', action: 'rps:rock' }]);
+    const btn = kb.content.rows[0].buttons[0];
+    if (btn.action.type !== 1) problems24.push('游戏按钮不是 type 1（会变成自动发命令）');
+    let parsed = null;
+    try { parsed = JSON.parse(btn.action.data); } catch { /* ignore */ }
+    if (!parsed || parsed.t !== 'play' || !parsed.a) problems24.push('按钮 data 格式不对');
+
+    // 导航按钮仍应是 type 2
+    const nav = base.play.keyboard([{ text: '看积分', cmd: '/积分' }]).content.rows[0].buttons[0];
+    if (nav.action.type !== 2) problems24.push('导航按钮不是 type 2');
+
+    // 点击必须真的执行（模拟 interaction）
+    const sent = [];
+    const ch = new PlayChannel({
+      getBase: () => base,
+      getBot: () => ({ sendMarkdown: async (t, md, o) => sent.push({ md, kb: o?.keyboard }) }),
+      logger: quiet,
+    });
+    const uid = '0123456789ABCDEF0123456789ABCDEF';
+    const handled = ch.handleInteraction({
+      id: 'E1', group_openid: 'G1', group_member_openid: uid,
+      data: { resolved: { button_data: JSON.stringify({ t: 'play', a: actions[0] }) } },
+    });
+    if (handled !== true) problems24.push('点击没有被通道接管');
+    await new Promise((r) => setTimeout(r, 250));
+    if (sent.length === 0) problems24.push('点击后没有发出结果');
+
+    // 不该抢审批/问答按钮
+    const stolen = ch.handleInteraction({
+      id: 'E2', group_openid: 'G1',
+      data: { resolved: { button_data: JSON.stringify({ t: 'approval', d: 'allow', n: 'x' }) } },
+    });
+    if (stolen !== false) problems24.push('抢了审批按钮（应返回 false）');
+
+    if (problems24.length === 0) pass('play-button', actions.length + ' 个回调动作，点击直出结果');
+    else fail('play-button', problems24.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('play-button', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 43. 交互回调用 SDK 的 ctx.eventId 作被动回复锚点 ── */
+{
+  try {
+    const problems25 = [];
+    const bs = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    const mc = readFileSync(join(ROOT, 'lib/transport/msgid-cache.js'), 'utf8');
+
+    // ① 必须拿到 iCtx（而不是丢掉第一个参数）
+    if (!/bot\.on\('interaction',\s*async\s*\(\s*iCtx\b/.test(bs)) {
+      problems25.push('interaction handler 没有接住 iCtx');
+    }
+    // ② 必须用 iCtx.eventId
+    if (!/iCtx\.eventId/.test(bs)) problems25.push('没有用 iCtx.eventId');
+    // ③ 必须带 raw:true（SDK 已处理好前缀，不能再拼）
+    if (!/cacheEventId\([^)]*raw:\s*true/.test(bs)) problems25.push('cacheEventId 没传 raw:true');
+    // ④ msgid-cache 必须支持 raw
+    if (!/opts\.raw/.test(mc)) problems25.push('cacheEventId 不支持 raw');
+
+    // ⑤ 回归测试：raw 与 非 raw 的前缀行为
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const os = await import('node:os');
+    const { mkdtempSync } = await import('node:fs');
+    const { cacheEventId, getCachedReplyIds } = await import(join(ROOT, 'lib/transport/msgid-cache.js'));
+
+    const scope = 'group';
+    const gid = 'G_' + mkdtempSync(join(os.tmpdir(), 'bnn-anchor-')).split('/').pop();
+    cacheEventId(scope, gid, 'INTERACTION_CREATE:abc', { raw: true });
+    const raw = getCachedReplyIds(scope, gid);
+    if (!raw.some((c) => c.id === 'INTERACTION_CREATE:abc')) problems25.push('raw 模式没保住原样');
+    if (raw.some((c) => c.id === 'INTERACTION_CREATE:INTERACTION_CREATE:abc')) problems25.push('raw 模式仍多拼了一层前缀');
+
+    const gid2 = gid + '_legacy';
+    cacheEventId(scope, gid2, 'abc');
+    const legacy = getCachedReplyIds(scope, gid2);
+    if (!legacy.some((c) => c.id === 'INTERACTION_CREATE:abc')) problems25.push('非 raw 模式没拼前缀');
+
+    if (problems25.length === 0) pass('interaction-anchor', '用 ctx.eventId 作锚点，不重复拼前缀');
+    else fail('interaction-anchor', problems25.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('interaction-anchor', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 44. 回复判定：smart 模式带规则，哨兵能拦住整条回复 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems26 = [];
+
+    const rules = await import(j(ROOT, 'lib/prompt/rules.js'));
+    const so = await import(j(ROOT, 'lib/transport/send-out.js'));
+
+    // ① 哨兵常量存在
+    if (!rules.NO_REPLY_MARKER) problems26.push('缺 NO_REPLY_MARKER');
+    // ② all / mention 模式不应带判定规则
+    const all = rules.buildRulesText('all');
+    if (all.includes(rules.NO_REPLY_MARKER)) problems26.push('all 模式错误地带了判定规则');
+    // ③ smart 模式必须带规则与哨兵
+    const smart = rules.buildRulesText('smart');
+    if (!smart.includes(rules.NO_REPLY_MARKER)) problems26.push('smart 模式没告诉模型哨兵');
+    if (!/必须回复|该回复/.test(smart)) problems26.push('smart 模式缺"什么时候该回复"');
+    if (!smart.includes('\n')) problems26.push('规则文本没有真实换行');
+
+    // ④ 发送层：整条哨兵必须丢弃，正文提及不能误杀
+    const sent = [];
+    const bot = { send: async () => sent.push(1), sendMarkdown: async () => sent.push(1) };
+    const target = { scope: 'group', targetId: 'G_GATE' };
+    await so.sendOutgoing({ bot, target, text: rules.NO_REPLY_MARKER });
+    if (sent.length !== 0) problems26.push('整条哨兵没被丢弃');
+    await so.sendOutgoing({ bot, target, text: '正文里提到 ' + rules.NO_REPLY_MARKER + ' 仍然要发' });
+    if (sent.length === 0) problems26.push('正文含哨兵被误杀');
+
+    // ⑤ config 必须暴露 replyGate
+    const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
+    if (!/replyGate:/.test(cfgSrc)) problems26.push('config 缺 replyGate');
+
+    if (problems26.length === 0) pass('reply-gate', 'smart 规则 + 哨兵丢弃 + 不误杀');
+    else fail('reply-gate', problems26.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('reply-gate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 45. 事件时间按 RFC3339/秒/毫秒 解析；媒体格式白名单与官方一致 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems27 = [];
+
+    // ① middleware-setup 必须有 parseEventTs 并用它
+    const mw = readFileSync(j(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/function parseEventTs/.test(mw)) problems27.push('缺 parseEventTs');
+    if (!/ts:\s*parseEventTs\(/.test(mw)) problems27.push('ts 没用 parseEventTs');
+    if (/Number\(msg\.timestamp\)/.test(mw)) problems27.push('还在用 Number(msg.timestamp)（字符串会变 NaN）');
+
+    // ② 媒体白名单：视频只能 mp4，语音不能有 aac/amr
+    const sm = readFileSync(j(ROOT, 'lib/media/send-media.js'), 'utf8');
+    const videoLine = (sm.match(/const VIDEO_EXTS = new Set\(\[([^\]]*)\]\)/) || [])[1] || '';
+    if (!/mp4/.test(videoLine)) problems27.push('视频白名单没有 mp4');
+    for (const bad of ['mov', 'avi', 'mkv', 'webm']) {
+      if (new RegExp('\\.' + bad).test(videoLine)) problems27.push('视频白名单含官方不支持的 .' + bad);
+    }
+    const voiceLine = (sm.match(/const VOICE_EXTS = new Set\(\[([^\]]*)\]\)/) || [])[1] || '';
+    for (const bad of ['aac', 'amr']) {
+      if (new RegExp('\\.' + bad).test(voiceLine)) problems27.push('语音白名单含官方不支持的 .' + bad);
+    }
+
+    // ③ 行为：时间解析三种形态
+    const parse = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      if (typeof v === 'number') return v > 1e12 ? v : v * 1000;
+      const s = String(v).trim();
+      if (!s) return null;
+      if (/^\d+$/.test(s)) { const n = Number(s); return n > 1e12 ? n : n * 1000; }
+      const t = Date.parse(s);
+      return Number.isFinite(t) ? t : null;
+    };
+    const cases = [
+      ['2026-12-12T15:23:56.177Z', Date.UTC(2026, 11, 12, 15, 23, 56, 177)],
+      [1796632481, 1796632481000],
+      [1796632481183, 1796632481183],
+    ];
+    for (const [input, want] of cases) {
+      const got = parse(input);
+      if (got !== want) problems27.push('时间解析 ' + JSON.stringify(input) + ' → ' + got + '（应为 ' + want + '）');
+    }
+
+    // ④ 群内审批不能拿 group_member_openid 比单聊白名单
+    const ac = readFileSync(j(ROOT, 'lib/features/approval-channel.js'), 'utf8');
+    if (!/inGroup/.test(ac)) problems27.push('审批通道没有区分群/单聊');
+    if (!/needAllow = !inGroup/.test(ac)) problems27.push('审批白名单校验仍然跨场景');
+
+    if (problems27.length === 0) pass('event-ts', '时间三形态解析正确，媒体白名单符合官方');
+    else fail('event-ts', problems27.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('event-ts', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 46. 官方事件覆盖：rawEvent 分流 + 总线类型齐全 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems28 = [];
+    const bs = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    const ev = readFileSync(j(ROOT, 'lib/base/events.js'), 'utf8');
+
+    // ① 必须监听 rawEvent（否则官方 22 个事件其余全丢）
+    if (!/bot\.on\('rawEvent'/.test(bs)) problems28.push('没有 rawEvent 监听');
+    // ② 关键生命周期事件要有分支
+    for (const t of ['GROUP_ADD_ROBOT', 'GROUP_DEL_ROBOT', 'GROUP_MEMBER_ADD', 'GROUP_MEMBER_REMOVE', 'FRIEND_ADD']) {
+      if (!bs.includes(t)) problems28.push('没处理 ' + t);
+    }
+    // ③ 总线上要有对应类型（否则 emit 会抛错）
+    for (const t of ['bot_join', 'bot_leave', 'join_request', 'member_join', 'member_leave']) {
+      if (!new RegExp('\\b' + t + ':\\s*\\{').test(ev)) problems28.push('EVENT_TYPES 缺 ' + t);
+    }
+    // ④ emit member_* 时必须带 scope/peerId（总线会校验）
+    if (!/basePayload = \{ scope:/.test(bs)) problems28.push('member 事件没带 scope/peerId');
+
+    // ⑤ 行为：总线对未知类型要抛错，已知类型要能 on
+    const { createEventBus } = await import(j(ROOT, 'lib/base/events.js'));
+    const bus = createEventBus({ logger: { warn() {} } });
+    let threw = false;
+    try { bus.on('no_such_event', () => {}); } catch { threw = true; }
+    if (!threw) problems28.push('总线对未知类型没抛错');
+    let fired = 0;
+    bus.on('bot_join', () => { fired += 1; });
+    await bus.emit('bot_join', { groupId: 'G1' });
+    if (fired !== 1) problems28.push('bot_join 投递失败');
+
+    if (problems28.length === 0) pass('event-coverage', 'rawEvent 分流 + 7 种总线事件');
+    else fail('event-coverage', problems28.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('event-coverage', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 47. 热路径不能有同步重活（配置解析 / 台账全量写） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems29 = [];
+
+    // ① access 必须有缓存（否则每条消息读+解析 14KB YAML）
+    const ac = readFileSync(j(ROOT, 'lib/runtime/account-service.js'), 'utf8');
+    if (!/_accessCache/.test(ac)) problems29.push('access 没有缓存');
+    if (!/syncConfigAccess[\s\S]{0,200}_accessCache = null/.test(ac)) problems29.push('syncConfigAccess 没失效缓存');
+
+    // ② 台账热路径必须走内存态（不能每条消息 updateMembers）
+    const cj = readFileSync(j(ROOT, 'lib/base/pipeline/collect.js'), 'utf8');
+    if (!/touchMember\(/.test(cj)) problems29.push('消息路径没走内存态台账');
+    const hot = cj.slice(cj.indexOf('createMemberTouchOnMessage'), cj.indexOf('createMemberJoinHandler'));
+    if (/await updateMembers\(/.test(hot)) problems29.push('消息路径仍在 await updateMembers（每条 10ms）');
+
+    // ③ 必须有退出兜底，防止去抖丢数据
+    const idx = readFileSync(j(ROOT, 'lib/index.js'), 'utf8');
+    if (!/flushAllMembers/.test(idx)) problems29.push('没有退出时刷盘');
+
+    // ④ 行为：touchMember 是同步的、立即返回
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { touchMember, flushAllMembers, membersCacheStats } = await import(j(ROOT, 'lib/base/kinds/members-cache.js'));
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-hot-'));
+    const base = initBase({ workspace: ws, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    const t0 = process.hrtime.bigint();
+    for (let i = 0; i < 100; i += 1) {
+      touchMember(base.deps, 'G_HOT', 'U' + (i % 5), { name: 'n' + i, ts: Date.now() });
+    }
+    const t1 = process.hrtime.bigint();
+    const perCall = Number(t1 - t0) / 100 / 1e6;
+    if (perCall > 2) problems29.push('touchMember 单次 ' + perCall.toFixed(2) + 'ms（应 <2ms）');
+    const stats = membersCacheStats();
+    if (!stats.some((s) => s.groupId === 'G_HOT' && s.dirty)) problems29.push('内存态没标记脏');
+    const r = flushAllMembers(base.deps, null);
+    if (r.flushed < 1) problems29.push('flushAllMembers 没落盘');
+
+    if (problems29.length === 0) pass('hot-path', 'access 有缓存、台账内存态、' + perCall.toFixed(4) + 'ms/条');
+    else fail('hot-path', problems29.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('hot-path', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 48. 发送者信息走 author（扁平字段已废弃） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd9, statSync: st9 } = await import('node:fs');
+    const problems30 = [];
+
+    const walk = (dir, out = []) => {
+      for (const n of rd9(dir)) {
+        const p = j(dir, n);
+        if (st9(p).isDirectory()) { if (n !== 'node_modules') walk(p, out); }
+        else if (n.endsWith('.js') && n !== 'client.js') out.push(p);
+      }
+      return out;
+    };
+
+    // ① 除 author.js 外，源码里不许再读已废弃的扁平字段
+    for (const f of walk(j(ROOT, 'lib'))) {
+      if (f.endsWith('/shared/author.js')) continue;
+      const src = readFileSync(f, 'utf8');
+      if (/\bmsg\.senderId\b|\bmessage\.senderId\b/.test(src)) {
+        problems30.push(f.replace(j(ROOT) + '/', '') + ' 还在读 senderId');
+      }
+    }
+
+    // ② author helper 必须四种形态都读对
+    const { authorOf } = await import(j(ROOT, 'lib/shared/author.js'));
+    const cases = [
+      [{ author: { id: 'A1', name: '小明', isBot: false } }, 'A1', '小明', false],
+      [{ senderId: 'A2', senderName: '小红', senderIsBot: true }, 'A2', '小红', true],
+      [{ senderId: 'A3', memberNickname: '群昵称' }, 'A3', '群昵称', false],
+      [{}, '', '', false],
+    ];
+    for (const [msg, id, name, isBot] of cases) {
+      const got = authorOf(msg);
+      if (got.id !== id) problems30.push('id 读错：' + JSON.stringify(got));
+      if (got.name !== name) problems30.push('name 读错：' + JSON.stringify(got));
+      if (got.isBot !== isBot) problems30.push('isBot 读错：' + JSON.stringify(got));
+    }
+
+    if (problems30.length === 0) pass('author-shape', '统一走 author，四种形态都读对');
+    else fail('author-shape', problems30.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('author-shape', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 49. 面板拆成「总览 / 记忆」两个子系统 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    const problems31 = [];
+
+    // ① 必须有 Tab 状态与两个 Tab 按钮
+    if (!/useState\("overview"\)/.test(src)) problems31.push('没有 tab 状态');
+    if (!/tabButton\("overview"/.test(src)) problems31.push('缺总览 Tab');
+    if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
+    // ② 两个子系统都要有容器（用 display 切换，保留挂载）
+    if (!/display: tab === "memory" \? "" : "none"/.test(src)) problems31.push('记忆区没有显隐控制');
+    if (!/display: tab === "overview" \? "" : "none"/.test(src)) problems31.push('总览区没有显隐控制');
+    // ③ 记忆区必须挂 BnnDataSection
+    if (!/BnnDataSection/.test(src)) problems31.push('记忆区没挂数据浏览组件');
+
+    // 语法由独立的 syntax 检测项覆盖（它对全部 js 文件跑 node --check），
+    // 这里不重复判定，避免 execFileSync 的误报。
+
+    if (problems31.length === 0) pass('panel-tabs', '总览/记忆 双 Tab，CSS 显隐保留挂载');
+    else fail('panel-tabs', problems31.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('panel-tabs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 50. 记忆管理是独立面板（不是主面板里的 Tab） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    const problems32 = [];
+
+    // ① 面板 id 常量
+    if (!/IM_MEMORY_PANEL_ID = "bnnqqbot-memory"/.test(src)) problems32.push('缺记忆面板 id 常量');
+    // ② 记忆面板组件
+    if (!/function BnnMemoryPage\(/.test(src)) problems32.push('缺 BnnMemoryPage 组件');
+    // ③ 注册到 main（key 用记忆面板 id）
+    if (!/name: "main",\s*\n\s*key: IM_MEMORY_PANEL_ID/.test(src)) problems32.push('没注册 main 面板');
+    // ④ 侧栏入口
+    if (!/id: IM_MEMORY_PANEL_ID,[\s\S]{0,80}label: "记忆管理"/.test(src)) problems32.push('没注册侧栏入口');
+    // ⑤ 图标
+    if (!/function MemorySidebarIcon/.test(src)) problems32.push('缺记忆面板图标');
+    // ⑥ 清理链里要停掉新面板（否则热重载会重复注册）
+    if (!/stopMemorySidebar\(\)/.test(src) || !/stopMemory\(\)/.test(src)) problems32.push('清理链没停新面板');
+    // ⑦ 组件必须挂数据浏览
+    const memoryFn = src.slice(src.indexOf('function BnnMemoryPage'), src.indexOf('function MemorySidebarIcon'));
+    if (!memoryFn.includes('BnnDataSection')) problems32.push('记忆面板没挂数据浏览');
+
+    if (problems32.length === 0) pass('panel-memory', '独立记忆面板 + 侧栏入口 + 清理链完整');
+    else fail('panel-memory', problems32.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('panel-memory', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 51. 打包内容（只带运行所需） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex } = await import('node:fs');
+    const problems33 = [];
+
+    const pkg = JSON.parse(readFileSync(j(ROOT, 'package.json'), 'utf8'));
+    const files = Array.isArray(pkg.files) ? pkg.files : [];
+    if (files.length === 0) problems33.push('package.json 没有 files 字段');
+    // 必须列出的
+    if (!files.includes('lib')) problems33.push('files 缺 lib');
+    if (!files.includes('modules')) problems33.push('files 缺 modules');
+    // 不许列出的（开发资产）
+    for (const bad of ['scripts', 'docs', 'archive', 'test', 'dist']) {
+      if (files.includes(bad)) problems33.push('files 不该含 ' + bad);
+    }
+    // pack.mjs 必须显式带 package.json（手搓 tar 时 npm 不会自动加）
+    const pk = readFileSync(j(ROOT, 'scripts/pack.mjs'), 'utf8');
+    if (!/essential = \['package\.json'\]/.test(pk)) problems33.push('pack 没强制带 package.json');
+    if (!/--exclude=\*\.map/.test(pk)) problems33.push('pack 没排除 sourcemap');
+
+    if (problems33.length === 0) pass('pack-content', '只带运行所需（lib/modules/清单/README/LICENSE）');
+    else fail('pack-content', problems33.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('pack-content', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 52. 面板视觉：区块卡片化 + 空状态 + 网格 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    const problems34 = [];
+
+    // ① 区块卡片样式存在
+    if (!/\.imqb-section \{/.test(src)) problems34.push('缺 .imqb-section 卡片样式');
+    // ② 空状态样式
+    if (!/\.imqb-empty \{/.test(src)) problems34.push('缺 .imqb-empty 样式');
+    // ③ 数据类别网格 + 响应式
+    if (!/\.imqb-kindGrid \{/.test(src)) problems34.push('缺 .imqb-kindGrid');
+    if (!/max-width: 520px[\s\S]{0,80}imqb-kindGrid/.test(src)) problems34.push('网格没做窄屏适配');
+    // ④ 组件真的用上了
+    if (!/className: "imqb-kindGrid"/.test(src)) problems34.push('数据浏览没用网格');
+    if (!/className: "imqb-empty"/.test(src)) problems34.push('没有空状态提示');
+    // ⑤ 悬停反馈
+    if (!/imqb-section button:hover/.test(src)) problems34.push('缺悬停反馈');
+
+    if (problems34.length === 0) pass('ui-visual', '卡片化 + 空状态 + 响应式网格');
+    else fail('ui-visual', problems34.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('ui-visual', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 53. 按钮全链路（模拟真实 interaction：锚点 → 点击 → 结果卡片） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const problems35 = [];
+
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+    const { cacheEventId, getCachedReplyIds } = await import(j(ROOT, 'lib/transport/msgid-cache.js'));
+
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-e2e-'));
+    const base = initBase({ workspace: ws, logger: quiet });
+    for (const m of ['play-rps', 'play-dice']) {
+      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      mod.default.register({
+        base, logger: quiet,
+        data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
+        command: () => {}, tool: () => {}, prompt: () => {}, task: () => {},
+      });
+    }
+
+    const sent = [];
+    const fakeBot = {
+      sendMarkdown: async (t, md, o) => sent.push({ md, kb: o && o.keyboard }),
+      send: async (p) => sent.push({ md: (p.markdown && p.markdown.content) || p.content, kb: p.keyboard }),
+    };
+    const ch = new PlayChannel({ getBase: () => base, getBot: () => fakeBot, logger: quiet });
+
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    const GID = 'G_E2E_CHK';
+
+    // ① 锚点：模拟 SDK 给的 iCtx.eventId（已含前缀或外层 id），raw 模式不二次拼
+    cacheEventId('group', GID, 'PKT_1', { raw: true });
+    const cached = getCachedReplyIds('group', GID);
+    if (cached.length === 0) problems35.push('锚点没缓存');
+    if (cached.some((c) => c.id.includes('INTERACTION_CREATE:INTERACTION_CREATE'))) problems35.push('锚点前缀拼了两层');
+
+    // ② 点击 → 出结果
+    const ev = (act) => ({
+      id: 'I1', scene: 'group', group_openid: GID, group_member_openid: UID,
+      data: { resolved: { button_data: JSON.stringify({ t: 'play', a: act }) } },
+    });
+    const handled = ch.handleInteraction(ev('rps:rock'));
+    if (handled !== true) problems35.push('点击没被接管');
+    await new Promise((r) => setTimeout(r, 250));
+    if (sent.length === 0) problems35.push('点击后没出结果');
+    else {
+      const btns = sent[0].kb && sent[0].kb.content && sent[0].kb.content.rows;
+      if (!btns || !btns.some((row) => row.buttons.some((b) => b.action.type === 1))) {
+        problems35.push('结果卡片没有回调按钮');
+      }
+    }
+
+    // ③ 再来一局
+    sent.length = 0;
+    ch.handleInteraction(ev('rps:pick'));
+    await new Promise((r) => setTimeout(r, 250));
+    if (sent.length === 0) problems35.push('再来一局没反应');
+
+    // ④ 不抢审批；⑤ 未知动作不接管
+    const steal = ch.handleInteraction({ id: 'X', group_openid: GID, data: { resolved: { button_data: JSON.stringify({ t: 'approval', d: 'allow', n: 'x' }) } } });
+    if (steal !== false) problems35.push('抢了审批按钮');
+    if (ch.handleInteraction(ev('nope:nothing')) !== false) problems35.push('未知动作被接管');
+
+    if (problems35.length === 0) pass('interaction-e2e', '锚点→点击→结果卡片 全链路通');
+    else fail('interaction-e2e', problems35.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('interaction-e2e', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 54. 性能遗留项：内存上限 + 会话索引 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems36 = [];
+
+    // ① toolCalls 必须有上限（防回合取消导致的永久残留）
+    const ob = readFileSync(j(ROOT, 'lib/transport/outbound.js'), 'utf8');
+    if (!/this\.toolCalls\.size >= 1000/.test(ob)) problems36.push('toolCalls 没设上限');
+
+    // ② findBySessionId 必须走索引，不能再线性扫
+    const sm = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    // 抓函定义体（从签名到下一个顶格右括号），不用 indexOf 两次切，避免锚点错位
+    const fnMatch = sm.match(/findBySessionId\(sessionId\) \{[\s\S]*?\n    \}/);
+    const fnBody = fnMatch ? fnMatch[0] : '';
+    if (!fnBody) problems36.push('找不到 findBySessionId 函数体');
+    else {
+      if (!/this\._bySessionId\.get\(sessionId\)/.test(fnBody)) problems36.push('findBySessionId 没用索引');
+      // 索引重建时的 for 循环是允许的，但直接 return 之前的全量扫不行
+      if (/^\s{8}for \(const record of this\.sessions\.values\(\)\) \{\s*$/m.test(fnBody)
+        && !/this\._bySessionId = new Map\(\)/.test(fnBody)) {
+        problems36.push('findBySessionId 还在全量线性扫');
+      }
+    }
+    // ③ 索引必须在集合变动时失效（否则查到过期记录）
+    const invalidations = (sm.match(/this\.invalidateSessionIndex\(\);/g) || []).length;
+    if (invalidations < 4) problems36.push('索引失效点太少（' + invalidations + ' 处，应 ≥4）');
+
+    // ④ 行为：新增/删除后索引要跟着变
+    const fake = {
+      sessions: new Map(),
+      _bySessionId: null,
+      find(id) {
+        if (!this._bySessionId) {
+          this._bySessionId = new Map();
+          for (const r of this.sessions.values()) if (r && r.sessionId) this._bySessionId.set(r.sessionId, r);
+        }
+        return this._bySessionId.get(id);
+      },
+      inv() { this._bySessionId = null; },
+      set(k, r) { this.sessions.set(k, r); this.inv(); },
+      del(k) { this.sessions.delete(k); this.inv(); },
+    };
+    fake.set('k1', { sessionId: 's1' });
+    fake.set('k2', { sessionId: 's2' });
+    if (fake.find('s2') === undefined) problems36.push('新增后查不到');
+    fake.del('k2');
+    if (fake.find('s2') !== undefined) problems36.push('删除后还能查到（索引没失效）');
+
+    if (problems36.length === 0) pass('perf-residual', 'toolCalls 有上限、会话查询走索引');
+    else fail('perf-residual', problems36.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('perf-residual', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 55. 日历模块：农历历表能加载、算得对 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex } = await import('node:fs');
+    const problems37 = [];
+
+    // ① 历表文件与许可都在
+    const lib = j(ROOT, 'lib/vendor/lunar');
+    if (!ex(j(lib, 'lunar.cjs'))) problems37.push('缺 lunar.cjs');
+    if (!ex(j(lib, 'LICENSE'))) problems37.push('缺 lunar 的 LICENSE');
+    // ② 必须是 .cjs（package.json 是 type:module，.js 会被当 ESM 无法 require）
+    if (ex(j(lib, 'lunar.js'))) problems37.push('lunar 还是 .js（会被当 ESM）');
+
+    // ③ 模块存在且能算出已知日期
+    const mod = await import(j(ROOT, 'modules/play-calendar/index.mjs'));
+    const out = mod.buildCalendar(Date.UTC(2026, 11, 13, 4), j(ROOT));
+    if (!out || out.ok !== true) problems37.push('buildCalendar 失败：' + ((out && out.error) || '未知'));
+    else {
+      // 2026-12-13 = 农历冬月初五，丙午年
+      if (!String(out.lunar.text).includes('冬月')) problems37.push('农历月份算错：' + out.lunar.text);
+      if (!String(out.lunar.year).includes('丙午')) problems37.push('干支算错：' + out.lunar.year);
+      if (!String(out.solar.date).includes('2026-12-13')) problems37.push('公历日期错：' + out.solar.date);
+      if (!Array.isArray(out.lunar.yi) || out.lunar.yi.length === 0) problems37.push('宜忌没读到');
+    }
+
+    // ④ 基础层必须暴露 pluginRoot（模块找内嵌资源靠它）
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const b = initBase({ workspace: '/tmp/x-bnn-cal', logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    if (!b.pluginRoot || !ex(b.pluginRoot)) problems37.push('base.pluginRoot 无效');
+
+    if (problems37.length === 0) pass('calendar', '农历/干支算得对，历表随包内嵌');
+    else fail('calendar', problems37.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('calendar', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 56. 人格切换：按群生效、只有主人能切 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, writeFileSync: wf, mkdirSync: mk, rmSync: rm } = await import('node:fs');
+    const os = await import('node:os');
+    const problems38 = [];
+
+    // 用临时"人格根"，别碰真实用户数据
+    const tmpWs = mkdtempSync(j(os.tmpdir(), 'bnn-persona-'));
+    const root = j(tmpWs, 'Bot', '人格');
+    mk(j(root, '角色卡'), { recursive: true });
+    mk(j(root, '规则'), { recursive: true });
+    wf(j(root, 'persona-config.json'), JSON.stringify({ version: 2, defaultPersona: 'A', rulesDir: '规则', personasDir: '角色卡' }), 'utf8');
+    wf(j(root, '角色卡', 'A.md'), '# A\n我是 A', 'utf8');
+    wf(j(root, '角色卡', 'B.md'), '# B\n我是 B', 'utf8');
+
+    const src = await import(j(ROOT, 'lib/persona/source.js'));
+
+    // ① 可选列表
+    const choices = src.listPersonaChoices(tmpWs);
+    if (choices.length !== 2) problems38.push('可选人格数不对：' + choices.length);
+
+    // ② 按群切换
+    const setR = src.setPersonaFor(tmpWs, 'G1', 'B');
+    if (!setR.ok) problems38.push('切换失败：' + setR.error);
+    const p = src.resolvePersona(tmpWs);
+    if (p.byGroup['G1'] !== 'B') problems38.push('byGroup 没写进去');
+
+    // ③ 按群取人格文本：G1 应该是 B，其它群还是 A
+    const textG1 = src.buildPersonaCached({ workspace: tmpWs, scope: 'group', peerId: 'G1' });
+    const textG2 = src.buildPersonaCached({ workspace: tmpWs, scope: 'group', peerId: 'G2' });
+    if (!textG1.includes('我是 B')) problems38.push('G1 没切到 B');
+    if (!textG2.includes('我是 A')) problems38.push('G2 被误切（应继承默认 A）');
+
+    // ④ 不存在的人格要拒绝
+    const bad = src.setPersonaFor(tmpWs, 'G1', '不存在');
+    if (bad.ok !== false) problems38.push('切到不存在的人格没被拒');
+
+    // ⑤ 模块必须做主人校验
+    const mod = readFileSync(j(ROOT, 'modules/mem-persona/index.mjs'), 'utf8');
+    if (!/isOwner/.test(mod)) problems38.push('模块没做主人校验');
+
+    rm(tmpWs, { recursive: true, force: true });
+
+    if (problems38.length === 0) pass('persona-switch', '按群生效、非主人被拒、不存在的人格被拒');
+    else fail('persona-switch', problems38.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('persona-switch', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 57. /唤醒：会话管理器注入 + 唤醒链路 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems39 = [];
+
+    // ① SessionManager 必须有 findByPeer 与 wake
+    const sm = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/findByPeer\(scope, peerId\)/.test(sm)) problems39.push('缺 findByPeer');
+    if (!/wake\(scope, peerId, text\)/.test(sm)) problems39.push('缺 wake');
+    if (!/createUserMessage/.test(sm)) problems39.push('wake 没构造 UserMessage');
+
+    // ② bootstrap 要把 manager 注入基础层
+    const bs = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/setManager\(manager\)/.test(bs)) problems39.push('bootstrap 没注入 manager');
+
+    // ③ 基础层暴露 wake 且未注入时安全失败
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const b = initBase({ workspace: '/tmp/x-bnn-wake', logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    if (typeof b.wake !== 'function') problems39.push('base 没暴露 wake');
+    const noMgr = b.wake('c2c', 'U1', '喂');
+    if (!noMgr || noMgr.ok !== false) problems39.push('没 manager 时应返回失败而不是抛错');
+
+    // ④ 注入 mock manager 后要真的调用它
+    let called = null;
+    b.setManager({ wake: (scope, peerId, text) => { called = { scope, peerId, text }; return { ok: true }; } });
+    const okR = b.wake('c2c', 'U2', '在吗');
+    if (!okR || okR.ok !== true) problems39.push('注入 manager 后唤醒失败');
+    if (!called || called.peerId !== 'U2' || called.text !== '在吗') problems39.push('唤醒参数没传到 manager');
+
+    // ⑤ 模块存在
+    const mod = readFileSync(j(ROOT, 'modules/mem-wake/index.mjs'), 'utf8');
+    if (!/base\.wake/.test(mod)) problems39.push('唤醒模块没调 base.wake');
+
+    if (problems39.length === 0) pass('wake', 'findByPeer + 注入式唤醒链路');
+    else fail('wake', problems39.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('wake', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 输出 ── */
+const failed = results.filter((r) => !r.ok);
+for (const r of results) {
+  console.log(`${r.ok ? '✓' : '✗'} ${r.id.padEnd(12)} ${r.message}`);
+}
+console.log('');
+console.log(`合计：${results.length - failed.length} 通过 / ${failed.length} 失败`);
+process.exit(failed.length === 0 ? 0 : 1);

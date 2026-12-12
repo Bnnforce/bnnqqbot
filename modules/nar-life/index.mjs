@@ -1,0 +1,329 @@
+/**
+ * nar-life — 生活流（叙事模块）
+ *
+ * 把基础层记下的「她今天做了什么」读出来，**只读不写**：
+ *   /生活流                    读今天的生活流（时间 + 活动 + 细节）
+ *   read_her_life({limit?})    给模型的只读工具
+ *
+ * 数据归属：基础层 kind「life」→ content/life/group_<gid>/today.jsonl
+ *   每行 {"at","hour","activity","detail","mood"}；跨天会归档到 archive/。
+ *
+ * 能力全部走 ctx.base（kinds.life / life / deps），
+ * **不 import 任何宿主内部路径** —— 模块装在 Bot/modules 下，相对路径解析不到插件包。
+ *
+ * @module nar-life
+ */
+
+/** 活动类型 → 中文标签（对应基础层 life.KINDS 的五种）。 */
+const LABELS = Object.freeze({
+  rest: '歇着',
+  check_time: '看时间',
+  recall: '回忆',
+  organize: '收拾',
+  idle_think: '发呆',
+});
+
+/** 命令默认看几条（基础层 readLife 默认 15、上限 40）。 */
+const DEFAULT_LIMIT = 15;
+/** 工具允许的上限。 */
+const MAX_LIMIT = 40;
+/** kind 名（数据按 content/life/group_<gid>/ 分群）。 */
+const KIND = 'life';
+
+/**
+ * 取基础层数据 deps（paths / registry / config）。
+ *
+ * @param {object} ctx 模块 ctx
+ * @returns {object|null} 基础层没注入时返回 null
+ */
+function depsOf(ctx) {
+  const base = ctx && ctx.base;
+  const deps = base && base.deps;
+  return deps && deps.paths ? deps : null;
+}
+
+/**
+ * 取某类 kind 的读接口。
+ * 优先 ctx.base.kinds.<name>（基础层直接暴露），兜底 ctx.base.data.kinds（数据层扁平导出）。
+ *
+ * @param {object} ctx
+ * @param {string} name
+ * @returns {object|null}
+ */
+function kindApiOf(ctx, name) {
+  const base = ctx && ctx.base;
+  if (!base) return null;
+  const direct = base.kinds && base.kinds[name];
+  if (direct) return direct;
+  return base.data && base.data.kinds ? base.data.kinds : null;
+}
+
+/** 去掉开头的「/命令名」，返回其余文本（没斜杠就原样返回）。 */
+function stripSlash(text) {
+  return String(text || '').replace(/^[/／]\S*\s*/, '');
+}
+
+/**
+ * 取命令参数文本：兼容扁平 ctx（text 带 /命令名）与官方 ctx（state.command.raw）。
+ *
+ * @param {object} ctx
+ * @param {string[]} names
+ * @returns {string}
+ */
+function argsOf(ctx, names) {
+  if (!ctx || typeof ctx !== 'object') return '';
+  const msg = ctx.message && typeof ctx.message === 'object' ? ctx.message : null;
+  if (msg) {
+    const raw = ctx.state && ctx.state.command ? ctx.state.command.raw : undefined;
+    if (typeof raw === 'string') return raw.trim();
+    return stripSlash(String(msg.content || '')).trim();
+  }
+  const text = String(ctx.text ?? ctx.content ?? '');
+  const cut = stripSlash(text);
+  if (cut !== text) return cut.trim();
+  const first = (/^\S+/.exec(text) || [''])[0];
+  return first && names.includes(first) ? text.slice(first.length).trim() : text.trim();
+}
+
+/**
+ * 取群号：兼容扁平 ctx 与官方 ctx。
+ *
+ * @param {object} ctx
+ * @returns {string}
+ */
+function groupOf(ctx) {
+  if (!ctx || typeof ctx !== 'object') return '';
+  const msg = ctx.message && typeof ctx.message === 'object' ? ctx.message : null;
+  if (msg) return String(msg.groupOpenid ?? msg.groupId ?? '');
+  return String(ctx.groupId ?? ctx.peerId ?? '');
+}
+
+/**
+ * 把输入夹成整数；坏输入回落到默认值。
+ *
+ * @param {unknown} raw
+ * @param {number} fallback
+ * @param {number} min
+ * @param {number} max
+ * @returns {number}
+ */
+function clampInt(raw, fallback, min, max) {
+  const s = String(raw ?? '').trim();
+  if (s === '') return fallback;
+  const n = Math.trunc(Number(s));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+}
+
+/** 小时 → 「08 点」。 */
+function fmtHour(hour) {
+  const n = Number(hour);
+  if (!Number.isFinite(n)) return '--';
+  return String(Math.min(Math.max(Math.trunc(n), 0), 23)).padStart(2, '0') + ' 点';
+}
+
+/** 心情数值 → 人话（基础层给 0-1）。 */
+function moodWord(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '说不清';
+  if (n < 0.35) return '有点低落';
+  if (n < 0.45) return '有点沉';
+  if (n < 0.6) return '平静';
+  if (n < 0.75) return '轻快';
+  return '很好';
+}
+
+/** 精力数值 → 人话（基础层给 0-1）。 */
+function energyWord(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '说不清';
+  if (n < 0.35) return '没什么力气';
+  if (n < 0.5) return '有点累';
+  if (n < 0.7) return '还好';
+  return '精神足';
+}
+
+/**
+ * 读生活流（基础层没就绪 / 读失败都不抛）。
+ *
+ * @param {object} ctx
+ * @param {string} groupId
+ * @param {number} limit
+ * @returns {{ok:boolean, reason?:string, data?:object}}
+ */
+function loadLife(ctx, groupId, limit) {
+  const deps = depsOf(ctx);
+  const K = kindApiOf(ctx, KIND);
+  if (!deps || !K || typeof K.readLife !== 'function') return { ok: false, reason: 'no-base' };
+  try {
+    return { ok: true, data: K.readLife(deps, groupId, limit) };
+  } catch (error) {
+    ctx.logger?.warn?.('生活流读取失败：' + (error instanceof Error ? error.message : String(error)));
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/**
+ * 把生活流条目排成多行文案。
+ *
+ * @param {Array<object>} items readLife 的 items
+ * @param {(activity:string)=>string} labelOf
+ * @returns {string}
+ */
+function renderItems(items, labelOf) {
+  return items
+    .map((it) => fmtHour(it.hour) + ' · ' + labelOf(it.activity) + ' · ' + (it.detail || '没写细节'))
+    .join('\n');
+}
+
+export default {
+  id: 'nar-life',
+  name: '生活流',
+  version: '1.0.0',
+
+  /**
+   * 注册入口。
+   *
+   * @param {object} ctx 模块系统提供的 ctx
+   */
+  register(ctx) {
+    /** 基础层生活流命名空间（KINDS / moodOf）。 */
+    const lifeNs = (ctx.base && ctx.base.life) || {};
+    /** 认识的活动类型：以基础层 KINDS 为准，缺了就按内置标签表兜底。 */
+    const known = new Set(Array.isArray(lifeNs.KINDS) ? lifeNs.KINDS : Object.keys(LABELS));
+
+    /**
+     * 活动类型 → 中文标签。
+     *
+     * @param {string} activity
+     * @returns {string}
+     */
+    const labelOf = (activity) => {
+      const key = String(activity || '');
+      if (!key) return '（未知活动）';
+      return known.has(key) ? (LABELS[key] || key) : key;
+    };
+
+    /**
+     * 当前心情（基础层 moodOf；没有情感轴时它会回中性，不会抛）。
+     *
+     * @returns {string} 没有基础层时返回空串
+     */
+    function moodText() {
+      const deps = depsOf(ctx);
+      if (!deps || typeof lifeNs.moodOf !== 'function') return '';
+      try {
+        const m = lifeNs.moodOf(deps);
+        return '此刻心情：' + moodWord(m.mood) + '，状态：' + energyWord(m.energy);
+      } catch {
+        return '';
+      }
+    }
+
+    /**
+     * 扫「有生活流的群」：只有一个群时直接用它。
+     * 返回 { groupId, count }：count=0 表示没数据，count>1 表示要让用户指定 —— 不替用户猜。
+     *
+     * @returns {{groupId:string, count:number}}
+     */
+    function scanGroups() {
+      const deps = depsOf(ctx);
+      const core = ctx && ctx.base;
+      if (!deps || !core || !core.registry || !core.io || !core.io.read) return { groupId: '', count: 0 };
+      try {
+        const root = core.registry.readDir(deps, KIND);
+        const dirs = core.io.read.listDirs(root).filter((n) => n.startsWith('group_'));
+        return { groupId: dirs.length === 1 ? dirs[0].slice('group_'.length) : '', count: dirs.length };
+      } catch {
+        return { groupId: '', count: 0 };
+      }
+    }
+
+    /* ── 命令：/生活流 ── */
+    ctx.command({
+      name: ['生活流'],
+      description: '看她今天做了什么',
+      run: async (p) => {
+        const groupId = groupOf(p);
+        if (!groupId) return '只能在群里看她的生活流。';
+
+        const got = loadLife(ctx, groupId, DEFAULT_LIMIT);
+        if (!got.ok) {
+          return got.reason === 'no-base'
+            ? '基础层还没就绪，暂时读不到生活流。'
+            : '生活流暂时读不出来，等一下再试。';
+        }
+        const data = got.data;
+        if (data.found !== true) return '今天还没记下她做了什么，等生活流任务跑过再看。';
+        const items = Array.isArray(data.items) ? data.items : [];
+        if (!items.length) return '今天的生活流还空着。';
+
+        const count = Number(data.count) || items.length;
+        const lines = ['今天她记了 ' + count + ' 条：', '', renderItems(items, labelOf)];
+        if (count > items.length) lines.push('', '（共 ' + count + ' 条，这里只显示最近 ' + items.length + ' 条）');
+        const mood = moodText();
+        if (mood) lines.push('', mood);
+        return lines.join('\n');
+      },
+    });
+
+    /* ── 工具：read_her_life ── */
+    ctx.tool({
+      name: 'read_her_life',
+      description: '读取某群今天的生活流（她做了什么、状态如何）。只读，不写盘。不填 group_id 时用唯一有生活流的群。',
+      parameters: {
+        type: 'object',
+        properties: {
+          group_id: { type: 'string', description: '群 openid；不填则用唯一有生活流的群' },
+          limit: { type: 'integer', description: '最多几条，默认 15，范围 1-40' },
+        },
+      },
+      run: async (args) => {
+        const want = String(args?.group_id ?? '').trim();
+        const pick = want ? { groupId: want, count: 1 } : scanGroups();
+        if (!pick.groupId) {
+          return {
+            ok: false,
+            found: false,
+            summary: pick.count === 0
+              ? '还没有生活流数据。'
+              : '要指定 group_id：当前有多个群有生活流，不知道读哪个。',
+          };
+        }
+        const groupId = pick.groupId;
+        const limit = clampInt(args?.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
+        const got = loadLife(ctx, groupId, limit);
+        if (!got.ok) {
+          return {
+            ok: false,
+            found: false,
+            summary: got.reason === 'no-base' ? '基础层还没就绪，暂时读不到生活流。' : '生活流暂时读不出来。',
+          };
+        }
+        const data = got.data;
+        const items = Array.isArray(data.items) ? data.items : [];
+        const count = Number(data.count) || items.length;
+        let summary;
+        if (data.found !== true) summary = '今天还没有她的生活流记录。';
+        else if (!items.length) summary = '今天的生活流还空着。';
+        else summary = '今天 ' + count + ' 条：\n' + renderItems(items, labelOf);
+        return {
+          ok: true,
+          found: data.found === true,
+          groupId: data.groupId,
+          count,
+          items,
+          ...(data.note ? { note: data.note } : {}),
+          summary,
+        };
+      },
+    });
+
+    /* ── 提示段 ── */
+    ctx.prompt({
+      name: 'nar-life:hint',
+      text: '群里有「生活流」：成员发 /生活流 可以看她今天做了什么。'
+        + '被问到她今天在忙什么、状态如何时，用 read_her_life 工具读真实记录，不要凭空编造。',
+    });
+  },
+};

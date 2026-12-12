@@ -1,0 +1,550 @@
+## 1.1.2 (2026-12-13) — 新增 /唤醒
+
+旧插件的 `/唤醒` 补上了。**私聊里没法 @ 机器人**，需要一个显式"叫它"的方式。
+
+### 实现路径
+
+不伪造消息，走宿主真实通道：
+
+```
+/唤醒
+  → base.wake(scope, peerId, text)
+  → manager.wake() → agent.followup(createUserMessage(...))
+  → 开一个新回合
+```
+
+跟真人发消息走同一条路。
+
+### 中间补的两块基础设施
+
+**① `SessionManager.findByPeer`**
+
+之前只有 `findBySessionId`，没有按 (scope, peerId) 查的。
+sessionKey 是 `qqbot:${appId}:${kind}:${peerId}`，直接拼出来查 Map，不用遍历。
+
+**② `base.setManager` 注入点**
+
+`manager` 在 `bootstrap` 里创建，基础层拿不到 —— 模块想唤醒会话却无从下手。
+
+加了注入点：`bootstrap` 创建 manager 后调 `base.setManager(manager)`，
+`base.wake` 通过内部引用使用。模块侧完全不用知道 manager 存在。
+
+未注入时安全失败（返回 `{ok:false, error:'会话管理器不可用'}`），不抛错。
+
+### 新增检测
+
+- 第 57 项 `wake`：`findByPeer`/`wake` 存在、bootstrap 注入、未注入时安全失败、
+  注入 mock 后真的调用了它、参数传对
+- **共 57 项全通过**
+
+### 旧插件命令覆盖
+
+23 个 → 覆盖 **22 个**。只剩 `/看`（手动看 B 站视频，依赖外部 API，判断不做）。
+
+## 1.1.1 (2026-12-13) — 新增 /人格切换
+
+旧插件的 `/人格切换` 一直没有。补上，而且做成**按群生效**。
+
+### 人格选择优先级
+
+```
+1. 显式 persona 参数
+2. persona-config.json 的 byGroup[群openid]   ← 本模块写这里
+3. defaultPersona
+```
+
+之前只有全局 `defaultPersona`，切了会影响所有群。现在每个群可以独立。
+
+### 用法
+
+```
+/人格切换            → 列出可选人格（当前那个高亮）
+/人格切换 爱莉希雅    → 切本群
+```
+
+**只有主人能切** —— 人格影响所有对话，不能群友随手改。
+
+### 实现细节
+
+`buildPersonaCached` 加了 `peerId` 参数，缓存 key 也带上它
+（否则切了人格还读到旧的）。`setPersonaFor` 写盘后清空整个缓存。
+
+`base.persona` 暴露给模块：`listChoices` / `currentOf` / `setFor` / `text`。
+
+### 顺手记两个坑
+
+1. `lib/persona/source.js` 里**自己定义了 `readJson`**，
+   我又 import 了同名的，报 `Identifier 'readJson' has already been declared`
+2. 同一个文件里原本就有 `listPersonas(personasDir)`（返回字符串数组），
+   我新加的返回对象数组，重名冲突 → 改名 `listPersonaChoices`
+
+### 新增检测
+
+- 第 56 项 `persona-switch`：用**临时人格根**（不碰真实用户数据）验证
+  按群切换生效、其它群继承默认、不存在的人格被拒、模块做了主人校验
+- **共 56 项全通过**
+
+## 1.1.0 (2026-12-13) — 新增 /日历
+
+### 模块 play-calendar
+
+旧的 bnn-custom 里有 `/日历`（公历/农历/干支/节气/宜忌），新版一直没有。补上。
+
+**内嵌农历历表**：`lunar-javascript@1.7.7`（MIT，426KB）放在 `lib/vendor/lunar/`。
+不是装依赖 —— 本机没有包管理器，而日历是纯离线计算，一个文件换零网络依赖。
+
+**坑**：源文件是 UMD，但因为 `package.json` 是 `type: module`，
+`.js` 会被当 ESM，`module.exports` 不可用 → `require` 报 `loadESMFromCJS`。
+改名成 `.cjs` 解决。
+
+### 顺带：base 暴露 pluginRoot
+
+模块跑在 `Bot/modules/<id>/` 下，插件本体在 `profile/node_modules/dsh-bnnqqbot/`，
+两者不同树 —— 模块想读插件内嵌资源（农历历表）根本找不到。
+
+现在 `ctx.base.pluginRoot` 给出插件安装根（用 `import.meta.url` 反推，不依赖 cwd）。
+
+### 命令与工具
+
+```
+/日历          → 卡片：公历 + 农历 + 干支 + 生肖 + 星座 + 节气 + 节日 + 宜忌 + 冲煞
+get_calendar   → 工具，可指定日期（YYYY-MM-DD）
+```
+
+实测输出：
+
+```
+2026-12-13　星期日
+农历　二〇二六年冬月初五
+干支　丙午年　庚子月　辛酉日
+生肖　马　　星座　射手
+宜　祭祀、开光、理发、整手足甲、安床、作灶
+忌　伐木、纳畜、破土、安葬、开生坟、嫁娶
+冲 (乙卯)兔　煞 东　值星 收　喜神 西南
+```
+
+### 新增检测
+
+- 第 55 项 `calendar`：历表文件与许可都在、必须是 `.cjs`、
+  **已知日期算得对**（2026-12-13 必须是冬月初五/丙午年）、
+  `base.pluginRoot` 有效
+- **共 55 项全通过**
+
+## 1.0.6 (2026-12-13)
+
+### 性能遗留项：内存上限 + 会话索引
+
+性能报告里排完高优先级后，还有 22 项中低优先级。挑了两个**有实际危害**的。
+
+#### M5 内存泄漏：`toolCalls` 无上限
+
+`lib/transport/outbound.js` 的 `toolCalls` Map 在 `tool/call` 写入、
+`tool/result` 删除。但有两种情况会**永久残留**：
+
+- 回合被取消 → 没有 result
+- result 迟到被 `isCurrent` 提前 return
+
+长跑会一直涨。加了 1000 条上限兜底（超过就清空）——
+清掉只是丢"这一轮工具调用的显示信息"，不影响任何持久数据。
+
+#### M4 出站事件每次线性扫会话表
+
+`findBySessionId` 是 `for (const record of this.sessions.values())`，
+而出站事件每个至少调 2 次（`planFor` + 直接查）。
+
+改成惰性索引：
+
+```js
+findBySessionId(sessionId) {
+  if (!this._bySessionId) {
+    this._bySessionId = new Map();
+    for (const record of this.sessions.values()) {
+      if (record && record.sessionId) this._bySessionId.set(record.sessionId, record);
+    }
+  }
+  return this._bySessionId.get(sessionId);
+}
+```
+
+`sessions.set` / `delete` 后调 `invalidateSessionIndex()` 置空，下次查询重建。
+会话增减是低频事件，重建一次比每次线性扫划算。
+
+实测：新增/删除/连续查询都正确（删掉的查不到、新增的能查到、索引复用）。
+
+### 新增检测
+
+- 第 54 项 `perf-residual`：`toolCalls` 有上限、`findBySessionId` 走索引、
+  索引失效点 ≥4 处，外加新增/删除的行为验证
+- **共 54 项全通过**
+
+## 1.0.5 (2026-12-13)
+
+### 运行时诊断：回复判定确实生效了
+
+查了真实运行的 diag 日志：
+
+```
+send-out.skip  41 次   ← 模型选择沉默，整条丢弃
+play-card     117 次   ← 卡片发送
+interaction     0 次   ← 按钮一次都没被点过
+```
+
+**结论**：
+- `replyGate: smart` **在工作** —— 41 次模型判断"不该回"并成功拦截
+- 卡片在发
+- **按钮链路从没被真实触发过**（用户还没点过）
+
+### 按钮全链路模拟测试
+
+既然真机没点过，就用模拟把整条链路跑一遍：
+
+```
+① 锚点缓存      → PKT_1，kind=event，前缀没拼两层
+② 点「石头」    → 接管成功，出结果卡片（带 type=1 回调按钮）
+③ 点「再来一局」→ 回到选拳卡片
+④ 审批按钮      → 不抢（返回 false）
+⑤ 未知动作      → 不接管（返回 false）
+```
+
+全过。已固化成第 53 项检测。
+
+### 新增检测
+
+- 第 53 项 `interaction-e2e`：锚点 → 点击 → 结果卡片的完整链路，
+  含"不抢审批按钮"和"未知动作不接管"两个边界
+- **共 53 项全通过**
+
+## 1.0.4 (2026-12-13)
+
+### 面板视觉打磨
+
+功能齐了，这轮做视觉。三条原则：跟着宿主主题变量走、不引入新依赖、不破坏已有结构。
+
+**区块卡片化**
+
+之前所有区块平铺，看不出层次。现在每个 `section` 是一张卡片：
+
+```css
+.imqb-section {
+  padding: 12px 14px; margin-bottom: 10px;
+  border-radius: var(--dsw-radius-md, 10px);
+  background: var(--dsw-alias-bg-secondary, rgba(255,255,255,.03));
+  border: 1px solid var(--dsw-alias-line-secondary, rgba(255,255,255,.08));
+}
+```
+
+全部用 `--dsw-alias-*` 变量 —— 明暗主题自动跟随，不用写两套。
+
+**可点条目有悬停反馈**
+
+之前按钮和普通文字长得一样，用户不知道哪里能点。现在悬停时底色与边框变蓝：
+
+```css
+.imqb-section button:hover:not(:disabled) {
+  background: rgba(127, 168, 255, .12);
+  border-color: rgba(127, 168, 255, .45);
+}
+```
+
+**空状态**
+
+数据类别为空时，之前是一片空白（以为是坏了）。现在明确说：
+
+> 还没有数据类别。群里聊几句、发一次签到就会开始积累。
+
+**数据类别响应式网格**
+
+`grid-template-columns: repeat(auto-fill, minmax(180px, 1fr))` —— 宽屏多列、窄屏单列。
+手机上单列不挤，桌面上两列不浪费。
+
+### 新增检测
+
+- 第 52 项 `ui-visual`：卡片样式、空状态、网格、窄屏适配、悬停反馈，
+  并确认组件真的用上了这些类
+- **共 52 项全通过**
+
+## 1.0.3 (2026-12-13)
+
+### 打包修好，可发布
+
+之前的 tgz 有三个问题：
+
+1. **把整个仓库打进去了**（含 `scripts/`、`docs/`、`archive/`、94 个 `.map`）
+   —— 1042 个文件、949KB
+2. **缺 `package.json`**（手搓 tar 时 npm 不会自动加，装了会失败）
+3. **`tar -z` 直接报错** —— 本机没有独立的 `gzip` 可执行文件
+
+修法：
+- 只打 `package.json` 的 `files` 字段 + 强制加 `package.json`
+- `--exclude=*.map`
+- `tar -cf` 生成 `.tar`，再用 Node 的 `zlib.gzipSync` 压缩
+
+结果：**391 个文件、413KB**，内容只有
+`package.json / lib / modules / cordis.patch.yml / cordis.yml / README.md / LICENSE`。
+
+### README 整理
+
+- 「安装」章节重复了两遍 → 合并
+- 配置示例用新 id `bnnqqbot`
+- 补面板入口说明（两个）
+- **「与官方版的差异」原来说"只改了 3 个文件"，实际改了 22 个** → 按实际重写
+
+### REVIEW.md 重写
+
+按 AGENTS.md 的交付审查清单逐项核对，附证据。
+合规扫描结果：源码无密钥、无真实 openid、无设备绝对路径。
+
+### 新增检测
+
+- 第 51 项 `pack-content`：`files` 必须含 lib/modules、
+  不含 scripts/docs/archive、pack 必须强制带 package.json 且排除 sourcemap
+- **共 51 项全通过**
+
+## 1.0.2 (2026-12-13)
+
+### 记忆管理成为独立面板
+
+1.0.1 里是主面板内切 Tab。查了宿主的席位机制后发现
+`main` 面板是按 `key` 注册的，可以注册多个 —— 于是改成真正的独立面板。
+
+宿主 API：
+```js
+pageSlots.register({ name: "main", key: "bnnqqbot" }, QQBotPage)          // 主面板
+pageSlots.register({ name: "main", key: "bnnqqbot-memory" }, BnnMemoryPage) // 记忆面板
+pageSlots.register({ name: "sidebar.panellist", id: "...", label: "..." }, Icon) // 侧栏入口
+```
+
+现在左侧栏有两个入口：
+
+| 入口 | 面板 |
+|---|---|
+| **QQ 机器人** | 概览 / 运行诊断 / 模块（主管理） |
+| **记忆管理** | 群记忆 / 小传 / 黑话 / 生日 / 关系 / 存档 / 日志 |
+
+两个面板各有自己的图标（机器人 vs 层叠数据盘）。
+
+清理链 `stopMemory` / `stopMemorySidebar` 已补齐 —— 否则热重载会重复注册。
+
+### 新增检测
+
+- 第 50 项 `panel-memory`：面板 id、组件、main 注册、侧栏入口、图标、
+  清理链、数据浏览挂载，七项都要在
+- **共 50 项全通过**
+
+## 1.0.1 (2026-12-13)
+
+### 面板拆成「总览 / 记忆」两个子系统
+
+之前所有东西挤在一个页面：概览、运行诊断、数据、模块、数据浏览、数据健康、日志。
+要翻很久，而且两类操作（看运行状态 vs 翻数据）混在一起容易点错。
+
+现在顶部有 Tab：
+
+| Tab | 内容 |
+|---|---|
+| **总览** | 概览 / 运行诊断 / 模块启停 |
+| **记忆** | 数据浏览（各类记忆、小传、黑话、生日、关系）/ 数据健康 / 最近日志 |
+
+**实现细节**：用 `display` 切换而不是条件渲染 —— 两边都保留挂载，
+切 Tab 不丢滚动位置，也不用重新拉一遍数据。
+
+### 新增检测
+
+- 第 49 项 `panel-tabs`：Tab 状态与两个按钮都在、两个区块都有显隐控制、
+  记忆区确实挂了数据浏览组件
+- **共 49 项全通过**
+
+## 1.0.0 (2026-12-13) — 更名 bnnqqbot
+
+项目正式更名：**dsh-qqbot-bnn → dsh-bnnqqbot**，插件 id **im-qqbot-bnn → bnnqqbot**。
+
+原因：这已经不是一个"改了几个地方的 fork"，而是以官方为地基重建的项目 ——
+模块系统、记忆/叙事、玩法、面板、47 项检测体系都是新加的。
+
+### 改了哪些标识
+
+| 项 | 旧 | 新 |
+|---|---|---|
+| 包名 | `dsh-qqbot-bnn` | `dsh-bnnqqbot` |
+| 插件 id | `im-qqbot-bnn` | `bnnqqbot` |
+| 安装目录 | `node_modules/dsh-qqbot-bnn` | `node_modules/dsh-bnnqqbot` |
+| profile patch 条目 | `- id: im-qqbot-bnn` | `- id: bnnqqbot` |
+
+**保留不变**：官方 RPC 端点（`dsh-qqbot/bind`、`dsh-qqbot/config`、
+`dsh-qqbot/account`）—— 这些是官方插件提供的服务，改名会断。
+
+### 迁移注意
+
+旧 id 的配置不会自动迁移。如果之前存过配置，需要把 profile 里
+`- id: im-qqbot-bnn` 的条目改成 `- id: bnnqqbot`，否则新 id 读不到。
+
+（本机已自动改好。）
+
+# 变更记录
+
+遵循 [语义化版本](https://semver.org/lang/zh-CN/)。版本后缀 `-bnn.N` 表示基于该上游版本的二改第 N 版。
+
+## 0.6.0-bnn.14
+
+### 修复
+
+- **引用回敬仍拿不到 id**：用户引用的常是「机器人自己刚说的话」，而 SDK 的
+  quoteRef 只记录**收到的**消息，机器人发出的不进它的 store；
+  `msg_elements` 里又只有 `msg_idx`（序号）没有 messageId。
+- 新增 `transport/sent-cache.js`：发送成功时记下 `{ id, text }`（环形 300 条），
+  用户引用时按被引用内容反查真实 id。
+- `quotedMessageIdOf` 两级查找：SDK store → 自己发出的缓存。
+- 诊断新增 `quoteSource`（store / sent-cache / none）
+
+## 0.6.0-bnn.13
+
+### 修复
+
+- **引用回敬不生效**：`message_reference.message_id` 传的是「用户刚发的这条」，
+  官方要的是「**被引用那条**」。传自己等于回复自己，平台直接忽略。
+- 改为从 SDK `ctx.state.quote.entry.messageId` 取被引用消息 id；
+  `msg_elements` 命中（只有内容没有 id）时**不发引用**，避免传错 id。
+- @ 回敬已在 0.6.0-bnn.12 确认生效（纯文本 `<@openid>`）
+
+## 0.6.0-bnn.12
+
+### 变更（重要）
+
+- **对话回复改回纯文本**（`msg_type: 0`）。之前全用 markdown（`msg_type: 2`），
+  而 QQ 的 markdown 是卡片样式，@ 与引用在纯文本消息里才稳定渲染。
+- 新增 `config.replyFormat`：`text`（默认，对话）/ `markdown`（卡片样式，玩法用）
+- @ 语法按格式分流：
+  - 纯文本：`<@member_openid>`
+  - markdown：`<qqbot-at-user id="member_openid" />`
+- `sendOutgoing` 增加 `format` 参数，诊断里记录实际格式
+
+**分工**：对话 = 纯文本；玩法/卡片 = markdown。
+
+## 0.6.0-bnn.11
+
+### 重构（根治）
+
+- **建立出站文本唯一出口** `transport/send-out.js`。之前 @ 回敬 / 引用回敬
+  失效过两次，根因都是「有多条发送路径，只改了一条」：
+
+  | 路径 | 谁在用 | 0.6.0-bnn.10 |
+  |---|---|---|
+  | `outbound.send()` | 工具结果、错误提示 | 已改 |
+  | `OutboundBuffer.flush()` | 群聊 / 私聊正文 | 已改 |
+  | `sendMarkdownChunked()` | 斜杠命令 | 已改 |
+  | `deliverables` 附言 | 文件未送达提示 | **漏** |
+  | `inbound` 会话失败提示 | 异常提示 | **漏** |
+  | `middleware-setup` 认领 / 命令错误 | 系统提示 | **漏** |
+
+  现在全部收敛到 `sendOutgoing()`：@回敬、引用回敬、分条、条间间隔、诊断
+  只有一份实现。
+
+### 新增
+
+- 自检第 12 项「出站文本必须走统一出口」：扫 188 个 js 文件，发现裸
+  `sendMarkdown()` / `sendText()` 直接 fail（白名单只留 keyboard 提问/审批、
+  媒体、流式、底层适配器）
+
+## 0.6.0-bnn.10
+
+### 修复
+
+- **@ 回敬与引用回敬仍不生效**：真正的发送路径没改到。插件里有三条出站路径，
+  之前只改了其中一条：
+  | 路径 | 谁在用 | 之前 |
+  |---|---|---|
+  | `outbound.send()` | 工具结果、错误提示 | ✅ 已改 |
+  | `OutboundBuffer.flush()` | **群聊与私聊的正文回复** | ❌ 没改（本次修） |
+  | `sendMarkdownChunked()` | 斜杠命令回复 | ❌ 没改（本次修） |
+- 三条路径统一：应用 `replyTarget.replyStyle`、走 `bot.send()`（`sendMarkdown` 会丢弃
+  `messageReference`）、多条之间留间隔
+
+### 变更
+
+- 命令回复的 `chunkLimit` 改按 UTF-8 字节口径（原来传的是已废弃的 `textChunkLimit`）
+
+## 0.6.0-bnn.8
+
+### 修复
+
+- **@ 回敬与引用回敬不生效**：两个原因
+  1. `replyStyle` 挂在 `replyTarget` 上，但出站用的是 `resolveReplyTarget()` 的返回值，
+     该函数重新构造对象时把 `replyStyle` 丢了 → 出站永远拿不到
+  2. 判断字段猜错了：用 `msg.wasMentioned` / `msg.quote`，SDK 实际是
+     `mentions[].is_you` 与 `ctx.state.quote`（`source !== 'none'`）
+
+### 变更
+
+- **分条改成按句子长度判断**，不再纯依赖换行（模型整段不换行时会「有时切有时不切」）：
+  1. 有换行先按换行分段
+  2. 每段按句末标点切句（。！？；… 及半角）
+  3. 相邻短句合并（< 6 字）
+  4. 单句超软上限（默认 180 字节 ≈ 60 汉字）独立成条
+  5. 代码块 / 表格 / 列表整块保留
+  6. 总条数 ≤ 4（被动回复次数约束）
+- `chunkMarkdownText` 增加第 4 个参数 `softLimit`
+
+### 修复（上一轮遗留）
+
+- `config-routes.js` 漏 `import { diag }`，导致每次保存配置抛 `diag is not defined`
+  → 面板显示「保存结果未确认」
+
+## 0.5.6-bnn.6
+
+### 修复
+
+- **人格卡实际未生效**：`workspace` 传的是 `{项目}/Bot`，人格源又拼了一层 `Bot/人格`，解析成 `Bot/Bot/人格`（不存在）→ 恒空。改为多候选路径，以 `persona-config.json` 存在为准
+- **会话标题未生效**：补诊断（面板「概览」显示最近改名尝试与失败原因）
+- **长回复不分条**：群聊走 `OutboundBuffer`，绕过了 `outbound.send()` 的切分。改为两条路径都调官方 `chunkMarkdownText`
+
+### 变更
+
+- `chunkMarkdownText` 直接改官方实现：默认**按换行切成多条**（像真人一条条发），保留代码块/表格/列表整块，上限改 UTF-8 **字节**口径（平台超限 `40054007` 是字节），条数受被动回复次数约束（默认最多 4 条）
+- `textChunkBytes` 默认 3500 字节；`messageSplit` / `messageSplitMax` 可配
+- 恢复官方 93 个 `.d.ts` 与 94 个 `.js.map`
+- 自检加「官方基线完整性」：官方 js 一个都不许删
+
+### 新增
+
+- `base/qq-api.js`：官方 OpenAPI 门面（群信息 / 群成员 / 禁言 / 撤回），走 SDK `apiRequest`
+- 3 个官方能力工具：`qqbot_group_info` / `qqbot_recall` / `qqbot_mute`
+- 内置管道：消息存档、成员台账、进退群；5 个定时任务（群史/日记/生活流/记忆清理/存储巡检）
+- 群别名命令：`/改群名`、`/群名`
+
+### 移除
+
+- `base/admin/`（UI 改 RPC 后成孤儿）
+- `modules/data.js`（与新数据层重复）
+- `qq-api.userInfo()`（昵称事件自带，且群聊场景官方接口报 40184001）
+
+## 0.5.6-bnn.1
+
+基于 [@tencent-connect/dsh-qqbot](https://www.npmjs.com/package/@tencent-connect/dsh-qqbot) 0.5.6 二改首发。
+
+### 新增
+
+- **模块系统**：`Bot/modules/` 下的目录模块与单文件模块，支持命令 / 工具 / 任务 / 事件 / 能力 / 提示段 / 数据隔离 / 权限 / 资产 / 随机数
+- **基础层** `lib/base/`：数据层（原子写 + 锁 + 注册表自举）、事件总线、任务调度、积分账本、统一 LLM 调用、维护巡检、26 个数据工具
+- **人格注入**：官方 `personaCard` 原为恒空 stub，接到 `Bot/人格/`（配置 + 规则 + 角色卡）
+- **引用与 @ 回敬**：被引用时回引用、被 @ 时回 @（`quoteReply` / `mentionReply`，默认开）
+- **会话标题**：会话标题自动设为群名或对方昵称（`autoSessionTitle`，默认开；用户手动改过则不覆盖）
+- **扩展面板**：官方 QQ 机器人设置页内追加「概览 / 数据 / 模块」，走宿主 `/api` 通道
+
+### 变更
+
+- 版本号单一来源为 `package.json`，`lib/client.js` 的 `PLUGIN_VERSION` 由 `scripts/version.mjs` 注入
+- 启动失败按 5s / 15s / 30s 退避重试（Android 上网络栈未就绪时不放弃）
+- 数据注册表缺失时使用内置默认自举，首次安装即可用
+
+### 修复
+
+- 插件入口 `logger` 在使用前未声明（TDZ）
+- 宿主能力探测在 `workspaceRegistry` 缺席时抛错
+
+### 移除
+
+- 原独立面板插件（webServer 路由 + 自建 token）改为宿主 `connection` 通道端点
+
+## 上游基线
+
+官方 0.5.6 的变更见其 [CHANGELOG](https://github.com/tencent-connect/dsh-qqbot)。

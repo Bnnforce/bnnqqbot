@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+/**
+ * dev-sync — 开发期把源码同步到已安装的 profile 目录
+ *
+ * 为什么需要：改一行代码都要 pack(10s) + pnpm install(15s)，太慢。
+ * 装好的插件在 `{profile}/node_modules/<包名>`，直接覆盖文件即可，
+ * DSH 重启后生效（JS 插件不走 HMR）。
+ *
+ *   node scripts/dev-sync.mjs            同步一次
+ *   node scripts/dev-sync.mjs --watch    持续监听源码变化自动同步
+ *   node scripts/dev-sync.mjs --status   只看目标目录与差异
+ *
+ * 只同步源码与清单，不碰 node_modules / dist。
+ */
+import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { resolve, dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { createRequire } from 'node:module';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const PKG_NAME = pkg.name;
+
+/** 同步的顶层条目 */
+const ENTRIES = ['lib', 'modules', 'cordis.patch.yml', 'cordis.yml', 'package.json', 'README.md', 'LICENSE'];
+/** 不同步的目录名 */
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'archive']);
+
+/**
+ * 找已安装目录：优先 profile 的 node_modules。
+ *
+ * @returns {string} 空串表示没找到
+ */
+function findInstalled() {
+  // 1) 环境变量直指
+  if (process.env.QQBOT_BNN_INSTALL) return process.env.QQBOT_BNN_INSTALL;
+
+  // 2) 扫所有 profile 的 node_modules（最可靠；排除仓库自身）
+  const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  const profiles = join(dshHome, 'profiles');
+  const found = [];
+  if (existsSync(profiles)) {
+    for (const name of readdirSync(profiles)) {
+      const p = join(profiles, name, 'node_modules', PKG_NAME);
+      if (!existsSync(join(p, 'package.json'))) continue;
+      let real = p;
+      try { real = realpathSync(p); } catch { /* 保持原样 */ }
+      // 排除「安装目录就是仓库自己」（link 安装时会发生）
+      if (resolve(real) === resolve(ROOT)) continue;
+      found.push({ profile: name, path: real });
+    }
+  }
+  if (found.length === 0) return '';
+  return found[0].path;
+}
+
+/** 全部安装位置（多 profile 时都要同步） */
+function findAllInstalled() {
+  const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  const profiles = join(dshHome, 'profiles');
+  const out = [];
+  if (existsSync(profiles)) {
+    for (const name of readdirSync(profiles)) {
+      const p = join(profiles, name, 'node_modules', PKG_NAME);
+      if (!existsSync(join(p, 'package.json'))) continue;
+      let real = p;
+      try { real = realpathSync(p); } catch { /* 保持原样 */ }
+      if (resolve(real) === resolve(ROOT)) continue;
+      out.push(real);
+    }
+  }
+  return out;
+}
+
+/** 递归收集文件（相对路径） */
+function walk(dir, base, out) {
+  for (const name of readdirSync(dir)) {
+    if (SKIP_DIRS.has(name)) continue;
+    const full = join(dir, name);
+    const rel = base ? base + '/' + name : name;
+    const st = statSync(full);
+    if (st.isDirectory()) walk(full, rel, out);
+    else out.push(rel);
+  }
+  return out;
+}
+
+/**
+ * 同步一次。
+ *
+ * @returns {{copied:number, skipped:number, target:string}}
+ */
+function syncOnce() {
+  const targets = process.env.QQBOT_BNN_INSTALL ? [process.env.QQBOT_BNN_INSTALL] : findAllInstalled();
+  if (targets.length === 0) {
+    console.error('dev-sync: 找不到已安装的 ' + PKG_NAME + '（先跑一次 dsh plugin add，或设 QQBOT_BNN_INSTALL）');
+    process.exit(1);
+  }
+  const target = targets[0];
+  for (const t of targets) syncInto(t);
+  return lastResult;
+}
+
+/** 同步到单个目录 */
+function syncInto(target) {
+  let copied = 0;
+  let skipped = 0;
+  for (const entry of ENTRIES) {
+    const src = join(ROOT, entry);
+    if (!existsSync(src)) continue;
+    const st = statSync(src);
+    if (st.isFile()) {
+      copyFileSync(src, join(target, entry));
+      copied += 1;
+      continue;
+    }
+    for (const rel of walk(src, entry, [])) {
+      const from = join(ROOT, rel);
+      const to = join(target, rel);
+      mkdirSync(dirname(to), { recursive: true });
+      try {
+        // 内容相同就跳过，减少无意义写入
+        if (existsSync(to) && readFileSync(from).equals(readFileSync(to))) { skipped += 1; continue; }
+      } catch { /* 读失败就照抄 */ }
+      copyFileSync(from, to);
+      copied += 1;
+    }
+  }
+  // 清理已从源码删除的文件（只删 lib/modules 下我们控制的）
+  for (const entry of ['lib', 'modules']) {
+    const tgt = join(target, entry);
+    if (!existsSync(tgt)) continue;
+    for (const rel of walk(tgt, entry, [])) {
+      if (!existsSync(join(ROOT, rel))) { rmSync(join(tgt, rel), { force: true }); copied += 1; }
+    }
+  }
+  lastResult = { copied, skipped, target };
+  return lastResult;
+}
+let lastResult = { copied: 0, skipped: 0, target: '' };
+
+const wantStatus = process.argv.includes('--status');
+const wantWatch = process.argv.includes('--watch');
+
+if (wantStatus) {
+  const target = findInstalled();
+  console.log('安装目录:', target || '(未找到)');
+  console.log('源码版本:', pkg.version);
+  if (target) {
+    try {
+      const inst = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
+      console.log('安装版本:', inst.version);
+    } catch { console.log('安装版本: 读取失败'); }
+  }
+  process.exit(0);
+}
+
+const first = syncOnce();
+console.log(`dev-sync: 同步 ${first.copied} 个文件（${first.skipped} 个未变）→ ${first.target}`);
+console.log('重启 DSH 生效。');
+
+if (wantWatch) {
+  console.log('监听源码变化中（Ctrl+C 退出）…');
+  let timer = null;
+  const { watch } = await import('node:fs');
+  const trigger = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      try {
+        const r = syncOnce();
+        if (r.copied > 0) console.log(`[${new Date().toLocaleTimeString()}] 同步 ${r.copied} 个文件`);
+      } catch (e) { console.error('同步失败:', e.message); }
+    }, 300);
+  };
+  for (const entry of ['lib', 'modules']) {
+    const p = join(ROOT, entry);
+    if (existsSync(p)) watch(p, { recursive: true }, trigger);
+  }
+  watch(join(ROOT, 'cordis.patch.yml'), trigger);
+}

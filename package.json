@@ -1,0 +1,81 @@
+{
+  "name": "dsh-bnnqqbot",
+  "version": "1.1.2",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "description": "bnnqqbot — 以官方 dsh-qqbot 为地基的 QQ 机器人（模块化 + 记忆 + 玩法 + 面板）",
+  "license": "MIT",
+  "dependencies": {
+    "@tencent-connect/qqbot-connector": "1.2.0",
+    "@tencent-connect/qqbot-nodejs": "^1.1.0",
+    "js-yaml": "^4.1.0",
+    "qrcode": "^1.5.4",
+    "yaml": "2.8.1"
+  },
+  "peerDependencies": {
+    "@tencent-connect/qqbot-connector": "*"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    },
+    "engines": {
+      "dsh": ">=0.2.2-rc.1"
+    },
+    "compatibility": {
+      "note": "基于 @tencent-connect/dsh-qqbot 0.5.6 二改：保留官方 transport/session/gateway/media/prompt/commands/features，新增模块系统、数据层、人格注入、引用@回敬、会话标题与扩展面板。",
+      "upstream": "@tencent-connect/dsh-qqbot@0.5.6",
+      "dshReleases": {
+        "0.2.2-rc.1": "compatible"
+      }
+    }
+  },
+  "files": [
+    "lib",
+    "modules",
+    "cordis.patch.yml",
+    "cordis.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "version": "node scripts/version.mjs",
+    "version:check": "node scripts/version.mjs --check",
+    "prepack": "node scripts/version.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bnnforce/bnnqqbot.git"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "qqbot",
+    "qq",
+    "tencent-connect",
+    "im",
+    "bnnqqbot"
+  ],
+  "author": "Bnnforce",
+  "bugs": {
+    "url": "https://github.com/Bnnforce/bnnqqbot/issues"
+  },
+  "homepage": "https://github.com/Bnnforce/bnnqqbot#readme",
+  "engines": {
+    "node": ">=20"
+  }
+}
