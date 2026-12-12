@@ -1944,6 +1944,52 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 58. 版本管理就绪（有 git 才检查，没有不算错） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex } = await import('node:fs');
+    const { execFileSync } = await import('node:child_process');
+    const problems40 = [];
+
+    const hasGit = ex(j(ROOT, '.git'));
+    const hasIgnore = ex(j(ROOT, '.gitignore'));
+
+    // .gitignore 是无论有没有 git 都该有的
+    if (!hasIgnore) problems40.push('缺 .gitignore');
+    else {
+      const gi = readFileSync(j(ROOT, '.gitignore'), 'utf8');
+      for (const must of ['node_modules', 'dist']) {
+        if (!gi.includes(must)) problems40.push('.gitignore 没排除 ' + must);
+      }
+    }
+
+    if (hasGit) {
+      const git = (args) => execFileSync('git', args, { cwd: ROOT, stdio: 'pipe' }).toString().trim();
+      try {
+        const count = git(['rev-list', '--count', 'HEAD']);
+        if (Number(count) < 1) problems40.push('git 仓库没有提交');
+        // 工作区不该有未跟踪的源码
+        const status = git(['status', '--short']);
+        const untracked = status.split('\n').filter((l) => l.startsWith('??') && /\.(js|mjs|json)$/.test(l));
+        if (untracked.length > 0) problems40.push('有未跟踪的源码文件：' + untracked[0]);
+        if (problems40.length === 0) pass('vcs', 'git 就绪（' + count + ' 个提交）');
+        else fail('vcs', problems40.slice(0, 2).join(' | '));
+      } catch (e) {
+        problems40.push('git 命令失败：' + (e instanceof Error ? e.message : String(e)).slice(0, 60));
+        fail('vcs', problems40.join(' | '));
+      }
+    } else if (problems40.length === 0) {
+      // 没有 git 不算错 —— 但 .gitignore 要在
+      pass('vcs', '.gitignore 就绪（未初始化 git）');
+    } else {
+      fail('vcs', problems40.join(' | '));
+    }
+  } catch (error) {
+    fail('vcs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
