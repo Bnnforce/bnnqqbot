@@ -295,6 +295,18 @@ export default {
 
 MIT。上游版权见 `LICENSE`（腾讯官方）。
 
+## 参与开发
+
+见 [CONTRIBUTING.md](CONTRIBUTING.md)。要点：
+
+```bash
+node scripts/dev-sync.mjs   # 同步到安装目录
+node scripts/check.mjs      # 58 项自检，必须全过
+node scripts/pack.mjs       # 验证能打包
+```
+
+`npm run check` / `npm run pack` / `npm run sync` 也可。
+
 ## 文档
 
 | 文档 | 内容 |

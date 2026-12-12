@@ -1,3 +1,28 @@
+## 1.1.4 (2026-12-13)
+
+### 开源发布清单补齐
+
+写好了 [CONTRIBUTING.md](CONTRIBUTING.md)（158 行），并体检了发布必需项。
+
+**CONTRIBUTING 的核心内容**：
+
+- 项目定位：「官方有的走官方，官方没有才自创」的具体含义
+- 开发流程：`dev-sync` → 改 → `check` → 重启 DSH（模块不热重载）
+- 58 项自检的覆盖范围（新增一项就得加检测）
+- 官方文档在哪查（423 篇，不要凭记忆写接口）
+- 加模块的硬性要求（不 import 宿主路径、读改写必须用 `update`、别做空壳）
+- 改官方代码的规矩（登记 THIRD_PARTY、保导出、保默认值、不破坏中间件顺序）
+
+**package.json 补齐**：
+- `scripts`：`npm run check` / `npm run pack` / `npm run sync` / `npm run audit`
+- `publishConfig.access = public`
+
+### 新增检测
+
+- 第 59 项 `release-ready`：六个必备文档齐全、package.json 元信息完整、
+  LICENSE 保留上游版权与二改声明、THIRD_PARTY 记了上游版本与内嵌库
+- **共 59 项全通过**
+
 ## 1.1.3 (2026-12-13)
 
 ### 版本管理就绪

@@ -1990,6 +1990,44 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 59. 开源发布清单齐全 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex } = await import('node:fs');
+    const problems41 = [];
+
+    // ① 必备文件
+    for (const f of ['LICENSE', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'THIRD_PARTY.md', 'REVIEW.md']) {
+      if (!ex(j(ROOT, f))) problems41.push('缺 ' + f);
+    }
+
+    // ② package.json 的发布元信息
+    const pkg = JSON.parse(readFileSync(j(ROOT, 'package.json'), 'utf8'));
+    if (!pkg.name) problems41.push('缺 name');
+    if (!/^\d+\.\d+\.\d+/.test(String(pkg.version || ''))) problems41.push('version 不是语义化版本');
+    if (pkg.license !== 'MIT') problems41.push('license 不是 MIT');
+    if (!pkg.repository || !pkg.repository.url) problems41.push('缺 repository');
+    if (!pkg.publishConfig) problems41.push('缺 publishConfig');
+    if (!pkg.scripts || !pkg.scripts.check) problems41.push('缺 npm scripts');
+
+    // ③ LICENSE 要保留上游版权
+    const lic = readFileSync(j(ROOT, 'LICENSE'), 'utf8');
+    if (!/Tencent/i.test(lic)) problems41.push('LICENSE 丢了上游版权声明');
+    if (!/bnnqqbot|modifications/i.test(lic)) problems41.push('LICENSE 缺二改声明');
+
+    // ④ THIRD_PARTY 要记上游版本
+    const tp = readFileSync(j(ROOT, 'THIRD_PARTY.md'), 'utf8');
+    if (!/0\.5\.6|tencent-connect/i.test(tp)) problems41.push('THIRD_PARTY 没记上游版本');
+    if (!/lunar/i.test(tp)) problems41.push('THIRD_PARTY 没记内嵌的农历库');
+
+    if (problems41.length === 0) pass('release-ready', 'LICENSE/README/CHANGELOG/CONTRIBUTING/THIRD_PARTY/REVIEW 齐全');
+    else fail('release-ready', problems41.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('release-ready', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
