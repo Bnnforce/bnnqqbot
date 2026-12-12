@@ -2028,6 +2028,45 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 60. 失败路径：关键 catch 留痕 + 错误提示友好 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems42 = [];
+
+    // ① 关键 catch 必须留痕（否则数据漏了都没人知道）
+    const mw = readFileSync(j(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/pipeline\.fail/.test(mw)) problems42.push('管道失败没留痕');
+    if (!/claim\.fail-reply/.test(mw)) problems42.push('认领失败提示发送失败没留痕');
+
+    // ② friendlyError 要能把技术错误转成人话
+    const { friendlyError } = await import(j(ROOT, 'lib/base/errors.js'));
+    const checks = [
+      [new Error('ENOENT: no such file'), /不存在|还没有/],
+      [new Error('EACCES: permission denied'), /权限/],
+      [new Error('ETIMEDOUT'), /超时/],
+      [null, /失败/],
+    ];
+    for (const [input, re] of checks) {
+      const out = friendlyError(input);
+      if (!re.test(out)) problems42.push('friendlyError(' + String(input) + ') → ' + out);
+    }
+    // 长文本要截断
+    const longOut = friendlyError(new Error('x'.repeat(500)));
+    if (longOut.length > 90) problems42.push('长错误没截断（' + longOut.length + ' 字）');
+
+    // ③ 基础层要暴露给模块
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const b = initBase({ workspace: '/tmp/x-bnn-fail', logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    if (typeof b.friendlyError !== 'function') problems42.push('base 没暴露 friendlyError');
+
+    if (problems42.length === 0) pass('failure-path', '关键 catch 留痕 + 错误提示人话化');
+    else fail('failure-path', problems42.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('failure-path', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

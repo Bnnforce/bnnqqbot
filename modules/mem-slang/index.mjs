@@ -83,7 +83,7 @@ function commandBody(p, names) {
 
 /** 错误对象 → 可读文案。 */
 function errText(e) {
-  return e instanceof Error ? e.message : String(e);
+  return ctx?.base?.friendlyError ? ctx.base.friendlyError(e) : (e instanceof Error ? e.message : String(e));
 }
 
 export default {
