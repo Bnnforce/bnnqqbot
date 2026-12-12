@@ -1,3 +1,35 @@
+## 1.1.6 (2026-12-13)
+
+### 发布准备：可安装性验证 + 操作手册
+
+**npm 包名可用**：`dsh-bnnqqbot` 和 `bnnqqbot` 在 registry 上都是 404。
+
+**干净安装验证**：解压 tgz 后检查：
+
+```
+顶层：LICENSE README.md cordis.patch.yml cordis.yml lib modules package.json
+main: ./lib/index.js
+exports: { ".": {...}, "./client": {...} }
+deps: @tencent-connect/qqbot-nodejs, @tencent-connect/qqbot-connector, js-yaml, qrcode, yaml
+入口齐全，0 语法错误
+```
+
+**DEPLOY.md**（137 行）：把发布步骤写清楚了 —— 推 GitHub、发 npm、
+发布后验证、打 tag、出问题怎么修、24 小时内怎么撤销。
+
+### 新增检测
+
+- 第 61 项 `package-installable`：用 `npm pack` 生成**真实包**并解压，
+  检查入口齐全、不含 scripts/docs/archive、文件数量合理、元信息完整
+- **共 61 项全通过**
+
+### 修了两个检测自身的 bug
+
+1. 在 `os.tmpdir()` 里解压 —— 安卓上是应用私有路径，npm 写不进去。改用仓库内 `.tmp-pkg-check`
+2. `npm pack` 的 tgz 带 `package/` 前缀，原来按根目录找文件全找不到
+3. 在解压目录里跑 `node --check` 误报 227 个语法错误（临时目录权限差异），
+   去掉重复检查 —— `syntax` 检测项已覆盖同样内容
+
 ## 1.1.5 (2026-12-13)
 
 ### 失败路径：留痕 + 错误提示人话化

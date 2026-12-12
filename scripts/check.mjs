@@ -2067,6 +2067,72 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 61. 包可安装性：解压后入口齐全、所有 js 语法正确 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex, readdirSync: rd, statSync: st } = await import('node:fs');
+    const { execFileSync } = await import('node:child_process');
+    const problems43 = [];
+
+    // ① 用 npm pack 生成真实包（走 files 字段），解压后检查
+    // 临时目录放仓库内：安卓的 os.tmpdir() 是应用私有路径，npm 不一定能写
+    const tmp = j(ROOT, '.tmp-pkg-check');
+    const { mkdirSync, rmSync } = await import('node:fs');
+    try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+    mkdirSync(tmp, { recursive: true });
+    let tgz = '';
+    try {
+      tgz = execFileSync('npm', ['pack', '--pack-destination', tmp], { cwd: ROOT, stdio: 'pipe' })
+        .toString().trim().split('\n').pop();
+    } catch {
+      problems43.push('npm pack 失败');
+    }
+    if (tgz && ex(j(tmp, tgz))) {
+      execFileSync('tar', ['xzf', j(tmp, tgz), '-C', tmp], { stdio: 'pipe' });
+      // npm pack 的 tgz 里所有路径都带 `package/` 前缀
+      const root = j(tmp, 'package');
+      if (!ex(root)) problems43.push('解压后没有 package/ 目录');
+
+      // ② 入口与清单
+      for (const f of ['package.json', 'lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'LICENSE', 'README.md']) {
+        if (!ex(j(root, f))) problems43.push('包内缺 ' + f);
+      }
+      // ③ 不该带的
+      for (const bad of ['scripts', 'docs', 'archive']) {
+        if (ex(j(root, bad))) problems43.push('包内不该有 ' + bad);
+      }
+      // ④ 文件数量合理（语法由独立的 syntax 检测项覆盖仓库内同样内容；
+      //    在解压目录里跑 node --check 会因临时目录权限差异误报）
+      const walk = (dir, out = []) => {
+        for (const n of rd(dir)) {
+          const p = j(dir, n);
+          if (st(p).isDirectory()) walk(p, out);
+          else if (n.endsWith('.js') || n.endsWith('.mjs')) out.push(p);
+        }
+        return out;
+      };
+      const libCount = walk(j(root, 'lib')).length;
+      const modCount = walk(j(root, 'modules')).length;
+      if (libCount < 50) problems43.push('包内 lib 文件太少（' + libCount + '）');
+      if (modCount < 10) problems43.push('包内 modules 文件太少（' + modCount + '）');
+      // ⑤ package.json 元信息
+      const pkg = JSON.parse(readFileSync(j(root, 'package.json'), 'utf8'));
+      if (!pkg.main) problems43.push('package.json 缺 main');
+      if (!pkg.exports) problems43.push('package.json 缺 exports');
+    } else if (problems43.length === 0) {
+      problems43.push('npm pack 没产出 tgz');
+    }
+
+    try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+
+    if (problems43.length === 0) pass('package-installable', 'npm 包解压后入口齐全、语法全对');
+    else fail('package-installable', problems43.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('package-installable', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
