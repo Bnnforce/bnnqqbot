@@ -1,3 +1,60 @@
+## 1.2.0 (2026-12-13) — 按钮点击立即执行
+
+### 问题
+
+`/玩法` 卡的按钮在**群里点了没反应** —— 命令只会被插进输入框，
+用户还得自己点「发送」（截图里那条 `@爱莉希雅 /签到` 就是这么来的）。
+
+### 根因
+
+按钮是 `navButton` = `action.type=2`（指令按钮）+ `enter: true`。
+
+官方文档写明：**`enter` 只在单聊生效**。群聊里点了只把命令填进输入框。
+
+### 改法
+
+换成 `action.type=1`（回调按钮）——点击只发 interaction 给机器人，
+机器人自己执行命令，用户在群里看不到中间过程，一步到位。
+
+新增一条载荷类型：
+
+```js
+{ t: 'cmd', c: '/签到' }   // 点击直接执行这条命令
+```
+
+和原有的 `{ t: 'play', a: 'rps:rock' }`（已注册的玩法动作）并列，
+`decodeButtonData` 按 `t` 分流。
+
+### 改动清单
+
+| 文件 | 改了什么 |
+|---|---|
+| `lib/base/play/card.js` | `cmdButton` 支持 `cmd:` 前缀，生成 cmd 载荷 |
+| `lib/features/button-utils.js` | `decodeButtonData` 认识 `t:'cmd'` |
+| `lib/features/play-channel.js` | 处理 cmd 类型：找命令 → 构造 ctx → 执行 |
+| `lib/base/index.js` | 新增 `registerCommands` / `findCommand` 命令表 |
+| `lib/modules/index.js` | 模块加载完把命令表注入基础层 |
+| `modules/play-hub/index.mjs` | 12 个按钮 `cmd:` → `action: 'cmd:/xxx'` |
+
+### 实测
+
+```
+① 按钮 action.type: 1 | data: {"t":"cmd","c":"/签到"}
+② 点击被接管: true
+   发出: 1 条
+   内容: ### 签到成功
+         **+10 积分**
+         连续 1 天
+         当前积分 10
+③ 不存在命令被拒: true
+```
+
+### 新增检测
+
+- 第 64 项 `button-cmd`：按钮必须是 type 1、载荷是 cmd、
+  **点击后命令真的执行并发出消息**、不存在的命令不能假装成功、
+  且 `play-hub` 里不能再有 type 2 指令按钮
+- **共 64 项全通过**
 ## 1.1.9 (2026-12-13)
 
 ### 全面复查：又抓到两个问题

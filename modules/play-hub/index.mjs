@@ -51,14 +51,14 @@ export default {
           title: '玩法',
           body: lines + '\n\n点下面的按钮直接玩。',
           buttons: [
-            { text: '签到', cmd: '/签到', style: 1 },
-            { text: '抽签', cmd: '/抽签', style: 1 },
-            { text: '猜拳', cmd: '/猜拳', style: 1 },
-            { text: '掷骰', cmd: '/掷骰', style: 1 },
-            { text: '结缘', cmd: '/结缘', style: 0 },
-            { text: '抽卡', cmd: '/抽卡', style: 0 },
-            { text: '排行榜', cmd: '/排行榜', style: 0 },
-            { text: '看积分', cmd: '/积分', style: 0 },
+            { text: '签到', action: 'cmd:/签到', style: 1 },
+            { text: '抽签', action: 'cmd:/抽签', style: 1 },
+            { text: '猜拳', action: 'cmd:/猜拳', style: 1 },
+            { text: '掷骰', action: 'cmd:/掷骰', style: 1 },
+            { text: '结缘', action: 'cmd:/结缘', style: 0 },
+            { text: '抽卡', action: 'cmd:/抽卡', style: 0 },
+            { text: '排行榜', action: 'cmd:/排行榜', style: 0 },
+            { text: '看积分', action: 'cmd:/积分', style: 0 },
           ],
           perRow: 4,
         });
@@ -99,8 +99,8 @@ export default {
           title: '我的积分',
           body: bodyText,
           buttons: [
-            { text: '签到', cmd: '/签到', style: 1 },
-            { text: '排行榜', cmd: '/排行榜', style: 0 },
+            { text: '签到', action: 'cmd:/签到', style: 1 },
+            { text: '排行榜', action: 'cmd:/排行榜', style: 0 },
           ],
           perRow: 2,
         });
@@ -131,8 +131,8 @@ export default {
           title: '积分排行榜',
           body: lines.join('\n'),
           buttons: [
-            { text: '看我的', cmd: '/积分', style: 1 },
-            { text: '去签到', cmd: '/签到', style: 1 },
+            { text: '看我的', action: 'cmd:/积分', style: 1 },
+            { text: '去签到', action: 'cmd:/签到', style: 1 },
           ],
           perRow: 2,
         });

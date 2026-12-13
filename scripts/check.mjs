@@ -2262,6 +2262,79 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 64. 按钮点击直接执行命令（群里也能一步到位） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const problems46 = [];
+
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-btn-'));
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+    const { cmdButton, playKeyboard } = await import(j(ROOT, 'lib/base/play/card.js'));
+
+    const base = initBase({ workspace: ws, logger: quiet });
+    base.policy.isOwner = () => true;
+
+    const cmds = [];
+    for (const m of ['play-hub', 'play-checkin']) {
+      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      mod.default.register({
+        base, logger: quiet,
+        data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
+        command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      });
+    }
+    base.registerCommands(cmds);
+
+    // ① 按钮必须是 type 1 回调（type 2 的 enter 只在单聊生效）
+    const kb = playKeyboard([{ text: '签到', action: 'cmd:/签到', style: 1 }]);
+    const btn = kb.content.rows[0].buttons[0];
+    if (btn.action.type !== 1) problems46.push('按钮不是 type 1 回调');
+    const payload = JSON.parse(btn.action.data);
+    if (payload.t !== 'cmd') problems46.push('载荷类型不是 cmd');
+
+    // ② 点击 → 命令真的执行并发出消息
+    const sent = [];
+    const bot = {
+      sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm1' }; },
+      send: async (p) => { sent.push(p.content); return { messageId: 'm1' }; },
+    };
+    const ch = new PlayChannel({ getBase: () => base, getBot: () => bot, logger: quiet });
+    const ev = {
+      id: 'INT_1',
+      group_openid: 'G_CHK_BTN',
+      group_member_openid: '0123456789ABCDEF0123456789ABCDEF',
+      data: { resolved: { button_data: btn.action.data } },
+    };
+    if (ch.handleInteraction(ev) !== true) problems46.push('点击没被接管');
+    await new Promise((r) => setTimeout(r, 500));
+    if (sent.length === 0) problems46.push('点击后没发出任何消息');
+
+    // ③ 不存在的命令不能被吞（要返回 false 而不是假装成功）
+    const bad = ch.handleInteraction({
+      ...ev,
+      data: { resolved: { button_data: JSON.stringify({ t: 'cmd', c: '/绝对不存在' }) } },
+    });
+    if (bad !== false) problems46.push('不存在的命令没被拒');
+
+    // ④ play-hub 的按钮必须全部用 cmd: 形式
+    const hubSrc = readFileSync(j(ROOT, 'modules/play-hub/index.mjs'), 'utf8');
+    if (/cmd: '\//.test(hubSrc)) problems46.push('play-hub 还有 type 2 指令按钮');
+
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems46.length === 0) pass('button-cmd', '点击直接执行命令，群里一步到位');
+    else fail('button-cmd', problems46.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('button-cmd', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
