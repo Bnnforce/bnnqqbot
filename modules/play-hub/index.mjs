@@ -188,9 +188,14 @@ export default {
 
         const sent = await ctx.base.play.sendCard(c, {
           title: '🖼️ 来张图',
-          // 图片语法：![说明 #宽px](url)。
-          // 空说明 ![](...) 实测平台不渲染（卡片只剩标题和按钮）。
-          body: '![来张图 #480px](' + up.url + ')',
+          // 图片语法：![说明](url)。
+          //
+          // 两个坑都踩过：
+          //   1. `![](...)` 空说明 → 平台不渲染（只剩标题和按钮）
+          //   2. `![说明 #480px](...)` → `#` 被 markdown 当标题标记，
+          //      整段降级成文本 `[来张图 #480px]`
+          // 所以：**有说明、无尺寸标记**。
+          body: '![来张图](' + up.url + ')',
           buttons: [
             { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
