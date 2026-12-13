@@ -550,7 +550,19 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     if (!src.includes('bot.recallMessage')) problems7.push('撤回没走 SDK recallMessage');
     // 门面必须是 bot.apiRequest，不能自己 fetch
     if (!src.includes('bot.apiRequest')) problems7.push('门面没用 bot.apiRequest');
-    if (/\bfetch\s*\(/.test(src)) problems7.push('自己 fetch 了（应走 apiRequest）');
+    // 唯一允许 fetch 的地方：素材上传的预签名 PUT（外部 COS，SDK 的
+    // apiRequest 只走平台 API，没法传外链）。其它地方一律用 apiRequest。
+    {
+      const fetchSites = [...src.matchAll(/\bfetch\s*\(/g)].map((m) => m.index);
+      const allowed = [...src.matchAll(/PUT\s*(?:到|上)?[\s\S]{0,200}?fetch\s*\(|presigned[\s\S]{0,200}?fetch\s*\(/g)];
+      // 简单判据：fetch 必须出现在 uploadMarkdownImage 函数体内
+      const fnStart = src.indexOf('async function uploadMarkdownImage');
+      const fnEnd = fnStart >= 0 ? src.indexOf('\n  return {', fnStart) : -1;
+      for (const idx of fetchSites) {
+        const inUploadFn = fnStart >= 0 && fnEnd > fnStart && idx > fnStart && idx < fnEnd;
+        if (!inUploadFn) { problems7.push('自己 fetch 了（应走 apiRequest）'); break; }
+      }
+    }
 
     // 发消息统一出口必须用官方 send
     const outSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
