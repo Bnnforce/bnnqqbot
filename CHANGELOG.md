@@ -1,3 +1,51 @@
+## 1.4.7 (2026-12-13) — 补 /去年今天
+
+### 记忆模块与旧插件对比
+
+| 旧命令 | 新版模块 | 状态 |
+|---|---|---|
+| 人格切换 | mem-persona | ✓ |
+| **去年今天** | **mem-thisday** | **本轮补上** |
+| 唤醒 | mem-wake | ✓ |
+| 回忆录 | nar-memoir | ✓ |
+| 小传 | mem-people | ✓ |
+| 日记 | nar-diary | ✓ |
+| 群友生日查询 | mem-birthday | ✓ |
+| 群史 | nar-chronicle | ✓ |
+| 黑话 | mem-slang | ✓ |
+
+`/去年今天` 之前**只有工具没有命令** —— 旧插件有命令，新版一直缺。
+
+### 新增模块 mem-thisday
+
+```
+/去年今天    看去年今天群里在聊什么
+read_on_this_day  工具（原来在基础层，现在模块里也有）
+```
+
+数据来源 `base.onThisDay(groupId, limit)` → `lib/base/misc.js` 的 `onThisDay()`，
+读的是长期存档里「同月同日」的消息。
+
+同时给 `base` 暴露了 `onThisDay`（之前模块拿不到）。
+
+### 记忆模块完整性审计
+
+| 模块 | 命令 | 工具 | 读数据 | 写数据 |
+|---|---|---|---|---|
+| mem-birthday | 2 | 0 | ✓ | — |
+| mem-memory | 2 | 1 | ✓ | ✓ |
+| mem-people | 1 | 1 | ✓ | — |
+| mem-persona | 1 | 1 | ✓ | — |
+| mem-relation | 2 | 1 | ✓ | — |
+| mem-slang | 2 | 1 | ✓ | — |
+| mem-wake | 1 | 0 | — | — |
+| mem-thisday | 1 | 1 | ✓ | — |
+| nar-chronicle | 1 | 1 | ✓ | — |
+| nar-diary | 1 | 1 | ✓ | — |
+| nar-life | 1 | 1 | ✓ | — |
+| nar-memoir | 1 | 1 | ✓ | — |
+
+**没有空壳** —— 每个模块都真读数据（`mem-wake` 只唤醒会话，不读数据是正常的）。
 ## 1.4.6 (2026-12-13) — 图片 + 按钮：接受两条消息
 
 ### 三种「一条消息」方案全部不成立
