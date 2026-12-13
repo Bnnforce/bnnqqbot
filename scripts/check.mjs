@@ -1382,9 +1382,20 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     await so.sendOutgoing({ bot, target, text: '正文里提到 ' + rules.NO_REPLY_MARKER + ' 仍然要发' });
     if (sent.length === 0) problems26.push('正文含哨兵被误杀');
 
-    // ⑤ config 必须暴露 replyGate
+    // ⑤ config 必须暴露 replyGate，且默认 smart
     const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
     if (!/replyGate:/.test(cfgSrc)) problems26.push('config 缺 replyGate');
+    if (!/replyGate:\s*Schema\.string\(\)\.default\('smart'\)/.test(cfgSrc)) {
+      problems26.push('replyGate 默认值不是 smart（"不关心就不回"不生效）');
+    }
+
+    // ⑥ install 必须把 hasPersonaRules 传进去
+    //    不传的话 buildRulesText 会额外注入一套判定，和人格规则里的打架 ——
+    //    模型在"拿不准就不回"和"满足X就回"之间摇摆，实际回得更多。
+    const instSrc = readFileSync(j(ROOT, 'lib/prompt/install.js'), 'utf8');
+    if (!/hasPersonaRules/.test(instSrc)) {
+      problems26.push('install 没传 hasPersonaRules（会和人格规则打架）');
+    }
 
     if (problems26.length === 0) pass('reply-gate', 'smart 规则 + 哨兵丢弃 + 不误杀');
     else fail('reply-gate', problems26.slice(0, 2).join(' | '));
