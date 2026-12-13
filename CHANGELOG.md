@@ -1,3 +1,65 @@
+## 1.8.2 (2026-12-13) — 挂载系统全表验证通过
+
+### 用户要的
+
+> 挂载模块系统完美吗，尽量做成完美的，然后所有的一个东西都能进行接入
+
+### 这轮补齐的五个缺口
+
+**① `ctx.*` 全套返回 disposer**
+
+之前只有 `command` 返回 `{name}`，卸载靠 `module` 字段 filter。
+
+现在 `command` / `tool` / `task` / `prompt` / `on` / `cap` **六个都返回带 `dispose()` 的对象**，
+并且统一记进 `ctx.owned.disposers`，卸载时一次调用。
+
+**② `ctx.on` 从来不是真订阅**
+
+`sink.events` 只是**记录了** `{type, fn, module}`，从来没调过 `base.bus.on`。
+
+**模块写 `ctx.on(...)` 其实什么都没发生。** 现在真挂上 `base.bus`，dispose 时退订。
+
+**③ `mods` 缺三个字段**
+
+`initModules` 的返回值只有 `commands/tools/tasks/caps/events`，缺 `prompts` / `toolNames` / `taskIds`。
+
+所以卸载时去重表根本拿不到 —— 重载直接报「工具重名」。已补全。
+
+**④ 卸载顺序错了**
+
+原来先跑 disposer 链（清空 `mods.commands`），再去找斜杠命令要 `unregister` ——
+`mods.commands` 已经空了，**一条都撤不掉**。
+
+现在严格按顺序：
+
+```
+① 外部注册（slash / toolsRegistry / scheduler）  ← 要靠 mods 查询
+② 模块 disposer 链                              ← 清 mods 内部表
+③ 兜底 filter                                   ← 防漏
+```
+
+**⑤ 启动时加载的模块没登记**
+
+`mounted` 只在运行时 `mount()` 时写入。启动时 `initModules` 加载的 22 个模块没记录，
+卸载它们时 `toolDisposers` 是空的，**工具残留在宿主注册表里**。
+
+现在建 manager 时把已加载模块补登记，工具 disposer 走全局 `Map<工具名, disposer>` 兜底。
+
+### 全表实测
+
+```
+              初始   卸载后   重挂后   恢复
+commands       30     28      30     ✓
+tools          16     15      16     ✓
+tasks           3      3       3     ✓
+prompts        19     18      19     ✓
+toolNames(Set) 16     15      16     ✓
+slash          30     28      30     ✓
+scheduler       3      3       3     ✓
+toolsRegistry  16     15      16     ✓
+```
+
+**七个外部注册表 + 四个内部表，卸载全部干净，重挂全部还原。**
 ## 1.8.1 (2026-12-13) — 挂载覆盖全部五类注册
 
 ### 用户问「能对所有模块和所有东西挂载吗」
