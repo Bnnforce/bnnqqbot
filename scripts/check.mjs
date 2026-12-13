@@ -2610,6 +2610,70 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 70. 所有卡片按钮的 cmd 目标都能解析到真实命令 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd2, readFileSync: rf2 } = await import('node:fs');
+    const problems52 = [];
+
+    // ① 收集所有模块里 action: 'cmd:/xxx'
+    const modDir = j(ROOT, 'modules');
+    const targets = new Map();   // cmd → [模块]
+    for (const m of rd2(modDir)) {
+      const p = j(modDir, m, 'index.mjs');
+      let src = '';
+      try { src = rf2(p, 'utf8'); } catch { continue; }
+      for (const mt of src.matchAll(/action: 'cmd:(\/[^']+)'/g)) {
+        const cmd = mt[1];
+        if (!targets.has(cmd)) targets.set(cmd, []);
+        targets.get(cmd).push(m);
+      }
+    }
+    if (targets.size === 0) problems52.push('没找到任何 cmd 按钮（play-hub 应该至少有 8 个）');
+
+    // ② 注册全部模块，逐个查命令是否存在
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-btns-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const base = initBase({ workspace: ws, logger: quiet });
+
+    const cmds = [];
+    for (const m of rd2(modDir)) {
+      if (m.endsWith('.md') || m.startsWith('_')) continue;
+      try {
+        const mod = await import(j(modDir, m, 'index.mjs'));
+        mod.default.register({
+          base, logger: quiet,
+          data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
+          command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+          on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
+        });
+      } catch { /* 单个模块失败不影响检查 */ }
+    }
+    base.registerCommands(cmds);
+
+    for (const [cmd, mods] of targets) {
+      const name = cmd.replace(/^\//, '').split(' ')[0];
+      if (!base.findCommand(name)) {
+        problems52.push('按钮 ' + cmd + '（' + mods[0] + '）找不到命令');
+      }
+    }
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems52.length === 0) {
+      pass('button-targets', targets.size + ' 个按钮目标全部可解析');
+    } else {
+      fail('button-targets', problems52.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('button-targets', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

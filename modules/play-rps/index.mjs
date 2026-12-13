@@ -137,7 +137,7 @@ export default {
         body,
         buttons: [
           { text: '再来一局', action: 'rps:pick', style: 1 },
-          { text: '看积分', cmd: '/积分', style: 0 },
+          { text: '看积分', action: 'cmd:/积分', style: 0 },
         ],
         perRow: 2,
       });

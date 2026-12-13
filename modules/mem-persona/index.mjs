@@ -54,7 +54,7 @@ export default {
           const sent = await ctx.base.play.sendCard(c, {
             title: '人格',
             body,
-            buttons: choices.slice(0, 6).map((x) => ({ text: x.name, cmd: '/人格切换 ' + x.name, style: x.name === current ? 1 : 0 })),
+            buttons: choices.slice(0, 6).map((x) => ({ text: x.name, action: 'cmd:/人格切换 ' + x.name, style: x.name === current ? 1 : 0 })),
             perRow: 3,
           });
           return sent.ok ? { kind: 'noop' } : body;

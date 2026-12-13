@@ -58,8 +58,8 @@ export default {
           title: '今日结缘',
           body: String(text),
           buttons: [
-            { text: '关系榜', cmd: '/关系榜', style: 1 },
-            { text: '看积分', cmd: '/签到', style: 0 },
+            { text: '关系榜', action: 'cmd:/关系榜', style: 1 },
+            { text: '看积分', action: 'cmd:/签到', style: 0 },
           ],
           perRow: 2,
         });

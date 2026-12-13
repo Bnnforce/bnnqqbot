@@ -135,8 +135,8 @@ export default {
           title: '今日',
           body,
           buttons: [
-            { text: '抽签', cmd: '/抽签', style: 1 },
-            { text: '签到', cmd: '/签到', style: 0 },
+            { text: '抽签', action: 'cmd:/抽签', style: 1 },
+            { text: '签到', action: 'cmd:/签到', style: 0 },
           ],
           perRow: 2,
         });

@@ -125,9 +125,9 @@ export default {
           title: result.already ? '今天已经签过了' : '签到成功',
           body,
           buttons: [
-            { text: '掷骰', cmd: '/掷骰', style: 1 },
-            { text: '抽签', cmd: '/抽签', style: 0 },
-            ...(result.already ? [] : [{ text: '看积分', cmd: '/积分', style: 0 }]),
+            { text: '掷骰', action: 'cmd:/掷骰', style: 1 },
+            { text: '抽签', action: 'cmd:/抽签', style: 0 },
+            ...(result.already ? [] : [{ text: '看积分', action: 'cmd:/积分', style: 0 }]),
           ],
           perRow: 3,
         });

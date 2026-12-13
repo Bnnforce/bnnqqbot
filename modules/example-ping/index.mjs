@@ -29,7 +29,7 @@ export default {
       },
     });
 
-    // ③ 能力
+    // ③ 能力（loader 支持 cap(name, fn)，别的模块可以通过 sink.caps 拿到）
     ctx.cap('module.ping', () => 'pong');
 
     ctx.logger.info('已注册：命令 /ping、工具 module_ping、能力 module.ping');
