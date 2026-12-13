@@ -12,6 +12,8 @@
  *
  * @module misc-proactive
  */
+import { existsSync, readFileSync } from 'node:fs';
+
 const CHECK_MS = 2 * 3600_000;      // 每 2 小时检查一次
 const ACTIVE_WINDOW_MS = 6 * 3600_000;  // 最近 6 小时有消息才算活跃
 
@@ -32,12 +34,57 @@ function dayKey(nowMs = Date.now()) {
   return get('year') + '-' + get('month') + '-' + get('day');
 }
 
+/** 取今天群聊的片段（用于生成话题） */
+function todaySample(ctx, gid, maxLines = 30) {
+  try {
+    const today = dayKey();
+    const dir = ctx.base.deps.paths.content + '/history/group_' + gid;
+    const f = dir + '/' + today + '.jsonl';
+    if (!existsSync(f)) return '';
+    const lines = readFileSync(f, 'utf8').split('\n').filter(Boolean).slice(-maxLines);
+    const out = [];
+    for (const line of lines) {
+      try {
+        const o = JSON.parse(line);
+        const n = String(o.n || o.s || '某人');
+        const x = String(o.x || '').slice(0, 50);
+        if (x) out.push(n + '：' + x);
+      } catch { /* 单行坏了跳过 */ }
+    }
+    return out.join('\n');
+  } catch { return ''; }
+}
+
 export default {
   id: 'misc-proactive',
   name: '主动性',
   version: '1.0.0',
 
   register(ctx) {
+    /** 用模型生成一句主动发言；不可用时返回空串 */
+    async function generateLine(gid) {
+      if (typeof ctx.base.generateText !== 'function') return '';
+      const sample = todaySample({ base: ctx.base }, gid);
+      if (!sample) return '';
+      const hour = shanghaiHour();
+      const period = hour < 11 ? '上午' : hour < 14 ? '中午' : hour < 18 ? '下午' : hour < 22 ? '晚上' : '深夜';
+      const r = await ctx.base.generateText({
+        system: [
+          '你就是这个群里的一个人，正在群里说话。',
+          '要求：',
+          '- 一句话，不超过 30 字，口语化，像真人',
+          '- 结合下面群聊的内容自然接话，不要复述原文，不要总结',
+          '- 不要用"我注意到""大家"这种机器人腔',
+          '- 不要带表情符号以外的前缀，不要加引号',
+        ].join('\n'),
+        user: '现在是' + period + '。群里刚才在聊：\n' + sample + '\n\n说一句自然的话。',
+        maxTokens: 80,
+        source: 'qqbot-bnn:proactive',
+      });
+      if (!r || r.ok !== true) return '';
+      return String(r.text || '').trim().replace(/^["'「『]|["'」』]$/g, '').slice(0, 60);
+    }
+
     /** 挑最近活跃的群（按历史文件修改时间判断，比 roam 字段可靠） */
     function activeGroups() {
       if (typeof ctx.base.listActiveGroups === 'function') {
@@ -68,8 +115,11 @@ export default {
             // ② 每个群每天最多 1 次
             if (roam && String(roam.date || '') === today && Number(roam.dailyProactive || 0) > 0) continue;
 
-            // ③ 说一句（先固定话术，等模型路由接上再换成生成）
-            const text = '有人在吗 👀';
+            // ③ 说一句：有模型就基于今天群聊内容生成，没有就退回固定话术
+            let text = '';
+            const used = await generateLine(gid);
+            if (used) text = used;
+            if (!text) text = '有人在吗 👀';
             const r = await ctx.base.sendProactive({ scope: 'group', targetId: gid, text, tag: 'proactive' });
             if (!r || r.ok !== true) continue;
 
