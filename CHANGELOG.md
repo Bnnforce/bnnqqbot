@@ -1,3 +1,70 @@
+## 1.8.0 (2026-12-13) — 挂载系统
+
+### 用户要的
+
+> 所有模块的所有内容都允许热重载以及实时挂载，专门做一个挂载系统来决定是否挂载和管理。
+
+### 新增 lib/modules/mount.js
+
+```js
+const mm = base.mount;
+await mm.mount("mem-memory");    // 运行时挂载
+mm.unmount("mem-memory");        // 运行时卸载
+await mm.reload("mem-memory");   // 卸载 + 挂载
+mm.status();                     // 每个模块的挂载状态
+```
+
+### 一个模块挂载了五类东西，卸载要全撤
+
+| 类别 | 撤销方式 |
+|---|---|
+| `commands` 斜杠命令 | `bot.slashCommands.unregister(name)` |
+| `tools` 模型工具 | `toolsRegistry.register()` 返回的 disposer |
+| `tasks` 定时任务 | `scheduler.remove(id)` |
+| `prompts` 提示词段 | 从 `mods.prompts` filter 掉 |
+| `events` 事件订阅 | 从 `mods.events` filter 掉 |
+
+**漏一样就会出现「卸载了还在跑」「重载后命令重复」。**
+
+### 为它改的三处底层
+
+**① `slashCommand` 挂到 bot**
+
+SKD 的 `slashCommand()` 本来就返回 `{ middleware, register, unregister, list }`，
+只是之前用完就丢了。现在挂到 `bot.slashCommands`，挂载系统能动态增删。
+
+**② `registerAllTools` 收集 disposer**
+
+宿主 `toolsRegistry.register()` 返回 disposer，之前直接丢弃。现在收集成 `Map<工具名, disposer>` 返回。
+
+**③ `scheduler.remove(id)`**
+
+清定时器 + 从 tasks 表删。
+
+### 三种状态
+
+| 状态 | 判据 |
+|---|---|
+| `mounted` | 在 `LOADED` 里，命令/工具/任务都生效 |
+| `stopped` | 在 `_state.json` 的 disabled 里 |
+| `failed` | register 抛错 |
+
+### UI
+
+模块卡的操作按钮从「启用/停用」换成三个：
+
+**[挂载] [卸载] [重载]**
+
+这三个是**立即生效**的（`modules.mount` / `unmount` / `reload` RPC）。
+
+原来的 toggle 保留在底层（只改 `_state.json`），但面板不再暴露 —— 热操作已经覆盖了它的用途。
+
+### 验证
+
+```
+面板渲染：全部组件执行 OK（无抛错）
+检测：83 项全过（vcs 只是新文件未提交）
+```
 ## 1.7.5 (2026-12-13) — 子路径支持 + 待重启标记
 
 ### ① 日记展开说「没有文件」
