@@ -186,24 +186,28 @@ export default {
           bytes: String(up.url).length,
         });
 
-        // 走「图片 + 按钮同一条消息」。
+        // 图片 + 按钮**分成两条**发。
         //
-        // 为什么不再用 markdown 内嵌：`![](qqbot-media://...)` 实测客户端
-        // 只显示成链接文本（试过空说明、带尺寸、纯说明三种写法都不渲染）。
-        // 改用底层组合：uploadMedia 拿 file_info → bot.send(msg_type=7 + keyboard)。
-        const sent = await ctx.base.play.sendImageCard(c, path, {
+        // 试过的三种「一条消息搞定」方案都不成立：
+        //   1. markdown 内嵌 ![](qqbot-media://...)  → 渲染成链接文本
+        //   2. `![说明 #宽px](...)`                   → # 被当标题，整段变文本
+        //   3. msg_type=7 + keyboard                  → 平台接受 media 但**丢掉 button**
+        //
+        // 所以退回两条：先发图，再发一张带按钮的卡片。
+        const img = await ctx.base.play.sendImage(c, path);
+        if (!img || img.ok !== true) {
+          return '图片发送失败：' + ((img && img.error) || '未知原因');
+        }
+        await ctx.base.play.sendCard(c, {
+          title: '🖼️ 来张图',
+          body: '想要更多就点下面 👇',
           buttons: [
             { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
           ],
           perRow: 2,
         });
-        if (sent.ok === true) return { kind: 'noop' };
-
-        // 兜底：图片+按钮失败就退回独立图片消息
-        ctx.base.diag?.('image.card-fail', { error: String(sent.error || '').slice(0, 120) });
-        const fallback = await ctx.base.play.sendImage(c, path);
-        return fallback && fallback.ok ? { kind: 'noop' } : '图片发送失败：' + (sent.error || '未知');
+        return { kind: 'noop' };
       },
     });
 

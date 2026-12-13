@@ -1,3 +1,33 @@
+## 1.4.6 (2026-12-13) — 图片 + 按钮：接受两条消息
+
+### 三种「一条消息」方案全部不成立
+
+| 方案 | 结果 |
+|---|---|
+| markdown 内嵌 `![](qqbot-media://...)` | 渲染成链接文本 `[来张图]` |
+| `![说明 #宽px](...)` | `#` 被当标题，整段变文本 |
+| `msg_type=7` + `keyboard` | **平台接受 media 但丢掉 button** |
+
+第三种最隐蔽：`bot.send` 不报错、`image.card-fail` 也没触发，
+图片正常显示，**但按钮就是没有** —— 平台静默忽略了 keyboard。
+
+### 最终方案：两条消息
+
+```js
+await ctx.base.play.sendImage(c, path);          // ① 图片
+await ctx.base.play.sendCard(c, {                // ② 带按钮的卡片
+  title: '🖼️ 来张图',
+  body: '想要更多就点下面 👇',
+  buttons: [..],
+});
+```
+
+先图后卡，视觉上是一组。虽然占两条消息，但**图和按钮都有**。
+
+### 保留 `sendImageCard`
+
+`base.play.sendImageCard` 保留着（万一平台以后支持 media + keyboard），
+但 `/来张图` 不再用它。
 ## 1.4.5 (2026-12-13) — 图片 + 按钮走同一条消息
 
 ### markdown 内嵌图片这条路走不通

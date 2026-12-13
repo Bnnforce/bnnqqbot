@@ -3048,10 +3048,13 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
       }
     }
 
-    // ③ play-hub 的 /来张图 必须用它，不能再退回 markdown 内嵌
+    // ③ /来张图 必须是「先发图、再发按钮卡片」两条
     const hubSrc = readFileSync(j(ROOT, 'modules/play-hub/index.mjs'), 'utf8');
-    if (!/sendImageCard/.test(hubSrc)) problems58.push('来张图没用 sendImageCard');
     if (/!\[来张图\]\(/.test(hubSrc)) problems58.push('还在用 markdown 内嵌图片（实测不渲染）');
+    if (!/sendImage\(c, path\)/.test(hubSrc)) problems58.push('来张图没发独立图片');
+    if (!/sendCard\(c, \{[\s\S]{0,200}再来一张/.test(hubSrc)) {
+      problems58.push('来张图后面没跟带按钮的卡片');
+    }
 
     try { rmSync(ws, { recursive: true, force: true }); } catch {}
 
