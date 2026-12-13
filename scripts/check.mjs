@@ -228,15 +228,15 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // 官方规范：<@userid> 即将弃用，统一 <qqbot-at-user id="" />（trans/text-chain.md）
     const at = call({ rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, null);
-    // @ 后面固定跟两个换行（markdown 的 ### 必须在行首才渲染）
-    if (at.shouldMention !== true || at.mentionPrefix !== '<qqbot-at-user id="U1" />\n\n') problems.push('@回敬分支异常');
+    // @ 前缀本身不带换行（由 send-out 按消息类型补：卡片换行、文本同行）
+    if (at.shouldMention !== true || at.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('@回敬分支异常');
 
     const markdown = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { replyFormat: 'markdown' } });
-    if (markdown.mentionPrefix !== '<qqbot-at-user id="U1" />\n\n') problems.push('markdown @ 分支异常');
+    if (markdown.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('markdown @ 分支异常');
 
     // 兼容开关：atStyle=legacy 时回退旧写法
     const legacy = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { atStyle: 'legacy' } });
-    if (legacy.mentionPrefix !== '<@U1>\n\n') problems.push('legacy 回退分支异常');
+    if (legacy.mentionPrefix !== '<@U1>') problems.push('legacy 回退分支异常');
 
     const none = call({ rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, null);
     if (none.shouldMention !== false) problems.push('普通消息分支异常');
@@ -2881,7 +2881,8 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const forced = replyStyleOf({ message: { rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, senderId: UID, config: {}, force: true });
     if (!forced.mentionPrefix) problems55.push('force=true 时没加 @');
     if (!forced.mentionPrefix.includes(UID)) problems55.push('force=true 的 @ 里没有发送者 id');
-    if (!/\n\n$/.test(forced.mentionPrefix)) problems55.push('force=true 的 @ 后面没换行');
+    // 前缀不再自带换行；换成由 send-out 决定
+    if (/\n$/.test(forced.mentionPrefix)) problems55.push('force=true 的前缀不该带换行');
 
     // force=false 且没被 @ 时不该加
     const normal = replyStyleOf({ message: { rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, senderId: UID, config: {} });
