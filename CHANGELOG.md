@@ -1,3 +1,56 @@
+## 1.5.5 (2026-12-13) — 规则里的工具名全是旧的
+
+### 问题
+
+`Bot/人格/规则/30-工具能力.md` 是一份**工具决策指引**，写得很详细 ——
+但里面提到的工具名**全是旧插件的**：
+
+| 规则里写的 | 新版实际 | 结果 |
+|---|---|---|
+| `memory_query` | `read_memory` | 调不到 |
+| `her_slang` | `read_slang` | 调不到 |
+| `work_fact` | **不存在** | 调不到 |
+| `her_taste` | `read_taste` | 调不到 |
+| `group_history` | `read_history` | 调不到 |
+| `group_birthday` | `read_birthday` | 调不到 |
+| `people_memo` | `read/write_people_memo` | 调不到 |
+| `bili_watch` | **不存在** | 调不到 |
+| `bing_search` | `web_search`（宿主） | 调不到 |
+| `group_members` | `read_members` | 调不到 |
+| `vote` | **不存在** | 调不到 |
+| `self_restart` | **不存在** | 调不到 |
+
+**这意味着：她照着规则去查记忆，一次都查不到。**
+
+### 改法
+
+**① 重写 `30-工具能力.md`**（备份 `.bak-20261213`）
+
+保留原来的决策结构（情况 → 用哪个），但全部换成真实工具名：
+
+| 类别 | 工具 |
+|---|---|
+| 记忆只读 | `read_memory` / `read_group_memory` / `read_people_memo` / `read_slang` / `read_taste` / `read_history` / `read_birthday` / `read_on_this_day` |
+| 记忆写入 | `write_memory` / `write_event` / `write_people_memo` |
+| 网络 | `web_search` / `web_fetch` |
+| 群管理 | `read_members` / `qqbot_group_info` / `qqbot_join` / `qqbot_mute` / `qqbot_recall` / `qqbot_bot_state` |
+| 玩法 | `play_checkin` / `play_fortune` / `play_rps` / `play_dice` / `play_lottery` / `play_pairing` / `get_calendar` |
+
+**② 修 `10-群聊规则.md` 的 5 处旧名**（备份 `.bak-20261213`）
+
+`group_history` → `read_history`、`group_members` → `read_members`、
+`group_birthday` → `read_birthday`、`her_slang` → `read_slang`。
+
+### 新增检测
+
+- 第 77 项 `rules-tools`：扫规则文件里被反引号包起来的工具名，
+  **必须能在真实工具清单（基础 36 + 模块 18 + 宿主白名单）里找到**
+- **共 77 项全过**
+
+### 后续
+
+这类「规则和实现对不上」的问题会一直存在（规则是人写的，工具会变）。
+`rules-tools` 就是防它的 —— 以后加了新工具忘了更新规则，或者规则里写了不存在的工具，都会报错。
 ## 1.5.4 (2026-12-13) — 面板配置 + 工具指引
 
 ### ① 面板加「长对话人格压缩」

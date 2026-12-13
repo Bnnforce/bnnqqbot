@@ -3068,6 +3068,71 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 77. 人格规则里提到的工具名必须真实存在 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex, readdirSync: rd8, readFileSync: rf8 } = await import('node:fs');
+    const problems59 = [];
+
+    const rulesDir = '/storage/emulated/0/DSH/Bot/人格/规则';
+    if (!ex(rulesDir)) {
+      pass('rules-tools', '没有规则目录（跳过）');
+    } else {
+      // ① 真实工具清单
+      const { ALL_TOOL_NAMES } = await import(j(ROOT, 'lib/base/tools/index.js'));
+      const real = new Set(ALL_TOOL_NAMES);
+      // 模块工具
+      const { mkdtempSync, rmSync } = await import('node:fs');
+      const os = await import('node:os');
+      const ws = mkdtempSync(j(os.tmpdir(), 'bnn-rt-'));
+      const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+      const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+      const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+      const b = initBase({ workspace: ws, logger: quiet });
+      for (const m of rd8(j(ROOT, 'modules'))) {
+        if (m.endsWith('.md') || m.startsWith('_')) continue;
+        try {
+          const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+          mod.default.register({
+            base: b, logger: quiet,
+            data: createModuleData({ dataRoot: b.dataRoot, moduleId: m }),
+            command: () => {}, tool: (s) => real.add(String(s.name)), prompt: () => {}, task: () => {},
+            on: () => ({}), cap: () => ({}), asset: () => '',
+          });
+        } catch { /* 单模块失败跳过 */ }
+      }
+      try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+      // ② 宿主工具（DSH 提供，不在我们清单里）
+      const hostTools = new Set(['web_search', 'web_fetch', 'read', 'write', 'edit', 'bash', 'glob', 'grep',
+        'session_search', 'session_trace', 'todo_write', 'schedule_create', 'subagent', 'skill']);
+
+      // ③ 扫规则里被反引号包起来的标识符
+      for (const f of rd8(rulesDir)) {
+        if (!f.endsWith('.md') || f.includes('.bak')) continue;
+        const src = rf8(j(rulesDir, f), 'utf8');
+        const names = new Set();
+        for (const m of src.matchAll(/`([a-z][a-z0-9_]{2,})`/g)) {
+          const n = m[1];
+          // 排除明显不是工具名的（配置键、协议词）
+          if (!/^(read_|write_|qqbot_|play_|get_|set_|list_|data_|checkin_|module_|her_|group_|work_|bili_|bing_|memory_|people_|session_|self_)/.test(n)) continue;
+          names.add(n);
+        }
+        for (const n of names) {
+          if (real.has(n) || hostTools.has(n)) continue;
+          problems59.push(f + ' 提到不存在的工具 ' + n);
+        }
+      }
+
+      if (problems59.length === 0) pass('rules-tools', '规则里提到的工具全部真实存在');
+      else fail('rules-tools', problems59.slice(0, 3).join(' | '));
+    }
+  } catch (error) {
+    fail('rules-tools', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
