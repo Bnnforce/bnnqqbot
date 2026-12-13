@@ -3192,6 +3192,51 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 80. 命令权限：字段名对、判断走 policy ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd10, readFileSync: rf10 } = await import('node:fs');
+    const problems62 = [];
+
+    for (const m of rd10(j(ROOT, 'modules'))) {
+      if (m.includes('.') || m.startsWith('_')) continue;
+      const p = j(ROOT, 'modules', m, 'index.mjs');
+      let src = '';
+      try { src = rf10(p, 'utf8'); } catch { continue; }
+
+      // ① run 的解构里不能出现 userId（命令 ctx 的字段叫 senderId）
+      for (const hit of src.matchAll(/async run\(\{([^}]*)\}/g)) {
+        const params = hit[1].split(',').map((s) => s.trim().split(':')[0].trim());
+        if (params.includes('userId')) {
+          problems62.push(m + ' 的 run 用了 userId（应是 senderId）');
+        }
+        // ② 命令里不能直接从 ctx 解构 base（base 不在命令 ctx 上）
+        if (params.includes('base') && !/^\s*\/\/[^\n]*base 不在/m.test(src)) {
+          // 只在真的用了 base.* 时报（解构了但没用不算）
+          if (/base.w+/.test(src.slice(hit.index, hit.index + 2000))) {
+            problems62.push(m + ' 的 run 解构了 base（命令 ctx 上没有）');
+          }
+        }
+      }
+
+      // ③ 用了 owner 判断的，必须走 policy
+      // 支持 policy.isOwner / policy?.isOwner / base.isOwner 三种写法
+      if (/isOwner/.test(src) && !/policy\??\.isOwner|base\??\.isOwner/.test(src)) {
+        problems62.push(m + ' 的 isOwner 没走 policy');
+      }
+    }
+
+    if (problems62.length === 0) {
+      pass('cmd-perm', '命令权限字段正确，owner 判断统一走 policy');
+    } else {
+      fail('cmd-perm', problems62.slice(0, 3).join(' | '));
+    }
+  } catch (error) {
+    fail('cmd-perm', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -115,8 +115,9 @@ export default {
      */
     function checkOwner(senderId) {
       if (!senderId) return { allowed: false, reason: '认不出你是谁（拿不到 openid）', isOwner: false };
-      const owners = ((base && base.policy && base.policy.owners) || []).map(String);
-      const isOwner = owners.includes(senderId);
+      // 统一走基础层策略（owner 名单和判定逻辑都归它管，别自己解析）
+      const isOwner = !!(base && base.policy && typeof base.policy.isOwner === 'function'
+        && base.policy.isOwner(String(senderId)));
       if (isOwner) return { allowed: true, isOwner: true };
       return { allowed: false, reason: '这个操作只有主人能做（黑话确认是人的动作）。', isOwner: false };
     }

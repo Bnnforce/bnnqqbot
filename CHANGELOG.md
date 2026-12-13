@@ -1,3 +1,54 @@
+## 1.5.12 (2026-12-13) — 权限统一
+
+### /主动 失败的真因
+
+两个错叠在一起：
+
+| # | 错 | 后果 |
+|---|---|---|
+| 1 | 命令 ctx 的字段叫 `senderId`，我写的是 `userId` | `userId` 恒为 `undefined` |
+| 2 | `base` 不在命令 ctx 上（我解构了 `{ base }`） | `base` 也是 `undefined` |
+
+`normalizeCommandCtx` 返回的是：
+
+```js
+{ scope, groupId, peerId, senderId, senderName, text, args, message, replyTarget, state }
+```
+
+**没有 `userId`，也没有 `base`。**
+
+### 权限统一到 policy
+
+项目里本来就有 `base.policy.isOwner()`（`mem-persona` / `mem-birthday` 都在用）。
+我上一版加的 `base.isOwner` 是重复实现，现在改成 policy 的别名。
+
+```js
+// base.isOwner 只是便利别名
+isOwner: (userId) => policy.isOwner(String(userId ?? '')),
+```
+
+### 修 mem-slang
+
+它之前自己解析 `base.policy.owners` 再 `includes`：
+
+```js
+// 改前
+const owners = ((base && base.policy && base.policy.owners) || []).map(String);
+const isOwner = owners.includes(senderId);
+
+// 改后
+const isOwner = base?.policy?.isOwner?.(String(senderId));
+```
+
+### 新增检测 cmd-perm
+
+第 79 项，扫全部模块：
+
+- `run` 解构里**不能有 `userId`**（应是 `senderId`）
+- `run` 解构里**不能有 `base`**（命令 ctx 上没有）
+- 用到 `isOwner` 的必须走 `policy.isOwner`（支持可选链）
+
+**共 79 项全过。**
 ## 1.5.11 (2026-12-13) — @ 修好了，补 /主动
 
 ### 确认

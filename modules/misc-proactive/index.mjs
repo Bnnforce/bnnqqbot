@@ -161,17 +161,12 @@ export default {
     ctx.command({
       name: '主动',
       description: '手动触发一次主动发言（仅主人）',
-      async run({ userId, base }) {
-        // 优先用运行时成员台账判（和别的管理命令一致），退回配置里的 ownerIds
-        let isOwner = false;
-        try {
-          if (typeof ctx.base.isOwner === 'function') isOwner = ctx.base.isOwner(String(userId));
-        } catch { /* 台账不可用就退回配置 */ }
-        if (!isOwner) {
-          const owners = (ctx.base.config?.ownerIds ?? []).map(String);
-          isOwner = owners.includes(String(userId));
-        }
-        if (!isOwner) return '这个只有主人能用哦。';
+      async run({ senderId }) {
+        // 注意：命令 ctx 里的字段叫 senderId（不是 userId），
+        // 而且 base 不在 ctx 上 —— 走闭包的 ctx.base。
+        const who = String(senderId ?? '');
+        // 统一走基础层策略（和 mem-persona / mem-birthday 一致）
+        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
         const r = await ctx.base.scheduler.runNow('proactive');
         if (!r) return '触发失败：调度器没返回结果。';
         if (r.ok === false) return '触发失败：' + (r.error || '未知原因');
