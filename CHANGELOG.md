@@ -1,3 +1,76 @@
+## 1.5.1 (2026-12-13) — 补 scenario + overlay
+
+### ① scenario：她在哪个世界
+
+从旧插件移植（696 行，5 个文件）：
+
+```
+lib/base/scenario/store.mjs   读场景目录、探测可用性
+lib/base/scenario/places.mjs  读 场所.md
+lib/base/scenario/people.mjs  读 人物/*.md
+lib/base/scenario/pick.mjs    pickScene（按时段+种子挑选，纯函数）
+lib/base/scenario/render.mjs  渲染片段
+```
+
+**数据在 `{Bot}/场景/<name>/`**，用户自己写：
+
+```
+场景/default/
+├── scene.json     必需，含 name
+├── 场所.md        按时段列地点
+├── 人物/          一人一文件
+└── 场景描述.md
+```
+
+核心设计（沿用旧版三条铁律）：
+
+- **纯函数**：`(场景, 时段, 种子)` 决定结果，可复现
+- **没有就没有**：缺场所/人物返回空，不编造
+- **零 LLM**：本地挑选，不烧 token
+
+已接入 `misc-proactive`：主动发言时带上「你现在在客厅沙发」这类背景，
+不再是干巴巴的一句话。
+
+### ② overlay：人格卡压缩
+
+移植 `lib/base/overlay/`（264 行）：
+
+- `buildCompactOverlay(card, name)` — 从 22KB 人格卡提取 ≤1500 字身份提醒
+  （定位 / 性格 / 禁语 / 底线四段）
+- `buildFullOverlay` — 完整版
+- `overlayAlive` / `countOverlays` — 检测宿主里的叠加层状态
+
+实测：**22283 字 → 747 字**。
+
+暴露为 `base.personaCompact(name)`，并在 session 上挂了 `personaCompact`。
+
+### 适配改动
+
+旧版 `store.mjs` 从 `pack-paths.mjs` 拿 `WORKSPACE_ROOT` —— 那个模块在新架构里不存在。
+改成**注入式**：
+
+```js
+setScenarioRoot(dir)   // initBase 时注入 {Bot}/场景
+```
+
+三层优先级：显式注入 > `BNN_SCENARIO_ROOT` 环境变量 > 按文件位置反推。
+
+### 又是一批漏 import
+
+`base/index.js` 里 `roamKinds` / `scenario*` / `overlayCompact` **全都没 import**，
+`try/catch` 把 ReferenceError 吞了 —— `roamOf` 一直返回 null，场景永远为空。
+补了 5 个 import 后：
+
+```
+roamOf 实测: {"version":1,"gid":"D227...","date":"2026-12-08",...}
+scenario.root: /storage/emulated/0/DSH/Bot/场景
+scenario.pick: function
+```
+
+### 示例场景
+
+建了 `Bot/场景/default/`（场所/人物/描述），开箱能用。
+检测到工作区里还有 `elysium` 场景（旧数据仍在）。
 ## 1.5.0 (2026-12-13) — 能力全量审计
 
 对比旧插件 `dsh-bnn-custom` 全量扫描，结论：**核心能力 100% 齐全**。

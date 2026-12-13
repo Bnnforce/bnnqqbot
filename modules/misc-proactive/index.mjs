@@ -68,6 +68,24 @@ export default {
       if (!sample) return '';
       const hour = shanghaiHour();
       const period = hour < 11 ? '上午' : hour < 14 ? '中午' : hour < 18 ? '下午' : hour < 22 ? '晚上' : '深夜';
+
+      // 场景：她在哪、身边有谁（有数据才用，没有就不提 —— 不编造地点）
+      let sceneText = '';
+      try {
+        const scenarioName = ctx.base.scenario?.list?.()[0];
+        if (scenarioName) {
+          const picked = ctx.base.scenario.pick({
+            name: scenarioName,
+            seed: gid + '|' + hour,
+            hour,
+          });
+          const bits = [];
+          if (picked?.place) bits.push('在' + picked.place);
+          if (picked?.personLine) bits.push(picked.personLine);
+          if (bits.length) sceneText = '你现在' + bits.join('，') + '。';
+        }
+      } catch { /* 场景不可用就不带 */ }
+
       const r = await ctx.base.generateText({
         system: [
           '你就是这个群里的一个人，正在群里说话。',
@@ -77,7 +95,7 @@ export default {
           '- 不要用"我注意到""大家"这种机器人腔',
           '- 不要带表情符号以外的前缀，不要加引号',
         ].join('\n'),
-        user: '现在是' + period + '。群里刚才在聊：\n' + sample + '\n\n说一句自然的话。',
+        user: '现在是' + period + '。' + (sceneText ? sceneText + '\n' : '') + '群里刚才在聊：\n' + sample + '\n\n说一句自然的话。',
         maxTokens: 80,
         source: 'qqbot-bnn:proactive',
       });
