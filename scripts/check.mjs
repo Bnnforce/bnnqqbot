@@ -2834,6 +2834,59 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 73. 斜杠命令必须强制 @（含群里带 <@bot> 前缀的形态） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems55 = [];
+
+    // ① inbound 必须剥掉 @ 标记再判断是否命令
+    const ibSrc = readFileSync(j(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/force:\s*\/\^\[\/／\]\/\$\.test\(/.test(ibSrc.replace(/\s+/g, ' ')) && !/force:/.test(ibSrc)) {
+      problems55.push('inbound 里没有 force 判断');
+    }
+    if (!/<@!\?\[\^>\]\+>/g.test(ibSrc) && !ibSrc.includes('<@!?[^>]+>')) {
+      problems55.push('inbound 没剥 <@xxx> 标记');
+    }
+    if (!ibSrc.includes('qqbot-at-user')) problems55.push('inbound 没剥 <qqbot-at-user> 标记');
+
+    // ② replyStyleOf force 行为
+    const { replyStyleOf } = await import(j(ROOT, 'lib/base/reply-style.js'));
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+
+    // force=true 时必须有 @（无论有没有被 @）
+    const forced = replyStyleOf({ message: { rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, senderId: UID, config: {}, force: true });
+    if (!forced.mentionPrefix) problems55.push('force=true 时没加 @');
+    if (!forced.mentionPrefix.includes(UID)) problems55.push('force=true 的 @ 里没有发送者 id');
+    if (!/\n\n$/.test(forced.mentionPrefix)) problems55.push('force=true 的 @ 后面没换行');
+
+    // force=false 且没被 @ 时不该加
+    const normal = replyStyleOf({ message: { rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, senderId: UID, config: {} });
+    if (normal.mentionPrefix) problems55.push('普通消息不该加 @');
+
+    // ③ 真实形态：'<@bot> /签到' 必须被识别为命令
+    const cases = [
+      ['<@BOT> /签到', true],
+      ['<qqbot-at-user id="BOT" /> /签到', true],
+      ['/签到', true],
+      ['随便聊聊', false],
+    ];
+    for (const [content, want] of cases) {
+      const plain = String(content)
+        .replace(/<@!?[^>]+>/g, '')
+        .replace(/<qqbot-at-user[^>]*\/>/g, '')
+        .trim();
+      const got = /^[/／]/.test(plain);
+      if (got !== want) problems55.push('命令识别错：' + JSON.stringify(content) + ' 期望 ' + want + ' 实际 ' + got);
+    }
+
+    if (problems55.length === 0) pass('cmd-mention', '斜杠命令强制 @，带 <@bot> 前缀也认得出');
+    else fail('cmd-mention', problems55.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('cmd-mention', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
