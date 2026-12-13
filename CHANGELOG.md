@@ -1,3 +1,50 @@
+## 1.6.9 (2026-12-13) — 白屏修复
+
+### 事故
+
+1.6.8 发布后整个面板白屏。
+
+### 根因
+
+新写的 `BnnLogsSection` 里用了裸 hooks：
+
+```js
+const [items, setItems] = useState([]);   // ← 未定义
+useEffect(() => { ... }, []);             // ← 未定义
+```
+
+但这个文件里 hooks 只有 `react.useState` 形式（`react` 是 factory 的参数，
+文件是打包产物，不是组件源码）。
+
+→ `ReferenceError: useState is not defined`
+→ React 没有错误边界
+→ **整个面板白屏**
+
+### 修
+
+```js
+const [items, setItems] = react.useState([]);
+react.useEffect(() => { ... }, []);
+```
+
+### 新增检测 client-hooks
+
+扫码 `lib/client.js` 里所有裸 hooks 调用：
+
+| 裸调用 | 正确形式 |
+|---|---|
+`useState(` | `react.useState(` |
+`useEffect(` | `react.useEffect(` |
+`useCallback(` | `react.useCallback(` |
+`useMemo(` | `react.useMemo(` |
+`useRef(` | `react.useRef(` |
+
+**82 项全过。**
+
+### 教训
+
+这个文件是 **rollup 打包产物**，所有 React API 都从 `require("react")` 拿，
+写成全局函数名会直接炸。写新组件时必须照抄旁边的写法，不能凭记忆。
 ## 1.6.8 (2026-12-13) — 五个问题一起修
 
 ### ① 任务中心「无效的请求信封」

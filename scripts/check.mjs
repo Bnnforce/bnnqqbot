@@ -3353,6 +3353,28 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 83. client.js 里不能用裸 hooks（会白屏） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    const problems65 = [];
+
+    // 这个文件里 hooks 只有 `react.useState` 形式（react 是 factory 参数）。
+    // 写裸 `useState` 会 ReferenceError —— React 没错误边界，整页白屏。
+    if (/(^|[^.\w$])useState\s*\(/m.test(src)) problems65.push('出现裸 useState（应为 react.useState）');
+    if (/(^|[^.\w$])useEffect\s*\(/m.test(src)) problems65.push('出现裸 useEffect（应为 react.useEffect）');
+    if (/(^|[^.\w$])useCallback\s*\(/m.test(src)) problems65.push('出现裸 useCallback（应为 react.useCallback）');
+    if (/(^|[^.\w$])useMemo\s*\(/m.test(src)) problems65.push('出现裸 useMemo（应为 react.useMemo）');
+    if (/(^|[^.\w$])useRef\s*\(/m.test(src)) problems65.push('出现裸 useRef（应为 react.useRef）');
+
+    if (problems65.length === 0) pass('client-hooks', 'client.js 的 hooks 全部走 react.*（不会白屏）');
+    else fail('client-hooks', problems65.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('client-hooks', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
