@@ -1,3 +1,40 @@
+## 1.5.7 (2026-12-13) — 版本号统一
+
+### 三处版本现在由一处驱动
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| `package.json` | `1.5.6` | 唯一来源 |
+| `lib/client.js`（面板） | `v1.5.6` | `dsh-bnnqqbot 1.5.7` |
+| `lib/index.js`（插件） | **没有版本** | `export const version` |
+
+`scripts/version.mjs` 现在同步两个文件（原来只同步 client）。
+改 version 只改 `package.json`，跑一次脚本两边就对齐了。
+
+### 插件 name 保持不变
+
+`export const name = 'bnnqqbot'` —— 这是 **cordis 插件 id**，
+对应 `cordis.patch.yml` 的 `- id: bnnqqbot`。改它会让插件加载不到。
+
+**包名**才是 `dsh-bnnqqbot`（`package.json` 的 `name`）。
+两者不是一回事：
+
+```
+包名  dsh-bnnqqbot    ← npm / npm install 用
+插件 id bnnqqbot      ← cordis 注册用
+```
+
+### 面板显示
+
+```
+之前：v1.5.6
+现在：dsh-bnnqqbot 1.5.7
+```
+
+### 模块版本保持独立
+
+20 个模块各自的 `module.prop` 版本还是 `1.0.0` —— 这是**故意的**：
+模块有自己的演进节奏，跟着主包升级会让"这个模块改没改"失去意义。
 ## 1.5.6 (2026-12-13) — 回复判定：两套规则打架
 
 ### 链路本来是通的

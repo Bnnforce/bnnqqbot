@@ -15,8 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLIENT = resolve(ROOT, 'lib/client.js');
+const INDEX = resolve(ROOT, 'lib/index.js');
 const PACKAGE = resolve(ROOT, 'package.json');
 const PATTERN = /(const PLUGIN_VERSION = ")([^"]*)(";)/;
+const INDEX_PATTERN = /(export const version = ')([^']*)(';)/;
 
 const check = process.argv.includes('--check');
 const version = JSON.parse(readFileSync(PACKAGE, 'utf8')).version;
