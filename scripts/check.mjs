@@ -3144,6 +3144,53 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 79. @ 前缀不能被分条切开 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems61 = [];
+    const { sendOutgoing } = await import(j(ROOT, 'lib/transport/send-out.js'));
+
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    const sent = [];
+    const bot = {
+      send: async (p) => { sent.push(p.content ?? p.markdown?.content); return { id: 'm' }; },
+      sendMarkdown: async (t, md) => { sent.push(md); return { id: 'm' }; },
+    };
+    const target = {
+      scope: 'group', targetId: 'G1', msgId: 'MSG1',
+      replyStyle: { mentionPrefix: '<qqbot-at-user id="' + UID + '" />\n\n' },
+    };
+
+    // ① 短文本：@ 和正文必须同一条（之前被切成两条）
+    sent.length = 0;
+    await sendOutgoing({ bot, target, text: '嗯，你好呀。', config: {}, tag: 't' });
+    if (sent.length !== 1) problems61.push('短文本被切成 ' + sent.length + ' 条（@ 应和正文同条）');
+    else if (!String(sent[0]).includes(UID) || !String(sent[0]).includes('你好')) {
+      problems61.push('@ 或正文丢了');
+    }
+
+    // ② 长文本仍要能正常分条
+    sent.length = 0;
+    await sendOutgoing({ bot, target, text: '这是一句很长的话。'.repeat(80), config: {}, tag: 't' });
+    if (sent.length < 2) problems61.push('长文本没分条（' + sent.length + ' 条）');
+
+    // ③ 显示名：命令里不能再用旧名 dsh-qqbot
+    for (const f of ['lib/commands/help.js', 'lib/commands/misc.js']) {
+      const t = readFileSync(j(ROOT, f), 'utf8');
+      if (/dsh-qqbot v/.test(t)) problems61.push(f + ' 还显示旧名 dsh-qqbot');
+    }
+
+    if (problems61.length === 0) {
+      pass('mention-split', '@ 和正文同条，长文本仍能分条，显示名已更新');
+    } else {
+      fail('mention-split', problems61.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('mention-split', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
