@@ -155,21 +155,53 @@ function syncBotModules(installedDirs = []) {
   const srcRoot = join(ROOT, 'modules');
   if (!existsSync(srcRoot)) return { copied: 0, dirs: 0 };
 
-  // 找 workspace：优先配置里的 cwd，其次 BOT_HOME 推断
+  // 找真实 workspace。
+  //
+  // 判据不能只是"有 Bot 目录" —— `.dsh/workspaces` 那种沙箱目录也可能有个 Bot/，
+  // 一旦误判，模块就会同步到错的地方，而真环境永远还是旧的（踩过）。
+  // 改成：**Bot/modules 里必须已经有我们的内置模块**（play-hub 之类）。
+  const looksLikeOurWorkspace = (c) => {
+    if (!c) return false;
+    for (const probe of ['play-hub', 'play-checkin', 'mem-relation']) {
+      if (existsSync(join(c, 'Bot', 'modules', probe))) return true;
+    }
+    return false;
+  };
+
+  // 优先级（重要）：
+  //   1. 显式 DSH_WORKSPACE
+  //   2. 本仓库所在的共享目录 —— 仓库通常在 {workspace}/repos/<name>，
+  //      这是最可靠的：模块就是要同步到"放这个仓库的那个工作区"
+  //   3. 沙箱/配置里的 cwd（可能是 .dsh/workspaces 这种副本，排在后面）
+  // `.dsh/workspaces` 是 DSH 自己的沙箱副本，不是用户实际在用的工作区 ——
+  // 模块同步到那里等于白同步（真环境读的是 /sdcard/DSH）。直接排除。
+  const isSandboxCopy = (p) => String(p).includes('/.dsh/workspaces');
+
   const candidates = [];
+  {
+    const envWs = process.env.DSH_WORKSPACE || '';
+    if (envWs && !isSandboxCopy(envWs)) candidates.push(envWs);
+  }
+  {
+    const m = ROOT.match(/^(.*)\/repos\/[^/]+$/);
+    if (m) candidates.push(m[1]);
+  }
+  candidates.push('/storage/emulated/0/DSH', '/sdcard/DSH');
   try {
     const cfgText = readFileSync(join(ROOT, '..', '..', '..', 'cordis.yml'), 'utf8');
     const m = cfgText.match(/cwd:\s*["']?([^"'\n]+)/);
     if (m) candidates.push(m[1].trim());
   } catch { /* 没有配置 */ }
-  candidates.push(process.env.DSH_WORKSPACE || '');
-  // 从 profile 反推：{home}/.dsh/profiles/<name> → {home}/DSH
   for (const t of installedDirs) {
     const m = t.match(/^(.*)\/\.dsh\/profiles\//);
     if (m) candidates.push(join(m[1], 'DSH'));
   }
 
-  const ws = candidates.find((c) => c && existsSync(join(c, 'Bot')));
+  const ws = candidates.find(looksLikeOurWorkspace);
+  if (process.env.DEV_SYNC_DEBUG) {
+    console.log('[debug] candidates:', JSON.stringify(candidates));
+    console.log('[debug] ws:', ws || '(未找到)');
+  }
   if (!ws) return { copied: 0, dirs: 0 };
 
   const dstRoot = join(ws, 'Bot', 'modules');

@@ -1,3 +1,37 @@
+## 1.3.8 (2026-12-13)
+
+### 修 `dev-sync` 同步到了沙箱副本（这才是「改了不生效」的最后一层）
+
+`dev-sync` 找 workspace 用的是 `process.env.DSH_WORKSPACE`，
+它指向 `/data/user/0/.../.dsh/workspaces` —— **DSH 自己的沙箱副本**，
+不是用户实际在用的 `/storage/emulated/0/DSH`。
+
+那个副本里也有 `Bot/modules/play-hub`，所以「有 Bot 目录」的判据也通过了，
+于是模块一直同步到错的地方，真环境永远是旧的。
+
+**修法**：
+
+1. 排除路径含 `/.dsh/workspaces` 的候选
+2. 优先用「本仓库所在的共享目录」（仓库在 `{workspace}/repos/<name>`，最可靠）
+3. 判据从「有 Bot 目录」改成「Bot/modules 里得有我们的内置模块」
+
+现在输出：
+
+```
+[debug] candidates: ["/storage/emulated/0/DSH", "/sdcard/DSH", ...]
+[debug] ws: /storage/emulated/0/DSH
+dev-sync: 内置模块同步 9 个文件到 Bot/modules（20 个模块）
+```
+
+### 同步更新检测断言
+
+改输出格式后三个检测的断言过期了，一并更新：
+
+- `smoke`：@ 前缀现在带 `\n\n`
+- `dice-direct`：断言从 `1d6 = N` 改成 `🎲 N 点`，并检查 `3d6` 要显示 3 个面值
+- `mention-layout`：`PlayChannel` 改用官方 `atTag()`，断言跟着改
+
+**共 72 项全通过**
 ## 1.3.7 (2026-12-13)
 
 ### ① 「再来一次」弹请勿重复操作

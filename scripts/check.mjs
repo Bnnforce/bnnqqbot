@@ -228,14 +228,15 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // 官方规范：<@userid> 即将弃用，统一 <qqbot-at-user id="" />（trans/text-chain.md）
     const at = call({ rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, null);
-    if (at.shouldMention !== true || at.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('@回敬分支异常');
+    // @ 后面固定跟两个换行（markdown 的 ### 必须在行首才渲染）
+    if (at.shouldMention !== true || at.mentionPrefix !== '<qqbot-at-user id="U1" />\n\n') problems.push('@回敬分支异常');
 
     const markdown = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { replyFormat: 'markdown' } });
-    if (markdown.mentionPrefix !== '<qqbot-at-user id="U1" />') problems.push('markdown @ 分支异常');
+    if (markdown.mentionPrefix !== '<qqbot-at-user id="U1" />\n\n') problems.push('markdown @ 分支异常');
 
     // 兼容开关：atStyle=legacy 时回退旧写法
     const legacy = rs.replyStyleOf({ message: { rawEventType: 'GROUP_AT_MESSAGE_CREATE' }, senderId: 'U1', config: { atStyle: 'legacy' } });
-    if (legacy.mentionPrefix !== '<@U1>') problems.push('legacy 回退分支异常');
+    if (legacy.mentionPrefix !== '<@U1>\n\n') problems.push('legacy 回退分支异常');
 
     const none = call({ rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, null);
     if (none.shouldMention !== false) problems.push('普通消息分支异常');
@@ -2380,14 +2381,19 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     if (!out1) problems47.push('不带参数没发出任何卡片');
     else {
       if (/选一个/.test(out1)) problems47.push('还在让用户选');
-      if (!/1d6\s*=\s*\d+/.test(out1)) problems47.push('没直接投出 1d6：' + out1.slice(0, 50));
+      // 现在直接显示点数（不暴露 1d6 表达式）
+      if (!/🎲\s*\d+\s*点/.test(out1)) problems47.push('没直接显示点数：' + out1.slice(0, 60));
+      if (/1d6\s*=/.test(out1)) problems47.push('还在暴露 1d6 表达式');
     }
 
     // ② 带参数要按指定的投
     sent.length = 0;
     await cmd.run(mk('3d6'));
     const out2 = String(sent[0] || '');
-    if (!/3d6\s*=\s*\d+/.test(out2)) problems47.push('3d6 没按指定投：' + out2.slice(0, 50));
+    if (!/🎲\s*\d+\s*点/.test(out2)) problems47.push('3d6 没按指定投：' + out2.slice(0, 60));
+    // 三个骰子要有三个面值
+    const faces = (out2.match(/\*\*\d+\*\*/g) || []).length;
+    if (faces !== 3) problems47.push('3d6 应该显示 3 个面值，实际 ' + faces);
 
     try { rmSync(ws, { recursive: true, force: true }); } catch {}
 
@@ -2775,8 +2781,10 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // ④ PlayChannel 的 mentionPrefix 必须带换行（卡片正文是 markdown）
     const pcSrc = readFileSync(j(ROOT, 'lib/features/play-channel.js'), 'utf8');
-    if (!/mentionPrefix: '<@' \+ String\(clickerId\) \+ '>\\n\\n'/.test(pcSrc)) {
-      problems54.push('PlayChannel 的 mentionPrefix 没带换行');
+    // 现在统一走官方 atTag()，格式是 <qqbot-at-user id="..." />
+    if (!/atTag\(clickerId/.test(pcSrc)) problems54.push('PlayChannel 没用官方 atTag');
+    if (!/atTag\(clickerId[^)]*\) \+ '\\n\\n'/.test(pcSrc)) {
+      problems54.push('PlayChannel 的 @ 后面没带换行');
     }
 
     // ⑤ 端到端：按钮触发的卡片正文，@ 之后必须是空行再跟 ### 
@@ -2812,9 +2820,11 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     });
     await new Promise((r) => setTimeout(r, 500));
     const body = String(sent[0] || '');
-    if (!body.includes('<@' + UID + '>')) problems54.push('卡片没带 @');
-    // @ 和 ### 之间必须有换行
-    if (!/<@[0-9A-Fa-f]+>\n+/.test(body)) problems54.push('@ 后面没有换行，### 会被吃掉');
+    if (!body.includes(UID)) problems54.push('卡片没带 @（找不到点击者 id）');
+    // @ 和 ### 之间必须有换行（新格式是 <qqbot-at-user id="..." />）
+    if (!/(<qqbot-at-user id="[^"]+" \/>|<@[0-9A-Fa-f]+>)\n+/.test(body)) {
+      problems54.push('@ 后面没有换行，### 会被吃掉');
+    }
     try { rmSync(ws, { recursive: true, force: true }); } catch {}
 
     if (problems54.length === 0) pass('mention-layout', '@ 与 markdown 分行，标题能正常渲染');
