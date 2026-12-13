@@ -2542,6 +2542,74 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 69. interaction 分发覆盖所有按钮类型（漏分支 = 回执 code 3 = "请勿重复操作"） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems51 = [];
+
+    const bs = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    const bu = readFileSync(j(ROOT, 'lib/features/button-utils.js'), 'utf8');
+
+    // ① decodeButtonData 认识哪些 t
+    const decoded = [...bu.matchAll(/parsed\.t === '([a-z_]+)'/g)].map((m) => m[1]);
+    const uniqueDecoded = [...new Set(decoded)];
+    if (uniqueDecoded.length === 0) problems51.push('decodeButtonData 里没找到任何 t 类型');
+
+    // ② dispatchInteraction 必须给每个 t 一个分支
+    //    漏了就会 return false → acknowledgeInteraction(event.id, 3) → 客户端弹提示
+    const dispatchBody = bs.slice(bs.indexOf('function dispatchInteraction'), bs.indexOf('export async function bootstrapGateway'));
+    for (const t of uniqueDecoded) {
+      if (!new RegExp("button\\.t === '" + t + "'").test(dispatchBody)) {
+        problems51.push('dispatchInteraction 缺 ' + t + ' 分支');
+      }
+    }
+
+    // ③ 回执 code 逻辑本身要在：false 会被当成"重复操作"
+    if (!/acknowledgeInteraction\(event\.id, matched \? 0 : 3\)/.test(bs)) {
+      problems51.push('回执 code 逻辑变了（期待 matched ? 0 : 3）');
+    }
+
+    // ④ 端到端：cmd 点击必须被接管
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-disp-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+    const { cmdButton } = await import(j(ROOT, 'lib/base/play/card.js'));
+
+    const base = initBase({ workspace: ws, logger: quiet });
+    base.policy.isOwner = () => true;
+    const cmds = [];
+    const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
+    mod.default.register({
+      base, logger: quiet,
+      data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
+      command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+    });
+    base.registerCommands(cmds);
+
+    const ch = new PlayChannel({ getBase: () => base, getBot: () => ({ sendMarkdown: async () => ({ messageId: 'm' }), send: async () => ({ messageId: 'm' }) }), logger: quiet });
+    const btn = cmdButton({ text: '签到', action: 'cmd:/签到', style: 1 });
+    const handled = ch.handleInteraction({
+      id: 'I', scene: 'group', group_openid: 'G', group_member_openid: '0123456789ABCDEF0123456789ABCDEF',
+      data: { resolved: { button_data: btn.action.data } },
+    });
+    if (handled !== true) problems51.push('cmd 按钮没被 PlayChannel 接管');
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems51.length === 0) {
+      pass('dispatch-coverage', uniqueDecoded.length + ' 种按钮类型都有分发分支（' + uniqueDecoded.join('/') + '）');
+    } else {
+      fail('dispatch-coverage', problems51.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('dispatch-coverage', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

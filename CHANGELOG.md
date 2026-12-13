@@ -1,3 +1,70 @@
+## 1.3.3 (2026-12-13) — 「请勿重复操作」的根因
+
+### 问题
+
+点玩法卡按钮弹出「请勿重复操作」，什么都不发生。
+
+### 根因：回执 code 3
+
+官方 `PUT /interactions/{interaction_id}` 的 `code` 语义：
+
+```
+0=成功  1=操作失败  2=操作频繁  3=重复操作  4=没有权限  5=仅管理员操作
+```
+
+我们的回执逻辑：
+
+```js
+matched = dispatchInteraction(event, manager) === true;
+await bot.acknowledgeInteraction(event.id, matched ? 0 : 3);
+```
+
+而 `dispatchInteraction` 只路由三种类型：
+
+```js
+if (button.t === 'question') ...
+if (button.t === 'approval') ...
+if (button.t === 'play')     ...
+return false;              // ← cmd 落到这里
+```
+
+**上上个版本加的 `cmd` 类型没有对应分支** → 返回 `false` → 回执 `code=3`
+→ 客户端显示「请勿重复操作」，看起来像按钮坏了，其实是机器人主动告诉平台「重复操作」。
+
+### 修法
+
+```js
+if (button.t === 'cmd')
+    return manager.playChannel?.handleInteraction(event) ?? false;
+```
+
+`PlayChannel` 早已支持 cmd（找命令 → 构造 ctx → 执行），只是分发层没接上。
+
+### 实测
+
+```
+dispatch 返回 true（回执 code=0）: true
+发出: 1 条
+内容: ### 签到成功
+     **+10 积分**
+     连续 1 天
+     当前积分 10
+```
+
+### 新增检测
+
+- 第 69 项 `dispatch-coverage`：
+  `decodeButtonData` 认识的每种 `t`，`dispatchInteraction` 都**必须有分支**；
+  回执 code 逻辑要在；cmd 点击端到端必须被接管
+- **共 69 项全通过**
+
+### 教训
+
+加了一种按钮载荷（`cmd`），改了 `decodeButtonData` 和 `PlayChannel`，
+**但漏了中间的 `dispatchInteraction`** —— 三处要一起改才通。
+
+`dispatch-coverage` 现在会自动比对「decode 支持的类型」与「dispatch 分支」，
+以后加新类型漏掉任何一处都会报错。
 ## 1.3.2 (2026-12-13) — 官方文档自查：三个字段问题
 
 按「是否都照官方文档实现」逐项核对，发现三处不符。
