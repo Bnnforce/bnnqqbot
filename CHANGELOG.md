@@ -1,3 +1,55 @@
+## 1.7.3 (2026-12-13) — 记忆 Tab 统一
+
+### 问题
+
+用户截图：记忆 Tab 里是裸文本列表 + 裸 JSON 代码块，和旁边的模块/任务卡完全不像一个系统。
+
+### 根因
+
+`BnnDataSection` 用**内联 style**（`rowStyle` 对象），写死了：
+
+```js
+border: "1px solid rgba(255,255,255,.12)"
+borderRadius: 6
+```
+
+两个问题：
+
+1. 跟新设计（14px 圆角、layer 背景、hover 上浮）完全不搭
+2. **浅色主题下 `rgba(255,255,255,.12)` 几乎看不见**
+
+### 改
+
+内联样式 → 类：
+
+| 之前 | 现在 |
+|---|---|
+`style: rowStyle` | `className: "imqb-tap"` |
+`style: { ...rowStyle, border: "none" }` | `className: "imqb-tap imqb-tap--plain"` |
+`<pre style={{fontSize:10,...}}>` | `<pre className="imqb-code">` |
+
+新增两个类：
+
+```css
+.imqb-tap  →  圆角 14px + layer 背景 + hover 上浮 1px
+.imqb-code →  圆角 14px + 等宽字体 + 最大高 220px 可滚
+```
+
+### 验证
+
+```
+client-classes：151 个 imqb 类全部有样式
+检测：83 项全过
+面板渲染：全部组件执行 OK
+```
+
+### 现状
+
+四个 Tab（总览/模块/记忆/任务）现在用的是**同一套视觉语言**：
+
+- 同样的行卡（圆角、阴影、hover 上浮）
+- 同样的徽章（绿/红/灰半透明底）
+- 同样的间距和动效曲线
 ## 1.7.2 (2026-12-13) — 模块区增强
 
 ### 用户要的
