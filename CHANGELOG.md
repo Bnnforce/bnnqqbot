@@ -1,3 +1,38 @@
+## 1.8.7 (2026-12-13) — 数据浏览器真正修好布局
+
+### 用户说「还是很奇怪」
+
+截图里内容框只有一半宽、文件列表右边溢出屏幕。
+
+### 根因：`.imqb-row` 的 `justify-content: center`
+
+```css
+.imqb-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+```
+
+这是给「一行居中排列的按钮」写的。
+
+`.imqb-row--stack` 只覆盖了 `flex-direction` 和 `align-items`，**没覆盖 `justify-content`** ——
+flex column 容器里 `justify-content: center` 作用于**主轴（纵向）**，但 `align-items: stretch` 之外，
+子元素的 `width: 100%` 在 `justify-content` 影响下表现异常，`textarea` 被挤到中间一半宽。
+
+### 改
+
+```css
+.imqb-row--stack {
+  flex-direction: column; align-items: stretch; justify-content: flex-start;
+  flex-wrap: nowrap; gap: 0;
+}
+.imqb-row--stack > div,
+.imqb-row--stack > .imqb-edit,
+.imqb-row--stack > .imqb-edit-bar { width: 100%; min-width: 0; }
+.imqb-edit { display: block; flex: 0 0 auto; width: 100%; max-width: 100%; }
+```
+
+### 教训
+
+`justify-content` 是**主轴**对齐，`align-items` 是**交叉轴**。
+改 `flex-direction` 的时候两个都得重置，只改一个就会出这种「看着像宽度问题」的怪现象。
 ## 1.8.6 (2026-12-13) — 挂载操作即时反馈
 
 ### 用户说的
