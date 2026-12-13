@@ -1,3 +1,53 @@
+## 1.8.5 (2026-12-13) — 重载反馈 + 数据浏览器布局
+
+### ① 卸载后重载「没正常实现」
+
+**根因**：`getBot()` 读的是 `globalThis[BOT_SYMBOL]`，bot 没连上时返回 `null`。
+
+那时 `slash.register` 根本不执行 —— 模块状态显示「已挂载」，但命令没注册到群里，
+发命令当然没反应。
+
+**改**：
+
+- `mount` / `unmount` 返回 `botReady: boolean`
+- UI 拿到 `botReady === false` 时显示：
+
+```
+⚠️ 已挂载 xxx，但 bot 未连接，命令没注册到群里。先扫码登录。
+```
+
+- 成功时显示具体数量：`✅ 已挂载 xxx（命令 4 / 工具 1 / 任务 0）`
+
+之前那行 `✅ 已挂载 xxx（立即生效）` 是假的 —— 不管成功失败都这么写。
+
+### ② 数据浏览器布局
+
+截图里三个问题：
+
+| 现象 | 原因 |
+|---|---|
+内容框只有一半宽 | `textarea` 在 flex column 容器里被拉伸失效 |
+文件名和按钮错位换行 | `.imqb-row-inline` 的 `flex-wrap: wrap` |
+卡片之间空隙过大 | 嵌套 `ul` 没有间距控制 |
+
+**改**：
+
+```css
+.imqb-row-inline { flex-wrap: nowrap; min-width: 0; }
+.imqb-row-inline .imqb-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imqb-edit { display: block; width: 100%; min-height: 160px; }
+.imqb-row--stack .imqb-list .imqb-row { padding: 8px 10px; }
+```
+
+文件名过长现在省略号截断，不再把按钮挤到下一行。
+
+### 验证
+
+```
+检测：83 项全过
+client-classes：151 个 imqb 类全部有样式
+面板渲染：全部组件执行 OK
+```
 ## 1.8.4 (2026-12-13) — 数据浏览器空列表修复
 
 ### 症状
