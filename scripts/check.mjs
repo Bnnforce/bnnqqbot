@@ -2674,6 +2674,84 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 71. 每个 cmd 按钮点下去都必须有输出（不能"点了没反应"） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd3, readFileSync: rf3, mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const problems53 = [];
+
+    // ① 收集所有 cmd 按钮
+    const modDir = j(ROOT, 'modules');
+    const buttons = new Map();
+    for (const m of rd3(modDir)) {
+      const p = j(modDir, m, 'index.mjs');
+      let src = '';
+      try { src = rf3(p, 'utf8'); } catch { continue; }
+      for (const mt of src.matchAll(/action: 'cmd:(\/[^']+)'/g)) {
+        if (!buttons.has(mt[1])) buttons.set(mt[1], m);
+      }
+    }
+    if (buttons.size === 0) problems53.push('没找到 cmd 按钮');
+
+    // ② 注册全部模块 + 建 PlayChannel
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-btnout-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+    const base = initBase({ workspace: ws, logger: quiet });
+    base.policy.isOwner = () => true;
+
+    const cmds = [];
+    for (const m of rd3(modDir)) {
+      if (m.endsWith('.md') || m.startsWith('_')) continue;
+      try {
+        const mod = await import(j(modDir, m, 'index.mjs'));
+        mod.default.register({
+          base, logger: quiet,
+          data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
+          command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+          on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
+        });
+      } catch { /* 单模块失败跳过 */ }
+    }
+    base.registerCommands(cmds);
+
+    // ③ 逐个按钮点一次，要求必须有输出
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    for (const [cmd, fromMod] of buttons) {
+      const sent = [];
+      const bot = {
+        sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm' }; },
+        send: async (p) => { sent.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+      };
+      const ch = new PlayChannel({ getBase: () => base, getBot: () => bot, logger: quiet });
+      const name = cmd.replace(/^\//, '').split(' ')[0];
+      const found = base.findCommand(name);
+      if (!found) { problems53.push(cmd + '（' + fromMod + '）找不到命令'); continue; }
+      const handled = ch.handleInteraction({
+        id: 'I', scene: 'group', group_openid: 'G_BTN_OUT',
+        group_member_openid: UID,
+        data: { resolved: { button_data: JSON.stringify({ t: 'cmd', c: cmd }) } },
+      });
+      if (handled !== true) { problems53.push(cmd + ' 没被接管'); continue; }
+      await new Promise((r) => setTimeout(r, 350));
+      if (sent.length === 0) problems53.push(cmd + '（由 ' + fromMod + ' 提供按钮）点下去没有任何输出');
+    }
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems53.length === 0) {
+      pass('button-output', buttons.size + ' 个按钮点下去都有输出');
+    } else {
+      fail('button-output', problems53.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('button-output', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
