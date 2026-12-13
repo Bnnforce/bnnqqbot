@@ -55,10 +55,10 @@ export default {
             { text: '抽签', action: 'cmd:/抽签', style: 1 },
             { text: '猜拳', action: 'cmd:/猜拳', style: 1 },
             { text: '掷骰', action: 'cmd:/掷骰', style: 1 },
-            { text: '结缘', action: 'cmd:/结缘', style: 0 },
-            { text: '抽卡', action: 'cmd:/抽卡', style: 0 },
-            { text: '排行榜', action: 'cmd:/排行榜', style: 0 },
-            { text: '看积分', action: 'cmd:/积分', style: 0 },
+            { text: '结缘', action: 'cmd:/结缘', style: 1 },
+            { text: '抽卡', action: 'cmd:/抽卡', style: 1 },
+            { text: '排行榜', action: 'cmd:/排行榜', style: 1 },
+            { text: '看积分', action: 'cmd:/积分', style: 1 },
           ],
           perRow: 4,
         });
@@ -100,7 +100,7 @@ export default {
           body: bodyText,
           buttons: [
             { text: '签到', action: 'cmd:/签到', style: 1 },
-            { text: '排行榜', action: 'cmd:/排行榜', style: 0 },
+            { text: '排行榜', action: 'cmd:/排行榜', style: 1 },
           ],
           perRow: 2,
         });

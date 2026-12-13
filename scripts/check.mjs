@@ -2335,6 +2335,69 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 65. 掷骰：不带参数直接投，不弹选择 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const problems47 = [];
+
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-dice-'));
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const base = initBase({ workspace: ws, logger: quiet });
+
+    const mod = await import(j(ROOT, 'modules/play-dice/index.mjs'));
+    const cmds = [];
+    mod.default.register({
+      base, logger: quiet,
+      data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-dice' }),
+      command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+    });
+
+    const sent = [];
+    const bot = {
+      sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm1' }; },
+      send: async (p) => { sent.push(p.content); return { messageId: 'm1' }; },
+    };
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    const mk = (args) => ({
+      senderId: UID, groupId: 'G_CHK_DICE', scope: 'group', peerId: 'G_CHK_DICE',
+      args, text: '', bot,
+      replyTarget: { scope: 'group', targetId: 'G_CHK_DICE' },
+      message: { author: { id: UID } },
+    });
+
+    const cmd = cmds[0];
+    if (!cmd) problems47.push('掷骰命令没注册');
+
+    // ① 不带参数必须直接出结果，而不是"选一个"
+    sent.length = 0;
+    await cmd.run(mk(''));
+    const out1 = String(sent[0] || '');
+    if (!out1) problems47.push('不带参数没发出任何卡片');
+    else {
+      if (/选一个/.test(out1)) problems47.push('还在让用户选');
+      if (!/1d6\s*=\s*\d+/.test(out1)) problems47.push('没直接投出 1d6：' + out1.slice(0, 50));
+    }
+
+    // ② 带参数要按指定的投
+    sent.length = 0;
+    await cmd.run(mk('3d6'));
+    const out2 = String(sent[0] || '');
+    if (!/3d6\s*=\s*\d+/.test(out2)) problems47.push('3d6 没按指定投：' + out2.slice(0, 50));
+
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems47.length === 0) pass('dice-direct', '不带参数直接投 1d6，带参数按指定投');
+    else fail('dice-direct', problems47.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('dice-direct', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

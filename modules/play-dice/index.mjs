@@ -161,8 +161,8 @@ export default {
         body,
         buttons: [
           { text: '再来一次', action: 'dice:' + expr, style: 1 },
-          { text: '换个', action: 'dice:pick', style: 0 },
-          { text: '看积分', cmd: '/积分', style: 0 },
+          { text: '掷 3d6', action: 'cmd:/掷骰 3d6', style: 0 },
+          { text: '看积分', action: 'cmd:/积分', style: 0 },
         ],
         perRow: 3,
       });
@@ -172,10 +172,12 @@ export default {
     /* ── 命令 ── */
     ctx.command({
       name: ['掷骰', '骰子', 'dice', 'roll'],
-      description: '掷骰子（2d6 / d20 / 3d10+2）',
+      description: '掷骰子；不带参数默认投 1d6，也可以写 2d6 / d20 / 3d10+2',
       run: async (msg) => {
+        // 不带参数就直接投一个 —— 之前会弹「1d6 / 2d6 / d20」选择卡片，
+        // 多一步没意义：想指定式子时带参数就行。
         const raw = String(msg?.args ?? '').trim();
-        return raw ? doRoll(msg, raw) : sendPick(msg);
+        return doRoll(msg, raw || '1d6');
       },
     });
 
