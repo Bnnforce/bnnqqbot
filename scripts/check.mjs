@@ -488,7 +488,9 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const rpcSrc = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
     const serverMethods = [...rpcSrc.matchAll(/^\s+[a-zA-Z]+: '([a-z.]+)'/gm)].map((m) => m[1]);
     for (const m of serverMethods) {
-      if (!src.includes(m)) problems4.push('client 未引用方法 ' + m);
+      // 两种引用形式：字面量 'tasks.list'，或常量 BNN_METHODS.tasksList
+      const camel = 'BNN_METHODS.' + m.replace(/\.([a-z])/g, (_, c) => c.toUpperCase());
+      if (!src.includes(m) && !src.includes(camel)) problems4.push('client 未引用方法 ' + m);
     }
 
     if (problems4.length === 0) pass('panel-render', '面板空值兜底齐全，' + serverMethods.length + ' 个方法已对齐');
@@ -1635,8 +1637,16 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // ① 必须有 Tab 状态与两个 Tab 按钮
     if (!/useState\("overview"\)/.test(src)) problems31.push('没有 tab 状态');
-    if (!/tabButton\("overview"/.test(src)) problems31.push('缺总览 Tab');
-    if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
+    // 两种形态：tabButton(...) 或统一控制台的 NAV 导航项
+    const isConsole = /imqb-console-nav/.test(src) || /const NAV = \[/.test(src);
+    if (!isConsole) {
+      if (!/tabButton\("overview"/.test(src)) problems31.push('缺总览 Tab');
+      if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
+    } else {
+      // 控制台形态：NAV 里必须含总览和记忆
+      if (!/"overview", "总览"/.test(src)) problems31.push('控制台缺总览分区');
+      if (!/"memory", "记忆"/.test(src)) problems31.push('控制台缺记忆分区');
+    }
     // ② 两个子系统都要有容器（用 display 切换，保留挂载）
     if (!/display: tab === "memory" \? "" : "none"/.test(src)) problems31.push('记忆区没有显隐控制');
     if (!/display: tab === "overview" \? "" : "none"/.test(src)) problems31.push('总览区没有显隐控制');
