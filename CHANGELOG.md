@@ -1,3 +1,51 @@
+## 1.5.11 (2026-12-13) — @ 修好了，补 /主动
+
+### 确认
+
+真机验证：`@Bnnforce 你好呀。` —— **@ 和正文在同一行**，1.5.10 修好了。
+
+### 新增 /主动（手动触发主动发言）
+
+主动发言正常周期是每 2 小时，等不了。加个命令直接跑一次：
+
+```
+@爱莉希雅 /主动
+```
+
+仅主人可用。返回实际的 `run()` 结果。
+
+### 修：`base.config` 不存在
+
+第一版 `/主动` 一直回「这个只有主人能用哦」。
+
+根因：`initBase` 把 `config` 放进了 `deps.config`，**api 顶层没有**。
+模块写 `ctx.base.config?.ownerIds` 拿到 `undefined` → 判断永远失败。
+
+补了：
+
+```js
+// lib/base/index.js
+    deps,
+    /** 插件配置（ownerIds 等；模块用 ctx.base.config 读） */
+    config,
+    store,
+```
+
+`/主动` 的权限判断也改成「优先 `isOwner()`，退回 `ownerIds` 数组」。
+
+### 又是同一类问题
+
+这是第 5 次「模块以为能拿到基础层的字段，实际拿不到」：
+
+| # | 问题 |
+|---|---|
+| 1 | `accessFileSig` 没定义 |
+| 2 | `readModuleVersion` 没 import |
+| 3 | `existsSync` 没 import |
+| 4 | `roamKinds` / `scenario*` 没 import |
+| 5 | **`base.config` 在 deps 里，不在顶层** |
+
+前四个是漏 import，这个是把字段放错层。
 ## 1.5.10 (2026-12-13) — 上一版没改成功
 
 ### 问题
