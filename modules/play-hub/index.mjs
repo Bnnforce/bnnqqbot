@@ -186,23 +186,24 @@ export default {
           bytes: String(up.url).length,
         });
 
-        const sent = await ctx.base.play.sendCard(c, {
-          title: '🖼️ 来张图',
-          // 图片语法：![说明](url)。
-          //
-          // 两个坑都踩过：
-          //   1. `![](...)` 空说明 → 平台不渲染（只剩标题和按钮）
-          //   2. `![说明 #480px](...)` → `#` 被 markdown 当标题标记，
-          //      整段降级成文本 `[来张图 #480px]`
-          // 所以：**有说明、无尺寸标记**。
-          body: '![来张图](' + up.url + ')',
+        // 走「图片 + 按钮同一条消息」。
+        //
+        // 为什么不再用 markdown 内嵌：`![](qqbot-media://...)` 实测客户端
+        // 只显示成链接文本（试过空说明、带尺寸、纯说明三种写法都不渲染）。
+        // 改用底层组合：uploadMedia 拿 file_info → bot.send(msg_type=7 + keyboard)。
+        const sent = await ctx.base.play.sendImageCard(c, path, {
           buttons: [
             { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
           ],
           perRow: 2,
         });
-        return sent.ok ? { kind: 'noop' } : '卡片发送失败：' + (sent.error || '未知');
+        if (sent.ok === true) return { kind: 'noop' };
+
+        // 兜底：图片+按钮失败就退回独立图片消息
+        ctx.base.diag?.('image.card-fail', { error: String(sent.error || '').slice(0, 120) });
+        const fallback = await ctx.base.play.sendImage(c, path);
+        return fallback && fallback.ok ? { kind: 'noop' } : '图片发送失败：' + (sent.error || '未知');
       },
     });
 

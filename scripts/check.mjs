@@ -3007,6 +3007,64 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 76. 图片 + 按钮必须走同一条消息（markdown 内嵌实测不渲染） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const problems58 = [];
+
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-imgcard-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const base = initBase({ workspace: ws, logger: quiet });
+
+    // ① 必须暴露 sendImageCard
+    if (typeof base.play.sendImageCard !== 'function') {
+      problems58.push('base.play.sendImageCard 不存在');
+    } else {
+      // ② 行为：要先 uploadMedia 再 send(msg_type=7 + keyboard)
+      const calls = [];
+      const bot = {
+        uploadMedia: async (p) => { calls.push(['upload', p.fileType]); return { file_info: { file_uuid: 'F' } }; },
+        send: async (p) => { calls.push(['send', p.msgType, Boolean(p.keyboard)]); return { id: 'm' }; },
+        sendImage: async () => { calls.push(['sendImage']); return { id: 'm' }; },
+      };
+      const r = await base.play.sendImageCard(
+        { bot, replyTarget: { scope: 'group', targetId: 'G' } },
+        '/tmp/x.png',
+        { buttons: [{ text: '再来一张', action: 'cmd:/来张图', style: 1 }], perRow: 2 },
+      );
+      if (!r || r.ok !== true) problems58.push('sendImageCard 返回失败：' + ((r && r.error) || ''));
+      const upload = calls.find((c) => c[0] === 'upload');
+      const sent = calls.find((c) => c[0] === 'send');
+      if (!upload) problems58.push('没调 uploadMedia');
+      else if (upload[1] !== 1) problems58.push('fileType 不是 1(IMAGE)：' + upload[1]);
+      if (!sent) problems58.push('没调 bot.send');
+      else {
+        if (sent[1] !== 7) problems58.push('msg_type 不是 7(media)：' + sent[1]);
+        if (sent[2] !== true) problems58.push('没带 keyboard');
+      }
+    }
+
+    // ③ play-hub 的 /来张图 必须用它，不能再退回 markdown 内嵌
+    const hubSrc = readFileSync(j(ROOT, 'modules/play-hub/index.mjs'), 'utf8');
+    if (!/sendImageCard/.test(hubSrc)) problems58.push('来张图没用 sendImageCard');
+    if (/!\[来张图\]\(/.test(hubSrc)) problems58.push('还在用 markdown 内嵌图片（实测不渲染）');
+
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems58.length === 0) {
+      pass('image-card', '图片 + 按钮走同一条消息（uploadMedia → send msg_type=7 + keyboard）');
+    } else {
+      fail('image-card', problems58.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('image-card', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

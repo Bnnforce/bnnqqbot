@@ -1,3 +1,61 @@
+## 1.4.5 (2026-12-13) — 图片 + 按钮走同一条消息
+
+### markdown 内嵌图片这条路走不通
+
+三种写法全试过：
+
+| 写法 | 结果 |
+|---|---|
+| `![](...)` | 不渲染（只剩标题和按钮） |
+| `![来张图 #480px](...)` | `#` 被当标题，降级成文本 `[来张图 #480px]` |
+| `![来张图](...)` | 降级成文本 `[来张图]` |
+
+上传是成功的（`diag.log` 里有 `image.upload-ok` 和完整 url），
+**是 `qqbot-media://` 在 markdown 图片语法里不渲染**。
+
+### 改用底层组合
+
+`msg_type=7`（富媒体）+ `keyboard` 可以同时存在 —— `keyboard` 是独立字段，
+不挑消息类型。但 SDK 的 `sendImage` → `sendMediaMessage` 只发
+`{ msg_type: 7, media }`，不传 keyboard。
+
+所以自己组合：
+
+```js
+const up = await bot.uploadMedia({ target, fileType: 1, localPath: path });
+await bot.send({
+  target,
+  msgType: 7,
+  media: { file_info: up.file_info },
+  keyboard: playKeyboard(buttons, perRow),
+});
+```
+
+实测调用序列：`upload(1)` → `send(7, keyboard=true)` ✓
+
+### 新增 `base.play.sendImageCard(cmdCtx, filePath, { buttons, perRow })`
+
+模块侧一行调用：
+
+```js
+await ctx.base.play.sendImageCard(c, path, {
+  buttons: [
+    { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
+    { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
+  ],
+  perRow: 2,
+});
+```
+
+失败时 `/来张图` 会退回独立图片消息，保证用户能看到图。
+
+### 新增检测
+
+- 第 76 项 `image-card`：`sendImageCard` 必须存在、必须先 `uploadMedia`
+  （`fileType=1`）再 `send`（`msg_type=7` 且带 `keyboard`）、
+  `/来张图` 不能再用 markdown 内嵌
+
+**共 76 项**。
 ## 1.4.4 (2026-12-13)
 
 ### 图片显示成 `[来张图 #480px]` 文本
