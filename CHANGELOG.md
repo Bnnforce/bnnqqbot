@@ -1,3 +1,58 @@
+## 1.3.1 (2026-12-13)
+
+### 根治「改了代码不生效」
+
+**两个源头，都堵上了。**
+
+#### ① 运行时：内置模块永远不升级（1.3.0 已修）
+
+`autoInstallBuiltinModules` 原来「存在就跳过」，导致 `Bot/modules` 的模块
+永远停在第一次安装的版本。已改成按版本升级。
+
+#### ② 开发期：`dev-sync` 根本不管 Bot/modules
+
+`dev-sync` 只同步到 `node_modules/<包名>/`，**不碰** `{Bot}/modules/`。
+而插件加载的是后者 —— 所以开发期的每次改动都不会生效。
+
+现在 `dev-sync` 会多走一步：
+
+```
+dev-sync: 同步 6 个文件（439 个未变）→ .../node_modules/dsh-bnnqqbot
+dev-sync: 内置模块同步 40 个文件到 Bot/modules（20 个模块）
+```
+
+只覆盖 `index.mjs` / `module.prop`，保留 `_state.json` 等数据。
+
+### 按钮点击「请勿重复操作」
+
+按钮样式已经对了（日志 `kbTypes:{"1":8}` = 8 个回调按钮），
+但点击后平台**没有把 interaction 发过来**：
+
+```
+10:46:52  recv            ← 你发 /玩法
+10:46:52  send-out         ← 发卡片 kbTypes:{"1":8}
+（之后没有任何 interaction 记录）
+```
+
+「请勿重复操作」是 **QQ 客户端**的提示，不是机器人发的 ——
+说明客户端自己拦了这次点击（可能是连点，也可能是回调还没被平台放通）。
+
+`PlayChannel` 现在会落盘：
+
+```json
+{"event":"interaction.arrive","hasData":true,"preview":"{\"t\":\"cmd\",\"c\":\"/签到\"}"}
+```
+
+重启后**点一次**（别连点），然后看 `diag.log` 有没有这行：
+
+- 有 → 机器人收到了，是执行环节的问题，我按 `preview` 继续查
+- 没有 → 平台没发 interaction，说明回调按钮在当前配置下不生效，需要换方案
+
+### 新增检测
+
+- 第 67 项 `bot-modules-sync`：`dev-sync` 必须同步 Bot/modules、
+  **20 个内置模块的内容必须与 Bot/modules 完全一致**
+- **共 67 项全通过**
 ## 1.3.0 (2026-12-13) — 模块更新终于能生效了
 
 ### 根因：内置模块永远不更新

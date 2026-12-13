@@ -140,6 +140,65 @@ function syncInto(target) {
 }
 let lastResult = { copied: 0, skipped: 0, target: '' };
 
+/**
+ * 把内置模块同步到 {workspace}/Bot/modules。
+ *
+ * 为什么 dev-sync 必须管这里：插件实际加载的是 Bot/modules 下的**用户副本**，
+ * 不是 node_modules 里的。只同步 node_modules 的话，改完代码重启还是旧的
+ * —— 2026-12-13 在这上面浪费了好几轮。
+ *
+ * 只覆盖 index.mjs / module.prop，保留 _state.json 等数据与用户其它文件。
+ *
+ * @returns {{copied:number, dirs:number}}
+ */
+function syncBotModules(installedDirs = []) {
+  const srcRoot = join(ROOT, 'modules');
+  if (!existsSync(srcRoot)) return { copied: 0, dirs: 0 };
+
+  // 找 workspace：优先配置里的 cwd，其次 BOT_HOME 推断
+  const candidates = [];
+  try {
+    const cfgText = readFileSync(join(ROOT, '..', '..', '..', 'cordis.yml'), 'utf8');
+    const m = cfgText.match(/cwd:\s*["']?([^"'\n]+)/);
+    if (m) candidates.push(m[1].trim());
+  } catch { /* 没有配置 */ }
+  candidates.push(process.env.DSH_WORKSPACE || '');
+  // 从 profile 反推：{home}/.dsh/profiles/<name> → {home}/DSH
+  for (const t of installedDirs) {
+    const m = t.match(/^(.*)\/\.dsh\/profiles\//);
+    if (m) candidates.push(join(m[1], 'DSH'));
+  }
+
+  const ws = candidates.find((c) => c && existsSync(join(c, 'Bot')));
+  if (!ws) return { copied: 0, dirs: 0 };
+
+  const dstRoot = join(ws, 'Bot', 'modules');
+  let copied = 0;
+  let dirs = 0;
+  for (const name of readdirSync(srcRoot)) {
+    const srcDir = join(srcRoot, name);
+    try {
+      if (!statSync(srcDir).isDirectory()) continue;
+    } catch { continue; }
+    const dstDir = join(dstRoot, name);
+    try {
+      mkdirSync(dstDir, { recursive: true });
+      for (const f of ['index.mjs', 'module.prop']) {
+        const s = join(srcDir, f);
+        const d = join(dstDir, f);
+        if (!existsSync(s)) continue;
+        if (existsSync(d)) {
+          try { if (readFileSync(s).equals(readFileSync(d))) continue; } catch { /* 照抄 */ }
+        }
+        copyFileSync(s, d);
+        copied += 1;
+      }
+      dirs += 1;
+    } catch { /* 单个模块失败不影响其它 */ }
+  }
+  return { copied, dirs };
+}
+
 const wantStatus = process.argv.includes('--status');
 const wantWatch = process.argv.includes('--watch');
 
@@ -158,6 +217,14 @@ if (wantStatus) {
 
 const first = syncOnce();
 console.log(`dev-sync: 同步 ${first.copied} 个文件（${first.skipped} 个未变）→ ${first.target}`);
+
+// 内置模块还要落到 Bot/modules（插件实际加载的是那份）
+const botMods = syncBotModules([first.target]);
+if (botMods.dirs > 0) {
+  console.log(`dev-sync: 内置模块同步 ${botMods.copied} 个文件到 Bot/modules（${botMods.dirs} 个模块）`);
+} else {
+  console.log('dev-sync: 没找到 workspace 的 Bot 目录，跳过 Bot/modules 同步');
+}
 console.log('重启 DSH 生效。');
 
 if (wantWatch) {

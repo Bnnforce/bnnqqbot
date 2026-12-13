@@ -2443,6 +2443,54 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 67. Bot/modules 与本仓库一致（防"改了代码不生效"） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { existsSync: ex, readdirSync: rd, statSync: st, readFileSync: rf } = await import('node:fs');
+    const problems49 = [];
+
+    // ① dev-sync 必须同步 Bot/modules（否则改了代码重启还是旧的）
+    const dsSrc = rf(j(ROOT, 'scripts/dev-sync.mjs'), 'utf8');
+    if (!/syncBotModules/.test(dsSrc)) problems49.push('dev-sync 没同步 Bot/modules');
+
+    // ② 找出 workspace 的 Bot/modules，逐个比对内置模块
+    let botMods = '';
+    for (const ws of ['/storage/emulated/0/DSH', j(ROOT, '..', '..')]) {
+      if (ex(j(ws, 'Bot', 'modules'))) { botMods = j(ws, 'Bot', 'modules'); break; }
+    }
+    if (!botMods) {
+      // 没有安装环境不算错（比如 CI）
+      pass('bot-modules-sync', 'dev-sync 会同步 Bot/modules（本机无安装目录）');
+    } else {
+      const srcNames = rd(j(ROOT, 'modules')).filter((n) => {
+        try { return st(j(ROOT, 'modules', n)).isDirectory(); } catch { return false; }
+      });
+      let diff = 0;
+      const diffNames = [];
+      for (const n of srcNames) {
+        const a = j(ROOT, 'modules', n, 'index.mjs');
+        const b = j(botMods, n, 'index.mjs');
+        if (!ex(a)) continue;
+        if (!ex(b)) { diff += 1; diffNames.push(n + '(缺)'); continue; }
+        try {
+          if (!rf(a).equals(rf(b))) { diff += 1; diffNames.push(n); }
+        } catch { /* 读失败跳过 */ }
+      }
+      if (diff > 0) {
+        problems49.push(diff + ' 个模块内容不一致：' + diffNames.slice(0, 3).join(', '));
+      }
+      if (problems49.length === 0) {
+        pass('bot-modules-sync', srcNames.length + ' 个内置模块与 Bot/modules 一致');
+      } else {
+        fail('bot-modules-sync', problems49.slice(0, 2).join(' | '));
+      }
+    }
+  } catch (error) {
+    fail('bot-modules-sync', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
