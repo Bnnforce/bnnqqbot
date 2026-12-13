@@ -2899,6 +2899,84 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 74. 用了 Node 内置 API 就必须 import（同类坑踩过 3 次） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd7, readFileSync: rf7, statSync: st7 } = await import('node:fs');
+    const problems56 = [];
+
+    // 内置模块 API → 必须来自 import
+    const KNOWN = {
+      existsSync: 'node:fs', readFileSync: 'node:fs', writeFileSync: 'node:fs',
+      statSync: 'node:fs', mkdirSync: 'node:fs', rmSync: 'node:fs',
+      readdirSync: 'node:fs', cpSync: 'node:fs', copyFileSync: 'node:fs',
+      createHash: 'node:crypto', randomBytes: 'node:crypto',
+      join: 'node:path', resolve: 'node:path', dirname: 'node:path',
+      basename: 'node:path', relative: 'node:path',
+      fileURLToPath: 'node:url', pathToFileURL: 'node:url',
+      execFileSync: 'node:child_process',
+    };
+
+    const walk7 = (dir, out = []) => {
+      for (const n of rd7(dir)) {
+        const p = j(dir, n);
+        if (n === 'node_modules' || n === 'vendor') continue;
+        if (st7(p).isDirectory()) walk7(p, out);
+        else if (n.endsWith('.js') && !n.endsWith('.map')) out.push(p);
+      }
+      return out;
+    };
+
+    const files = [...walk7(j(ROOT, 'lib')), ...walk7(j(ROOT, 'modules'))];
+    for (const f of files) {
+      const rel = f.replace(ROOT + '/', '');
+      if (rel === 'lib/client.js') continue;   // 浏览器端
+      const src = rf7(f, 'utf8');
+      // 收集 import 进来的名字
+      const imported = new Set();
+      for (const m of src.matchAll(/import\s+([^;]+?)\s+from\s+['"]/g)) {
+        for (const mm of m[1].matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) imported.add(mm[1]);
+      }
+      // 本地定义（解构自 require 之类也算，保守跳过整文件有 require 的）
+      const usesRequire = /createRequire|\brequire\s*\(/.test(src);
+
+      // 去掉注释再检查 —— 文档注释里常出现函数名，会误报
+      const code = src
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split('\n')
+        .map((l) => l.replace(/\/\/.*$/, ''))
+        .join('\n');
+
+      for (const [name, mod] of Object.entries(KNOWN)) {
+        if (imported.has(name)) continue;
+        if (usesRequire && src.includes(name)) continue;   // 走 require 的老文件不强制
+        // 本地定义了同名函数就不算
+        if (new RegExp('(function|const|let|var)\\s+' + name + '\\b').test(code)) continue;
+
+        // 只认「裸调用」：前面不是 . （排除 obj.method()）
+        const re = new RegExp('(^|[^.\\w$])' + name + '\\s*\\(');
+        if (!re.test(code)) continue;
+
+        // Promise 的 resolve 是回调参数，不是 path.resolve —— 排除
+        if (name === 'resolve' && /new\s+Promise/.test(code)) continue;
+        // 参数里出现 (`{ resolve }` / `, resolve` 之类) 也排除
+        if (name === 'resolve' && /\(\s*[^)]*\bresolve\b\s*[,)]/.test(code)) continue;
+
+        problems56.push(rel + ' 用了 ' + name + '() 但没 import ' + mod);
+      }
+    }
+
+    if (problems56.length === 0) {
+      pass('imports-complete', 'lib/modules 里用的 Node 内置 API 全部已 import');
+    } else {
+      fail('imports-complete', problems56.slice(0, 3).join(' | '));
+    }
+  } catch (error) {
+    fail('imports-complete', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

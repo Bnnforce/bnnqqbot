@@ -1,3 +1,33 @@
+## 1.4.1 (2026-12-13)
+
+### `existsSync is not defined` —— 同类坑第 3 次
+
+`/来张图` 上传图片时报这个错。原因：`qq-api.js` **整个文件没有任何 import**，
+我新加的 `existsSync` / `readFileSync` / `statSync` / `createHash` 全是裸调用。
+
+前两次是 `accessFileSig`（1.1.8）和 `readModuleVersion`（1.3.0），
+**同一个错误犯了三次**。
+
+### 根治：第 74 项检测 `imports-complete`
+
+扫描 `lib/` 与 `modules/` 下所有 js，按内置 API → 模块的映射检查：
+
+| 函数 | 必须来自 |
+|---|---|
+| `existsSync` / `readFileSync` / `statSync` / `mkdirSync` / `rmSync` ... | `node:fs` |
+| `createHash` / `randomBytes` | `node:crypto` |
+| `join` / `resolve` / `dirname` / `basename` / `relative` | `node:path` |
+| `fileURLToPath` / `pathToFileURL` | `node:url` |
+| `execFileSync` | `node:child_process` |
+
+**误报处理**（第一版报了 3 个假的）：
+
+- 去掉注释再检查（文档注释里有函数名）
+- 只认「裸调用」（前面不是 `.`），排除 `entry.resolve()` 这种对象方法
+- 排除 `new Promise(...)` 里的 `resolve` 回调
+- 本地有同名定义的跳过
+
+现在：**74 项全过**。
 ## 1.4.0 (2026-12-13)
 
 ### ① 积分系统的两个逻辑问题
