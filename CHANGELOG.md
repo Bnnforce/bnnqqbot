@@ -1,3 +1,85 @@
+## 1.8.3 (2026-12-13) — 修复安装损坏
+
+### 症状
+
+面板报：
+
+```
+组件启用失败: bnnqqbot failed to import:
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module
+  .../files/home/bnnqqbot/lib/index.js
+```
+
+### 两个独立问题
+
+**① 安装目录被扁平化**
+
+`node_modules/dsh-bnnqqbot/` 里：
+
+```
+lib/            ← 只有目录，0 个文件
+base/           ← lib/ 里的东西跑到根了
+commands/
+gateway/
+index.js        ← 这本该在 lib/ 下
+```
+
+`package.json` 的 `main` 是 `./lib/index.js` → **找不到**。
+
+**② 依赖包缺 `package.json`**
+
+`@deepseek-ai/schemastery`、`@deepseek-ai/cosmokit`、`@standard-schema/spec`、
+`jose`、`undici` 这五个包，`node_modules` 里**只有 `lib/` 和 `src/`，没有 `package.json`**。
+
+没有 `package.json` 就没有 `exports` 字段，ESM 的 `import` 解析不了那个包名。
+
+**后果**：就算 `lib/index.js` 在，也会报 `Cannot find package @deepseek-ai/schemastery`。
+
+### 修法
+
+**① 重新解压**
+
+```bash
+cd node_modules/dsh-bnnqqbot && rm -rf lib
+tar xzf dist/dsh-bnnqqbot-1.8.3.tgz --strip-components=0
+```
+
+解压后 `lib/` 316 个文件，`lib/index.js` 就位。
+
+**② 补 package.json**
+
+从官方 `dsh/node_modules/@deepseek-ai/*` 复制 `package.json` / LICENSE / README，
+五个包补齐。
+
+**③ 清扁平残留**
+
+删掉包根那 51 个本属于 `lib/` 的条目。现在包里只剩：
+
+```
+lib/  modules/  package.json  README.md  LICENSE
+cordis.patch.yml  cordis.yml  DEVELOPING.md
+```
+
+### 验证
+
+```
+$ cd node_modules/dsh-bnnqqbot && node -e "import('./lib/index.js')..."
+✅ bnnqqbot v1.8.3
+```
+
+### 防复发
+
+`dev-sync` 同步完会检查 `lib/index.js` 和 `lib/modules/mount.js` 在不在，
+缺了直接报「安装是坏的，插件会加载失败」并给修法。
+
+### 根因未完全确定
+
+**tgz 本身是好的**（371 个文件，其中 `lib/` 316 个，重新解压一次就齐）。
+
+原来那个「`lib/` 空 + 内容散在根」的状态**怎么产生的，我复现不出来** ——
+`dev-sync` 的 git 历史里从来没有扁平化逻辑（初始提交就是 `join(target, entry)`）。
+
+依赖包缺 `package.json` 更像是 DSH 装依赖时中断或跳过，也不是这个仓库的行为。
 ## 1.8.2 (2026-12-13) — 挂载系统全表验证通过
 
 ### 用户要的

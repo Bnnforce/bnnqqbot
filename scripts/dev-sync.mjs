@@ -127,6 +127,18 @@ function syncInto(target) {
       copied += 1;
     }
   }
+  // 完整性校验：装成「只有目录没有文件」的半成品时，插件会 import 失败，
+  // 报错却是 ENOENT 到别的包，很难查。这里直接查关键文件。
+  const entryFile = join(target, 'lib', 'index.js');
+  const bootFile = join(target, 'lib', 'modules', 'mount.js');
+  if (!existsSync(entryFile)) {
+    console.error('dev-sync: ⚠️ 目标目录缺 lib/index.js —— 安装是坏的，插件会加载失败');
+    console.error('  ' + target);
+    console.error('  修法：cd 目标目录 && tar xzf <dist 包> 重新解压');
+  } else if (!existsSync(bootFile)) {
+    console.error('dev-sync: ⚠️ 目标目录缺 lib/modules/mount.js —— 版本不同步？');
+  }
+
   // 清理已从源码删除的文件（只删 lib/modules 下我们控制的）
   for (const entry of ['lib', 'modules']) {
     const tgt = join(target, entry);
