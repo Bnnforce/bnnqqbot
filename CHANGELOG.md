@@ -1,3 +1,45 @@
+## 1.1.8 (2026-12-13)
+
+### 修两个运行时 bug（自检没抓到）
+
+#### ① 面板报 accessFileSig is not defined
+
+性能优化那轮我想给 currentAccess() 加缓存，写了：
+
+```js
+const sig = accessFileSig(dir);
+```
+
+但辅助函数根本没写进文件（字符串替换时插在 import 块里，被吃掉了）。
+
+后果：面板每次加载命令清单都报错，显示「支持的斜杠命令（0 个）」。
+
+修：把 ACCESS_CACHE_MS 和 accessFileSig 补在模块顶层。
+实测恢复：currentAccess() 0.8ms/次，配置变更后能读到新值。
+
+#### ② 插件启动失败：cannot resolve profile bundle "dsh-qqbot-bnn"
+
+更名那轮的第三个疏漏 —— profile 的 package.json。
+
+改名时要同时改**三处**：
+1. node_modules 目录名
+2. 插件的 cordis.patch.yml
+3. **profile 的 package.json**（dependencies + bundles）
+
+前两个改了，第三个漏了。已修（备份在 package.json.bak-rename-*）。
+
+### 自检加固
+
+hot-path 检测原来只检查「有没有 _accessCache」，抓不到「用了未定义的辅助函数」。
+
+现在加了三层：
+1. 静态：accessFileSig / ACCESS_CACHE_MS 用了就必须有定义
+2. 行为：**真的 new 一个 AccountAccessService 并调 currentAccess()**
+3. 失效：改配置后必须读到新值
+
+第 2 条能直接抓到这次的 bug。
+
+**教训**：检测要「真的跑一遍」，不能只检查字符是否存在。
 ## 1.1.7 (2026-12-13)
 
 ### 模块质量审计

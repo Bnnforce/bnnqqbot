@@ -1485,6 +1485,30 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const ac = readFileSync(j(ROOT, 'lib/runtime/account-service.js'), 'utf8');
     if (!/_accessCache/.test(ac)) problems29.push('access 没有缓存');
     if (!/syncConfigAccess[\s\S]{0,200}_accessCache = null/.test(ac)) problems29.push('syncConfigAccess 没失效缓存');
+    // 用到的辅助符号必须真有定义（曾经 accessFileSig 漏定义，
+    // 自检过了但运行时面板报 "accessFileSig is not defined"）
+    if (/accessFileSig\(/.test(ac) && !/function accessFileSig\(/.test(ac)) {
+      problems29.push('accessFileSig 用了但没定义');
+    }
+    if (/ACCESS_CACHE_MS/.test(ac) && !/const ACCESS_CACHE_MS/.test(ac)) {
+      problems29.push('ACCESS_CACHE_MS 用了但没定义');
+    }
+    // 真正调一次，确认不抛错（这条能抓到上面的问题）
+    try {
+      const { AccountAccessService } = await import(j(ROOT, 'lib/runtime/account-service.js'));
+      const quietAc = { info() {}, warn() {}, error() {}, debug() {} };
+      const svc = new AccountAccessService({
+        appId: '1000000000',
+        access: { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' },
+      }, quietAc);
+      const got = svc.currentAccess();
+      if (!got || typeof got !== 'object' || !got.commandMode) problems29.push('currentAccess() 返回值不对');
+      // 主动失效后要能读到新值
+      svc.syncConfigAccess({ c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'allowlist' });
+      if (svc.currentAccess().commandMode !== 'allowlist') problems29.push('配置变更后 currentAccess 没更新');
+    } catch (e) {
+      problems29.push('currentAccess 抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 80));
+    }
 
     // ② 台账热路径必须走内存态（不能每条消息 updateMembers）
     const cj = readFileSync(j(ROOT, 'lib/base/pipeline/collect.js'), 'utf8');
