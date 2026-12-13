@@ -85,15 +85,20 @@ export default {
           }
         } catch { /* 读不到就只显示余额 */ }
 
+        // dailyPlay.byGame 存的是**今日各项收益（积分数）**，不是次数 ——
+        // 之前写成「X 次」，一次签到（+10）会被显示成「十次」，严重误导。
+        const NAMES = { checkin: '签到', dice: '掷骰', rps: '猜拳', fortune: '抽签', pairing: '结缘' };
         const gameText = Object.entries(byGame)
           .filter(([, n]) => Number(n) > 0)
-          .map(([k, n]) => k + ' ' + n + ' 次')
+          .map(([k, n]) => (NAMES[k] || k) + ' +' + n)
           .join('、');
 
         const bodyText = [
           '**' + balance + ' 分**',
           '',
-          '今天玩了 ' + used + ' 次' + (gameText ? '（' + gameText + '）' : ''),
+          Number(used) > 0
+            ? '今日收益 **+' + used + '**' + (gameText ? '（' + gameText + '）' : '')
+            : '今天还没有收益，去玩一把？',
         ].join('\n');
         const sent = await ctx.base.play.sendCard(c, {
           title: '💠 我的积分',
@@ -150,15 +155,40 @@ export default {
           const dir = ctx.base.deps?.paths?.imageRoot || (ctx.base.dataRoot + '/images');
           return '图库还是空的。把图片放到 ' + dir + ' 下就能用了（jpg/png/webp/gif）。';
         }
-        try {
-          const sent = await ctx.base.play.sendImage(c, path);
-          if (!sent || sent.ok !== true) {
-            return '图片发送失败：' + ((sent && sent.error) || '未知原因');
-          }
-        } catch (error) {
-          return '图片发送失败：' + (error instanceof Error ? error.message : String(error));
+
+        // 走官方素材接口上传，拿到 qqbot-media:// 引用后**内嵌进 markdown 卡片**，
+        // 卡片底部再挂「再来一张」按钮 —— 比单独发一条图片消息更连贯。
+        // （官方 server-inter/message/material-management.md）
+        const api = ctx.base.qqApi;
+        if (!api || typeof api.uploadMarkdownImage !== 'function') {
+          // 没有素材接口就退回原来的独立图片消息
+          const fallback = await ctx.base.play.sendImage(c, path);
+          return fallback && fallback.ok ? { kind: 'noop' } : '图片发送失败：' + ((fallback && fallback.error) || '未知原因');
         }
-        return { kind: 'noop' };
+
+        let up;
+        try {
+          up = await api.uploadMarkdownImage(path);
+        } catch (error) {
+          return '图片上传失败：' + (error instanceof Error ? error.message : String(error));
+        }
+        if (!up || up.ok !== true) {
+          // 上传失败也退回独立图片消息，别让用户看不到图
+          const fallback = await ctx.base.play.sendImage(c, path);
+          if (fallback && fallback.ok) return { kind: 'noop' };
+          return '图片上传失败：' + ((up && up.error) || '未知原因');
+        }
+
+        const sent = await ctx.base.play.sendCard(c, {
+          title: '🖼️ 来张图',
+          body: '![](' + up.url + ')',
+          buttons: [
+            { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
+            { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
+          ],
+          perRow: 2,
+        });
+        return sent.ok ? { kind: 'noop' } : '卡片发送失败：' + (sent.error || '未知');
       },
     });
 

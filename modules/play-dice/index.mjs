@@ -66,30 +66,16 @@ export default {
       const parsed = parseExpr(expr);
       if (parsed === null) return { ok: false, error: '表达式不对，试试 2d6 / d20 / 3d10+2' };
 
-      // 每日次数（按用户）—— 用 update 做原子的"检查+自增"，
-      // 否则同一人连点或多人并发时会超限（实测裸读改写会丢更新）
-      const today = dayKey();
-      let overLimit = false;
-      let usedCount = 0;
-      const upd = await ctx.data.update('uses.json', (all) => {
-        const next = all && typeof all === 'object' ? { ...all } : {};
-        const rec = next[userKey] && next[userKey].date === today ? { ...next[userKey] } : { date: today, count: 0 };
-        if (rec.count >= DAILY_LIMIT) { overLimit = true; return undefined; }
-        rec.count += 1;
-        usedCount = rec.count;
-        next[userKey] = rec;
-        return next;
-      });
-      if (overLimit) {
-        return { ok: false, error: '今天已经掷了 ' + DAILY_LIMIT + ' 次，明天再来' };
-      }
-      if (upd && upd.ok === false) return { ok: false, error: '记账失败：' + (upd.error || '未知') };
-
+      // **不限次数**（2026-12-13 按用户要求放开）。
+      // 防刷靠每日积分上限（POINTS_CAP），不靠次数。
       const rolls = rollDice(parsed);
       const total = rolls.reduce((a, b) => a + b, 0) + parsed.bonus;
 
-      // 积分：点数越高给一点，带每日上限防刷
-      const grant = Math.min(Math.max(Math.floor(total / parsed.face), 0), 3);
+      // 积分：**每掷一次给 1 分**，每日上限 POINTS_CAP 防刷。
+      //
+      // 旧规则是 floor(total/face)，对 1d6 意味着只有掷出 6 才给 1 分 ——
+      // 5/6 的概率是 0 分，用户看到的就是「掷了不加积分」。
+      const grant = 1;
       let balance = ctx.base.ledger.balance(userKey);
       let points = 0;
       if (grant > 0) {
@@ -109,7 +95,8 @@ export default {
         total,
         points,
         balance,
-        remain: DAILY_LIMIT - usedCount,
+        // 不限次数：remain = -1 表示无限
+        remain: -1,
       };
     }
 
@@ -160,7 +147,7 @@ export default {
         multi ? faces + bonusText : '单骰 ' + faces + bonusText,
         '',
         (r.points > 0 ? '✨ 积分 +' + r.points + '　' : '') + '💠 余额 ' + r.balance,
-        '🎯 今天还能掷 ' + r.remain + ' 次',
+        '🎯 不限次数，随时来玩',
       ].join('\n');
       const sent = await ctx.base.play.sendCard(c, {
         title: '🎲 掷骰',
