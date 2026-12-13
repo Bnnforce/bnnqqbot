@@ -2752,6 +2752,78 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 72. @ 与 markdown 不能挤在一行（### 必须在行首才渲染） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems54 = [];
+
+    const { applyMention } = await import(j(ROOT, 'lib/base/reply-style.js'));
+
+    // ① 换行前缀：不再补空格
+    const withNl = applyMention('### 标题', '<@USER>\n\n');
+    if (withNl !== '<@USER>\n\n### 标题') problems54.push('换行前缀被改写了：' + JSON.stringify(withNl));
+    if (!/\n### /.test(withNl)) problems54.push('### 没在行首');
+
+    // ② 普通前缀：仍补一个空格
+    const plain = applyMention('你好', '<@USER>');
+    if (plain !== '<@USER> 你好') problems54.push('普通前缀格式变了：' + JSON.stringify(plain));
+
+    // ③ 已有前缀时不重复加
+    const dup = applyMention('<@USER>\n\n### 标题', '<@USER>\n\n');
+    if (dup !== '<@USER>\n\n### 标题') problems54.push('前缀被重复添加');
+
+    // ④ PlayChannel 的 mentionPrefix 必须带换行（卡片正文是 markdown）
+    const pcSrc = readFileSync(j(ROOT, 'lib/features/play-channel.js'), 'utf8');
+    if (!/mentionPrefix: '<@' \+ String\(clickerId\) \+ '>\\n\\n'/.test(pcSrc)) {
+      problems54.push('PlayChannel 的 mentionPrefix 没带换行');
+    }
+
+    // ⑤ 端到端：按钮触发的卡片正文，@ 之后必须是空行再跟 ### 
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-ml-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
+    const { PlayChannel } = await import(j(ROOT, 'lib/features/play-channel.js'));
+    const base = initBase({ workspace: ws, logger: quiet });
+    base.policy.isOwner = () => true;
+    const cmds = [];
+    const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
+    mod.default.register({
+      base, logger: quiet,
+      data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
+      command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
+    });
+    base.registerCommands(cmds);
+
+    const sent = [];
+    const bot = {
+      sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm' }; },
+      send: async (p) => { sent.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+    };
+    const ch = new PlayChannel({ getBase: () => base, getBot: () => bot, logger: quiet });
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    ch.handleInteraction({
+      id: 'I', scene: 'group', group_openid: 'G_ML', group_member_openid: UID,
+      data: { resolved: { button_data: JSON.stringify({ t: 'cmd', c: '/签到' }) } },
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    const body = String(sent[0] || '');
+    if (!body.includes('<@' + UID + '>')) problems54.push('卡片没带 @');
+    // @ 和 ### 之间必须有换行
+    if (!/<@[0-9A-Fa-f]+>\n+/.test(body)) problems54.push('@ 后面没有换行，### 会被吃掉');
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems54.length === 0) pass('mention-layout', '@ 与 markdown 分行，标题能正常渲染');
+    else fail('mention-layout', problems54.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('mention-layout', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
