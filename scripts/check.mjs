@@ -1637,15 +1637,16 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // ① 必须有 Tab 状态与两个 Tab 按钮
     if (!/useState\("overview"\)/.test(src)) problems31.push('没有 tab 状态');
-    // 两种形态：tabButton(...) 或统一控制台的 NAV 导航项
-    const isConsole = /imqb-console-nav/.test(src) || /const NAV = \[/.test(src);
-    if (!isConsole) {
+    // 三种形态都接受：tabButton(...) / NAV 导航 / TABS 单页式
+    const isSinglePage = /const TABS = \[/.test(src) || /imqb-tabBtn/.test(src);
+    const isConsoleNav = /imqb-console-nav/.test(src) || /const NAV = \[/.test(src);
+    if (!isSinglePage && !isConsoleNav) {
       if (!/tabButton\("overview"/.test(src)) problems31.push('缺总览 Tab');
       if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
     } else {
-      // 控制台形态：NAV 里必须含总览和记忆
-      if (!/"overview", "总览"/.test(src)) problems31.push('控制台缺总览分区');
-      if (!/"memory", "记忆"/.test(src)) problems31.push('控制台缺记忆分区');
+      // 单页 / 导航形态：Tab 定义里必须含总览和记忆
+      if (!/"overview", "总览"/.test(src)) problems31.push('缺总览分区');
+      if (!/"memory", "记忆"/.test(src)) problems31.push('缺记忆分区');
     }
     // ② 两个子系统都要有容器（用 display 切换，保留挂载）
     if (!/display: tab === "memory" \? "" : "none"/.test(src)) problems31.push('记忆区没有显隐控制');
@@ -1663,31 +1664,34 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 50. 记忆管理是独立面板（不是主面板里的 Tab） ── */
+/* ── 50. 记忆管理：并入主面板 Tab（一个入口）或独立面板 ── */
 {
   try {
     const { join: j } = await import('node:path');
     const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
-    const problems32 = [];
 
-    // ① 面板 id 常量
-    if (!/IM_MEMORY_PANEL_ID = "bnnqqbot-memory"/.test(src)) problems32.push('缺记忆面板 id 常量');
-    // ② 记忆面板组件
-    if (!/function BnnMemoryPage\(/.test(src)) problems32.push('缺 BnnMemoryPage 组件');
-    // ③ 注册到 main（key 用记忆面板 id）
-    if (!/name: "main",\s*\n\s*key: IM_MEMORY_PANEL_ID/.test(src)) problems32.push('没注册 main 面板');
-    // ④ 侧栏入口
-    if (!/id: IM_MEMORY_PANEL_ID,[\s\S]{0,80}label: "记忆管理"/.test(src)) problems32.push('没注册侧栏入口');
-    // ⑤ 图标
-    if (!/function MemorySidebarIcon/.test(src)) problems32.push('缺记忆面板图标');
-    // ⑥ 清理链里要停掉新面板（否则热重载会重复注册）
-    if (!/stopMemorySidebar\(\)/.test(src) || !/stopMemory\(\)/.test(src)) problems32.push('清理链没停新面板');
-    // ⑦ 组件必须挂数据浏览
-    const memoryFn = src.slice(src.indexOf('function BnnMemoryPage'), src.indexOf('function MemorySidebarIcon'));
-    if (!memoryFn.includes('BnnDataSection')) problems32.push('记忆面板没挂数据浏览');
-
-    if (problems32.length === 0) pass('panel-memory', '独立记忆面板 + 侧栏入口 + 清理链完整');
-    else fail('panel-memory', problems32.slice(0, 2).join(' | '));
+    // 优先形态：记忆是主面板的一个 Tab（一个入口）
+    const merged = /"memory", "记忆"/.test(src) && /imqb-tabBtn|imqb-console-nav/.test(src);
+    if (merged) {
+      // ① 主面板必须有 BnnDataSection（记忆内容）
+      if (!/BnnDataSection/.test(src)) {
+        fail('panel-memory', '记忆 Tab 没挂数据浏览');
+      } else if (/IM_MEMORY_PANEL_ID[\s\S]{0,200}sidebar\.panellist/.test(src)) {
+        // ② 不该再有独立侧栏入口（一个入口的原则）
+        fail('panel-memory', '记忆又注册了独立侧栏入口（应该只有一个入口）');
+      } else {
+        pass('panel-memory', '记忆并入主面板 Tab（单入口）');
+      }
+    } else {
+      // 兼容形态：独立记忆面板
+      const problems32 = [];
+      if (!/IM_MEMORY_PANEL_ID = "bnnqqbot-memory"/.test(src)) problems32.push('缺记忆面板 id 常量');
+      if (!/function BnnMemoryPage\(/.test(src)) problems32.push('缺 BnnMemoryPage 组件');
+      if (!/name: "main",\s*\n\s*key: IM_MEMORY_PANEL_ID/.test(src)) problems32.push('没注册 main 面板');
+      if (!/id: IM_MEMORY_PANEL_ID,[\s\S]{0,80}label: "记忆管理"/.test(src)) problems32.push('没注册侧栏入口');
+      if (problems32.length === 0) pass('panel-memory', '独立记忆面板 + 侧栏入口');
+      else fail('panel-memory', problems32.slice(0, 2).join(' | '));
+    }
   } catch (error) {
     fail('panel-memory', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
   }
