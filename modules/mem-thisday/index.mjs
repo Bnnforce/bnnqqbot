@@ -56,21 +56,8 @@ export default {
       },
     });
 
-    ctx.tool({
-      name: 'read_on_this_day',
-      description: '去年今天：从长期存档里翻出同月同日的历史消息（只给内容与昵称）。',
-      parameters: {
-        group_id: { type: 'string', required: true, description: '群 openid' },
-        limit: { type: 'integer', description: '最多几条，默认 10，上限 50' },
-      },
-      async run(args) {
-        const gid = String(args?.group_id ?? '');
-        if (!gid) return { ok: false, error: '缺 group_id' };
-        if (typeof ctx.base.onThisDay !== 'function') return { ok: false, error: '缺少存档接口' };
-        const r = ctx.base.onThisDay(gid, args?.limit ?? 10);
-        return { ok: true, ...r };
-      },
-    });
+    // 工具 read_on_this_day 由基础层提供（lib/base/tools/read-on-this-day.js），
+    // 这里不再注册 —— 重名会让 tools-count 检测报错，而且两个实现容易走偏。
 
     ctx.prompt({
       name: 'mem-thisday:hint',
