@@ -4,7 +4,7 @@
 
 `dev-sync` 找 workspace 用的是 `process.env.DSH_WORKSPACE`，
 它指向 `/data/user/0/.../.dsh/workspaces` —— **DSH 自己的沙箱副本**，
-不是用户实际在用的 `/storage/emulated/0/DSH`。
+不是用户实际在用的 `<workspace>`。
 
 那个副本里也有 `Bot/modules/play-hub`，所以「有 Bot 目录」的判据也通过了，
 于是模块一直同步到错的地方，真环境永远是旧的。
@@ -18,8 +18,8 @@
 现在输出：
 
 ```
-[debug] candidates: ["/storage/emulated/0/DSH", "/sdcard/DSH", ...]
-[debug] ws: /storage/emulated/0/DSH
+[debug] candidates: ["<workspace>", "<workspace>", ...]
+[debug] ws: <workspace>
 dev-sync: 内置模块同步 9 个文件到 Bot/modules（20 个模块）
 ```
 
