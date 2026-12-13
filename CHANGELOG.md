@@ -1,3 +1,66 @@
+## 1.1.9 (2026-12-13)
+
+### 全面复查：又抓到两个问题
+
+用户要求「再查一遍」。这次不只看检测，做了三件事：
+
+**① 全量加载**：207 个文件逐个 import
+
+```
+加载成功: 207 失败: 0
+```
+
+但加载成功 ≠ 能跑 —— `accessFileSig` 就是加载没问题、调用才炸的。
+
+**② 静态符号扫描**：找「调用了但没定义/没 import」的标识符
+
+扫出 506 处，逐个核实后发现**两个真问题**：
+
+#### points.js 用了 dateKeyOf 但没 import
+
+```js
+// lib/base/points.js 里 6 处调用
+const today = dateKeyOf(nowMs, cfg.timezone);
+// 但 import 列表里没有它
+```
+
+后果：**签到、抽签、结缘、掷骰全部 ReferenceError**。
+模块能正常加载（顶层的 import 都在），一调用就炸。
+
+已补：`import { dateKeyOf } from './pipeline/collect.js';`
+
+#### persona.js 的 clearBoundary 只在注释里
+
+```js
+/** 用法：检测到越界 → markBoundary() → 注入一次 → clearBoundary() */
+```
+
+函数根本没定义。虽然目前没人调用（所以没爆），但注释在骗人。
+已补上定义。
+
+**③ 关键路径实跑**
+
+不只看代码，真的调一遍：
+
+```
+签到：{ok:true, points:5, balance:5, totalDays:1}
+重复签到：{ok:false, reason:"ALREADY"}
+状态：{dateKey,signedToday:true,remaining:{rps:5,dice:5},...}
+
+19/19 模块注册成功
+5 个命令实跑：签到/掷骰/日历/抽签/积分 全部发出 1 条
+```
+
+### 新增检测
+
+- 第 63 项 `points-live`：真的建 store、真的签到、真的查状态、
+  验证重复签到被拒。**能抓到 dateKeyOf 这类「加载 OK 但调用炸」的问题**
+- **共 63 项全通过**
+
+### 说明
+
+静态扫描误报太多（对象方法简写被当成未定义调用，506 处里 500+ 是误报），
+所以没有把它做成检测项。**改用「关键路径实跑」**，更准。
 ## 1.1.8 (2026-12-13)
 
 ### 修两个运行时 bug（自检没抓到）

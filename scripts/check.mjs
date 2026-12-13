@@ -2214,6 +2214,54 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 63. 积分链路实跑：签到 → 状态 → 重复签到拒绝 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const os = await import('node:os');
+    const problems45 = [];
+
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-pts-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const pts = await import(j(ROOT, 'lib/base/points.js'));
+
+    // points.js 用 dateKeyOf 算「今天」；之前漏了它的 import，
+    // 模块能加载但一调 checkin 就 ReferenceError。这里实跑一遍。
+    const store = pts.createPointsStore({ dataRoot: ws, logger: quiet });
+    if (!store.cfg) problems45.push('store 没有 cfg');
+
+    const UID = '0123456789ABCDEF0123456789ABCDEF';
+    let r1;
+    try {
+      r1 = await pts.checkin(store, { openid: UID, name: '测试' });
+    } catch (e) {
+      problems45.push('签到抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 80));
+    }
+    if (r1 && r1.ok !== true) problems45.push('签到没成功：' + JSON.stringify(r1).slice(0, 60));
+    if (r1 && !(Number(r1.points) > 0)) problems45.push('签到没给分');
+
+    // 重复签到必须被拒
+    const r2 = await pts.checkin(store, { openid: UID });
+    if (r2 && r2.ok !== false) problems45.push('重复签到没被拒');
+
+    // 状态必须是完整对象（不是空）
+    const st = await pts.statusOf(store, UID);
+    if (!st || typeof st !== 'object') problems45.push('statusOf 没返回对象');
+    else {
+      if (st.signedToday !== true) problems45.push('statusOf 里 signedToday 不对');
+      if (!st.remaining || typeof st.remaining.rps !== 'number') problems45.push('statusOf 缺 remaining');
+    }
+
+    try { rmSync(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems45.length === 0) pass('points-live', '签到 / 重复拒绝 / 状态 全部正常');
+    else fail('points-live', problems45.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('points-live', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
