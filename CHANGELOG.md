@@ -63,7 +63,7 @@ setScenarioRoot(dir)   // initBase 时注入 {Bot}/场景
 
 ```
 roamOf 实测: {"version":1,"gid":"D227...","date":"2026-12-08",...}
-scenario.root: /storage/emulated/0/DSH/Bot/场景
+scenario.root: <workspace>/Bot/场景
 scenario.pick: function
 ```
 
