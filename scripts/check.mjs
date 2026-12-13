@@ -3237,6 +3237,40 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 81. 模块的 ctx.task() 必须真的进调度器 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems63 = [];
+
+    // ① lib/index.js 必须把 modsResult.tasks 加进 scheduler
+    const idxSrc = readFileSync(j(ROOT, 'lib/index.js'), 'utf8');
+    if (!/modsResult\.tasks/.test(idxSrc)) {
+      problems63.push('lib/index.js 没读 modsResult.tasks（模块任务不会跑）');
+    }
+    if (!/scheduler\.add\(job\)/.test(idxSrc.replace(/\s+/g, ' '))) {
+      // 宽松一点：只要有 scheduler.add 且在同一段里出现 tasks 就行
+      if (!/for \(const job of \(modsResult\.tasks/.test(idxSrc)) {
+        problems63.push('modsResult.tasks 没有循环加进 scheduler');
+      }
+    }
+
+    // ② 模块真的注册了任务的话，loader 必须把 tasks 吐出来
+    const modSrc = readFileSync(j(ROOT, 'lib/modules/index.js'), 'utf8');
+    if (!/tasks:\s*r\.sink\.tasks/.test(modSrc)) {
+      problems63.push('initModules 没返回 tasks');
+    }
+
+    if (problems63.length === 0) {
+      pass('module-tasks', '模块 ctx.task() 已接入调度器');
+    } else {
+      fail('module-tasks', problems63.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('module-tasks', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

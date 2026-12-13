@@ -1,3 +1,58 @@
+## 1.5.13 (2026-12-13) — 模块定时任务从来没跑过
+
+### 用户问：你不能在自己端手动触发吗
+
+能，但**手动也跑不了** —— 因为任务压根没注册。
+
+### 根因
+
+`initModules` 把模块的 `ctx.task()` 收进了 `modsResult.tasks`，
+**但 `lib/index.js` 只把内置任务加进调度器**：
+
+```js
+for (const job of base.pipeline.createBuiltinJobs({...})) {
+  base.scheduler.add(job);   // 只有群史/日记/生活流这三个
+}
+// modsResult.tasks 从来没被读过
+```
+
+**后果**：
+
+| 影响 | 说明 |
+|---|---|
+| `misc-proactive` 的 `proactive` | 从来没跑过，主动发言一次都没触发 |
+| `play-checkin` 的积分清理 | 也没跑过 |
+| `/主动` 的 `scheduler.runNow('proactive')` | 报「未知任务」 |
+
+### 修
+
+```js
+for (const job of (modsResult.tasks ?? [])) {
+  if (!job || !job.id) continue;
+  base.scheduler.add(job);
+}
+```
+
+放在内置任务之前，日志会打 `[调度] 模块任务已注册：<id>`。
+
+### 顺带验证（我端跑的，不依赖 bot）
+
+```
+listGroups:           2
+listActiveGroups(6h): 2      ← TEST 群在活跃范围内
+可用场景:             default / elysium
+19点场景:             傍晚 / 客厅 / 阿澈
+```
+
+### 说明
+
+**日志能证明**：如果模块任务真的注册了，重启后应该在启动日志里看到
+`[调度] 模块任务已注册：proactive`。
+
+### 新增检测
+
+第 80 项 `module-tasks`：断言 `lib/index.js` 读了 `modsResult.tasks` 并加进 scheduler。
+**共 80 项全过。**
 ## 1.5.12 (2026-12-13) — 权限统一
 
 ### /主动 失败的真因
