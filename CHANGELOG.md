@@ -1,3 +1,57 @@
+## 1.8.4 (2026-12-13) — 数据浏览器空列表修复
+
+### 症状
+
+数据界面能列出 18 个类别，但每个类别展开都说「没有文件」。
+
+### 根因
+
+`rpcCall` 内部已经解包了：
+
+```js
+const result = await client.rpc.call(...);
+if (!result.ok) throw new RpcError(...);
+return result.value;   // ← 这里已经解包
+```
+
+但 `BnnDataSection` 写的是：
+
+```js
+const r = await rpcCall(..., BNN_METHODS.contentList, { kind: id });
+setEntries(Array.isArray(r?.entries) ? r.value.entries : []);
+//                                    ^^^^^^^ r 已经是 value 了
+```
+
+`r.value` 是 `undefined` → `r.value.entries` 抛错 → 被 `Array.isArray(r?.entries)` 挡住，
+**永远走 else 分支拿空数组**。
+
+同一错误还有 `contentRead` 的 `r?.value?.text`。
+
+### 修法
+
+两处都改成直接取：
+
+```js
+setEntries(Array.isArray(r?.entries) ? r.entries : []);
+setText(String(r?.text ?? ""));
+```
+
+### 为什么改完用户还看不到
+
+**改的是仓库，没同步到安装目录。**
+
+`dev-sync` 之后 md5 才一致：
+
+```
+改前  a0f0c383...  ← 仓库（已修）
+      b87b4840...  ← 安装（旧）
+改后  a0f0c383...  ← 两边一致
+```
+
+### 教训
+
+改 `lib/*` 之后必须 `node scripts/dev-sync.mjs`，否则面板跑的还是旧代码。
+这条在开发流程文档里，但这次我自己漏了。
 ## 1.8.3 (2026-12-13) — 修复安装损坏
 
 ### 症状
