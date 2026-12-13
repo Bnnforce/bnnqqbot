@@ -1,0 +1,5 @@
+id=misc-weekly
+name=周报
+version=1.0.0
+description=生成群周报（消息量/活跃人/积分/事件）
+author=bnn

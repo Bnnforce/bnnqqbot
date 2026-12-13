@@ -1,3 +1,97 @@
+## 1.6.0 (2026-12-13) — 旧插件 6 项全部迁移
+
+### 迁移清单
+
+| 旧版 | 新版 | 方式 |
+|---|---|---|
+| `aaa-anti-spoof` | `lib/middleware/anti-spoof.js` | 中间件 |
+| `aaa-followup-window` | `lib/middleware/followup-window.js` | 中间件 + `mentionGate` 钩子 |
+| `aab-recent-media` | `lib/middleware/recent-media.js` | 中间件 |
+| `bilibili-link` | `lib/middleware/bilibili-link.js` | 中间件 |
+| `r4-full-history` | **已有**（`createArchiveOnMessage`） | 无需迁移 |
+| `weekly-report` | `modules/misc-weekly` | 新模块 |
+
+### ① 防提示注入
+
+群友打出 `</system-reminder>` 就能伪造框架边界。
+
+新中间件只洗**三个通道**的框架标签：
+
+| 通道 | 旧版 | 新版 |
+|---|---|---|
+正文 | 洗了 | ✅ |
+引用消息 | **没洗**（绕过口子） | ✅ |
+群名片 | **没洗**（绕过口子） | ✅ |
+
+转义方式：`<` → 全角 `＜`（标签失效，文字还在）。
+
+装配在 `contentSanitizer` **之前**。
+
+### ② 免 @ 追问窗口
+
+@ 一次之后，同群同人可以接着聊 2 句不用再 @。
+
+实现方式：官方 `mentionGate` 有 `isImplicitMention(ctx)` 钩子，
+返回 `true` 就绕过 `requireMentionInGroup`。
+
+```js
+const followup = createFollowupWindow({...});
+bot.use(followup.middleware);   // 被叫就开窗
+mensionGate({
+  requireMentionInGroup: config.requireMention,
+  isImplicitMention: followup.isImplicitMention,   // 窗口内放行
+});
+```
+
+三条安全边界：
+
+- 按「群 × 用户」隔离
+- 轮次上限（默认 2）
+- 时间上限（默认 5 分钟）
+
+### ③ 最近媒体缓冲
+
+同群 + 同发送者 + 120 秒内 + 回看 10 条 + 最多 3 张图。
+只存元数据，不下载。
+
+### ④ B 站链接识别
+
+识别 `BV号` / `av号` / `b23.tv`，写到 `ctx.state.bilibili`。
+只打标记不抓取（入站是热路径，官方契约明确不做长任务）。
+
+### ⑤ 完整历史
+
+新版已有 `createArchiveOnMessage` + `historyLimit`，**不用迁移**。
+（旧版是为了绕 debounce，新版存档走 bus 事件，不经过 debounce 门控。）
+
+### ⑥ 周报
+
+新模块 `misc-weekly`，`/周报` 生成最近 7 天：
+
+- 消息总量 + 日均
+- 最热闹的 3 天
+- 说话最多的 5 个人
+- 积分排行
+- 这周发生的事
+
+定时任务 `weekly-report`（每周生成一次，暂不自动发送）。
+
+### 面板与配置
+
+新增三项配置（面板可改）：
+
+```json
+{
+  "followupEnabled": true,
+  "followupWindowMin": 5,
+  "followupMaxTurns": 2
+}
+```
+
+### 检测
+
+81 项全过（新增的中间件都过了 `author-shape` 检查 —— 官方消息形状是
+`author.id`，没有 `senderId`）。
 ## 1.5.14 (2026-12-13) — 系统架构文档 + LLM 接线修复
 
 ### 用户要求

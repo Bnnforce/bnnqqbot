@@ -121,5 +121,72 @@ export default {
         return lines.join('\n');
       },
     });
+    /**
+     * /任务 —— 主动触发通道
+     *
+     * 很多能力是「等定时器」的（群史每天、生活流每 6 小时、主动发言每 2 小时），
+     * 测试和排障时不可能真等。这里给一个统一入口：
+     *
+     *   /任务                 列出全部任务 + 上次结果
+     *   /任务 <id>            立刻跑一次
+     *   /任务 all             全部跑一遍
+     */
+    ctx.command({
+      name: '任务',
+      description: '列出/手动执行定时任务（仅主人）',
+      async run(c) {
+        const who = String(c.senderId ?? '');
+        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+
+        const args = String(c.args ?? '').trim();
+        const scheduler = ctx.base.scheduler;
+        if (!scheduler || typeof scheduler.runNow !== 'function') {
+          return '调度器不可用（基础层没接上）。';
+        }
+
+        const list = scheduler.list();
+
+        // 无参数：列表
+        if (!args) {
+          if (list.length === 0) return '还没有注册任何定时任务。';
+          const lines = ['**定时任务**（' + list.length + ' 个）', ''];
+          for (const t of list) {
+            const st = t.lastResult === 'ok' ? '✅' : t.lastResult === 'fail' ? '❌' : '·';
+            const hours = (Number(t.everyMs) / 3600000).toFixed(1);
+            lines.push(st + ' ' + t.id + '　' + (t.label || '') + '　' + hours + 'h');
+            if (t.lastDetail) lines.push('　　' + String(t.lastDetail).slice(0, 40));
+          }
+          lines.push('');
+          lines.push('发 `/任务 <id>` 立刻跑一次，`/任务 all` 全部跑。');
+          return lines.join('\n');
+        }
+
+        // all：全跑
+        if (args === 'all') {
+          const lines = ['**全部执行**', ''];
+          for (const t of list) {
+            try {
+              const r = await scheduler.runNow(t.id);
+              const ok = r && r.ok !== false;
+              const detail = String(r?.detail || r?.error || '').slice(0, 50);
+              lines.push((ok ? '✅ ' : '❌ ') + t.id + '：' + (detail || '（无输出）'));
+            } catch (e) {
+              lines.push('❌ ' + t.id + '：' + (e instanceof Error ? e.message : String(e)).slice(0, 50));
+            }
+          }
+          return lines.join('\n');
+        }
+
+        // 指定 id
+        const hit = list.find((t) => t.id === args || t.label === args);
+        if (!hit) {
+          return '没有这个任务：' + args + '\n可用的：' + list.map((t) => t.id).join(', ');
+        }
+        const r = await scheduler.runNow(hit.id);
+        const ok = r && r.ok !== false;
+        const detail = String(r?.detail || r?.error || '（无输出）');
+        return (ok ? '✅ ' : '❌ ') + hit.id + '：' + detail;
+      },
+    });
   },
 };
