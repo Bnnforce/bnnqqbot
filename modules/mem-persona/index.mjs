@@ -52,7 +52,7 @@ export default {
             '发 `/人格切换 <名字>` 切换。只影响本群。',
           ].join('\n');
           const sent = await ctx.base.play.sendCard(c, {
-            title: '人格',
+            title: '🎭 人格',
             body,
             buttons: choices.slice(0, 6).map((x) => ({ text: x.name, action: 'cmd:/人格切换 ' + x.name, style: x.name === current ? 1 : 0 })),
             perRow: 3,

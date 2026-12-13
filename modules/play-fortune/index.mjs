@@ -49,7 +49,7 @@ export default {
         if (!c.senderId) return '拿不到你的 OpenID，稍后再试。';
         const text = await drawOnce({ userId: c.senderId, userName: c.senderName || '', groupId: c.groupId || '' });
         const sent = await ctx.base.play.sendCard(c, {
-          title: '今日签',
+          title: '🔮 今日签',
           body: String(text),
           buttons: [
             { text: '看积分', action: 'cmd:/签到', style: 1 },

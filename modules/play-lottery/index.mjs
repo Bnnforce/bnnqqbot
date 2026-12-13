@@ -37,7 +37,7 @@ export default {
       if (!c?.senderId) return '拿不到你的 OpenID，稍后再试。';
       const text = await once({ userId: c.senderId, userName: c.senderName || '' });
       const sent = await ctx.base.play.sendCard(c, {
-        title: '抽卡',
+        title: '🎴 抽卡',
         body: String(text),
         buttons: [
           { text: '再抽一次', action: 'lottery:once', style: 1 },

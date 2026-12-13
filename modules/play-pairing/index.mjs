@@ -55,7 +55,7 @@ export default {
         if (!c.senderId) return '拿不到你的 OpenID，稍后再试。';
         const text = await once({ userId: c.senderId, userName: c.senderName || '', groupId: c.groupId || '' });
         const sent = await ctx.base.play.sendCard(c, {
-          title: '今日结缘',
+          title: '💞 今日结缘',
           body: String(text),
           buttons: [
             { text: '关系榜', action: 'cmd:/关系榜', style: 1 },

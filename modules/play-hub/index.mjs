@@ -48,7 +48,7 @@ export default {
       async run(c) {
         const lines = GAMES.map((g) => '- ' + g.text + '　' + g.desc).join('\n');
         const sent = await ctx.base.play.sendCard(c, {
-          title: '玩法',
+          title: '🎮 玩法',
           body: lines + '\n\n点下面的按钮直接玩。',
           buttons: [
             { text: '签到', action: 'cmd:/签到', style: 1 },
@@ -96,7 +96,7 @@ export default {
           '今天玩了 ' + used + ' 次' + (gameText ? '（' + gameText + '）' : ''),
         ].join('\n');
         const sent = await ctx.base.play.sendCard(c, {
-          title: '我的积分',
+          title: '💠 我的积分',
           body: bodyText,
           buttons: [
             { text: '签到', action: 'cmd:/签到', style: 1 },
@@ -128,7 +128,7 @@ export default {
           return medal + ' ' + name + '　' + (Number(x.balance) || 0) + ' 分' + self;
         });
         const sent = await ctx.base.play.sendCard(c, {
-          title: '积分排行榜',
+          title: '🏆 积分排行榜',
           body: lines.join('\n'),
           buttons: [
             { text: '看我的', action: 'cmd:/积分', style: 1 },

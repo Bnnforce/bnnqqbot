@@ -119,12 +119,12 @@ export default {
     /** 发快捷骰子卡片 */
     async function sendPick(c) {
       const sent = await ctx.base.play.sendCard(c, {
-        title: '掷骰',
-        body: '选一个，或者直接发 `/掷骰 3d10+2` 这种写法。',
+        title: '🎲 掷骰',
+        body: '点一个直接投。',
         buttons: [
-          { text: '1d6', action: 'dice:1d6', style: 1 },
-          { text: '2d6', action: 'dice:2d6', style: 1 },
-          { text: 'd20', action: 'dice:d20', style: 1 },
+          { text: '🎲 一个骰子', action: 'dice:1d6', style: 1 },
+          { text: '🎲🎲 两个骰子', action: 'dice:2d6', style: 1 },
+          { text: '🎲 二十面骰', action: 'dice:d20', style: 1 },
         ],
         perRow: 3,
       });
@@ -138,7 +138,7 @@ export default {
       const r = await roll(userKey, String(c?.groupId ?? c?.peerId ?? ''), expr);
       if (r.ok !== true) {
         const sent = await ctx.base.play.sendCard(c, {
-          title: '掷骰',
+          title: '🎲 掷骰',
           body: '表达式不对：' + r.error + '\n试试 `2d6` / `d20` / `3d10+2`',
           buttons: [
             { text: '1d6', action: 'dice:1d6', style: 1 },
@@ -149,20 +149,26 @@ export default {
         });
         return sent.ok ? { kind: 'noop' } : '掷骰失败：' + r.error;
       }
-      const detail = r.bonus === 0 && r.rolls.length > 1 ? '（' + r.rolls.join(' + ') + '）' : '';
+      // 显示逻辑：**只给骰子面值，不暴露 '3d6' 这种表达式**。
+      // 用户要的是「掷了多大」，不是「掷了几个几面骰」。
+      const faces = (r.rolls || []).map((n) => '**' + n + '**').join('  ');
+      const multi = (r.rolls || []).length > 1;
+      const bonusText = r.bonus ? (r.bonus > 0 ? ' + ' + r.bonus : ' − ' + Math.abs(r.bonus)) : '';
       const body = [
-        '**' + r.label + ' = ' + r.total + '**' + detail,
+        '**🎲 ' + r.total + ' 点**',
         '',
-        (r.points > 0 ? '积分 +' + r.points + '　' : '') + '余额 ' + r.balance,
-        '今天还能掷 ' + r.remain + ' 次',
+        multi ? faces + bonusText : '单骰 ' + faces + bonusText,
+        '',
+        (r.points > 0 ? '✨ 积分 +' + r.points + '　' : '') + '💠 余额 ' + r.balance,
+        '🎯 今天还能掷 ' + r.remain + ' 次',
       ].join('\n');
       const sent = await ctx.base.play.sendCard(c, {
-        title: '掷骰',
+        title: '🎲 掷骰',
         body,
         buttons: [
-          { text: '再来一次', action: 'dice:' + expr, style: 1 },
-          { text: '掷 3d6', action: 'cmd:/掷骰 3d6', style: 0 },
-          { text: '看积分', action: 'cmd:/积分', style: 0 },
+          { text: '🎲 再来一次', action: 'dice:' + expr, style: 1 },
+          { text: '🎯 掷三个', action: 'cmd:/掷骰 3d6', style: 0 },
+          { text: '💠 看积分', action: 'cmd:/积分', style: 0 },
         ],
         perRow: 3,
       });
@@ -182,9 +188,12 @@ export default {
     });
 
     /* ── 按钮动作注册（type 1 回调） ── */
-    ctx.base.play.onAction('dice:1d6', (c) => doRoll(c, '1d6'));
-    ctx.base.play.onAction('dice:2d6', (c) => doRoll(c, '2d6'));
-    ctx.base.play.onAction('dice:d20', (c) => doRoll(c, 'd20'));
+    // 通配兜底：'再来一次' 这类按钮会把当前表达式编码进 data（`dice:3d6`），
+    // 不可能为每个式子单独注册。前缀通配 + 第三参数拿到具体式子。
+    ctx.base.play.onAction('dice:*', (c, _button, expr) => {
+      const e = String(expr || '').trim();
+      return e ? doRoll(c, e) : doRoll(c, '1d6');
+    });
     ctx.base.play.onAction('dice:pick', (c) => sendPick(c));
 
     /* ── 工具 ── */

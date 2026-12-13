@@ -100,13 +100,18 @@ export default {
     /** 签到卡片正文 */
     function checkinBody(result) {
       if (result.already) {
-        return `连续 ${result.streak} 天　当前积分 ${result.balance}\n明天再来，或者去玩点别的。`;
+        return [
+          '🔥 连续 **' + result.streak + '** 天',
+          '💠 当前积分 **' + result.balance + '**',
+          '',
+          '明天再来，或者去玩点别的 👇',
+        ].join('\n');
       }
       return [
-        '**+' + result.delta + ' 积分**',
+        '**✨ +' + result.delta + ' 积分**',
         '',
-        '连续 ' + result.streak + ' 天' + (result.delta < result.want ? '（今日已达上限 ' + DAILY_CAP + '，超出部分未发放）' : ''),
-        '当前积分 ' + result.balance,
+        '🔥 连续 **' + result.streak + '** 天' + (result.delta < result.want ? '\n📌 今日已达上限 ' + DAILY_CAP + '，超出部分未发放' : ''),
+        '💠 当前积分 **' + result.balance + '**',
       ].filter(Boolean).join('\n');
     }
 
@@ -122,12 +127,12 @@ export default {
         if (result.ok !== true) return '签到失败：' + (result.error || '未知原因');
         const body = checkinBody(result);
         const sent = await ctx.base.play.sendCard(p, {
-          title: result.already ? '今天已经签过了' : '签到成功',
+          title: result.already ? '📅 今天已经签过了' : '✅ 签到成功',
           body,
           buttons: [
-            { text: '掷骰', action: 'cmd:/掷骰', style: 1 },
-            { text: '抽签', action: 'cmd:/抽签', style: 0 },
-            ...(result.already ? [] : [{ text: '看积分', action: 'cmd:/积分', style: 0 }]),
+            { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 1 },
+            { text: '🔮 抽签', action: 'cmd:/抽签', style: 0 },
+            ...(result.already ? [] : [{ text: '💠 看积分', action: 'cmd:/积分', style: 0 }]),
           ],
           perRow: 3,
         });

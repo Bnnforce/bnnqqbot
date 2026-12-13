@@ -132,7 +132,7 @@ export default {
         const data = buildCalendar(Date.now(), ctx.base.pluginRoot);
         const body = renderCalendar(data);
         const sent = await ctx.base.play.sendCard(c, {
-          title: '今日',
+          title: '📅 今日',
           body,
           buttons: [
             { text: '抽签', action: 'cmd:/抽签', style: 1 },

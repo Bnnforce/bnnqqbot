@@ -102,7 +102,7 @@ export default {
     /** 发选拳卡片（按钮是**回调**按钮，点了直接出结果） */
     async function sendPick(c) {
       const sent = await ctx.base.play.sendCard(c, {
-        title: '猜拳',
+        title: '✊ 猜拳',
         body: '出什么？点一下就行。',
         buttons: [
           { text: '✊ 石头', action: 'rps:rock', style: 1 },
@@ -133,7 +133,7 @@ export default {
         '战绩：赢 ' + (r.stats.win || 0) + ' / 平 ' + (r.stats.tie || 0) + ' / 输 ' + (r.stats.lose || 0),
       ].join('\n');
       const sent = await ctx.base.play.sendCard(c, {
-        title: '猜拳',
+        title: '✊ 猜拳',
         body,
         buttons: [
           { text: '再来一局', action: 'rps:pick', style: 1 },
