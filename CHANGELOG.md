@@ -33,7 +33,7 @@ author=Bnnforce
 ```
 群记忆  mem-memory  v1.0.0  by Bnnforce  ● 运行中
 群记忆读写：/记住 记一条，/记忆 按关键词查
-/storage/emulated/0/DSH/Bot/modules/mem-memory
+<workspace>/Bot/modules/mem-memory
 ```
 
 | 元素 | 之前 | 现在 |
