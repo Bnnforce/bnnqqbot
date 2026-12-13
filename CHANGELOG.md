@@ -1,3 +1,45 @@
+## 1.8.6 (2026-12-13) — 挂载操作即时反馈
+
+### 用户说的
+
+> 点击卸载之后应该立即刷新一次界面，不然感觉很奇怪，就感觉好像没有卸载掉。
+
+### 原来怎么写的
+
+```js
+await rpcCall(...);          // 等 RPC
+setModuleMsg("✅ ...");      // 改文案
+await snapshot.reload();     // 再等 7 个端点
+setToggling("");             // 最后才解锁按钮
+```
+
+`snapshot.reload()` 内部 `Promise.all` 拉 status / data.summary / modules.list /
+paths.check / admin.selftest / logs.list / paths.list —— 七个端点跑完才解锁。
+
+**所以点下去到列表变化之间有一段空白，看起来像没生效。**
+
+### 现在
+
+```js
+setToggling(id);                                       // 立刻锁按钮（显示 …）
+setModuleMsg("卸载中… xxx");                            // 立刻出文案
+const r = await rpcCall(...);                          // 等 RPC（这是真需要等的）
+setModuleMsg("✅ 已卸载 xxx（命令 4 / 工具 1 / 任务 0）");
+void snapshot.reload();                                // 不 await，后台刷
+```
+
+三个改进：
+
+1. **点击瞬间**就有 `卸载中… xxx`，按钮同时变 `…`
+2. RPC 一回来就出结果文案，**不等七连拉**
+3. `snapshot.reload()` 改成 `void`（后台跑），列表自己刷新
+
+### 验证
+
+```
+检测：83 项全过
+面板渲染：全部组件执行 OK
+```
 ## 1.8.5 (2026-12-13) — 重载反馈 + 数据浏览器布局
 
 ### ① 卸载后重载「没正常实现」
