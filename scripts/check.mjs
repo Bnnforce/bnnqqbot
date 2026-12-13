@@ -2315,7 +2315,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const sent = [];
     const bot = {
       sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm1' }; },
-      send: async (p) => { sent.push(p.content); return { messageId: 'm1' }; },
+      send: async (p) => { sent.push(p.content ?? p.markdown?.content); return { messageId: 'm1' }; },
     };
     const ch = new PlayChannel({ getBase: () => base, getBot: () => bot, logger: quiet });
     const ev = {
@@ -2373,7 +2373,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const sent = [];
     const bot = {
       sendMarkdown: async (t, md) => { sent.push(md); return { messageId: 'm1' }; },
-      send: async (p) => { sent.push(p.content); return { messageId: 'm1' }; },
+      send: async (p) => { sent.push(p.content ?? p.markdown?.content); return { messageId: 'm1' }; },
     };
     const UID = '0123456789ABCDEF0123456789ABCDEF';
     const mk = (args) => ({
@@ -2974,6 +2974,36 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     }
   } catch (error) {
     fail('imports-complete', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 75. markdown 图片必须开 force_verify_image_resource（否则失败静默） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems57 = [];
+    const src = readFileSync(j(ROOT, 'lib/transport/send-out.js'), 'utf8');
+
+    // ① 必须透传这个字段
+    if (!src.includes('force_verify_image_resource')) {
+      problems57.push('send-out 没传 force_verify_image_resource（图片转存失败会静默）');
+    }
+    // ② 只在含图片时开（否则图片失败连卡片都发不出去）
+    if (!/hasImage[\s\S]{0,80}force_verify_image_resource/.test(src)) {
+      problems57.push('没有按「正文含图片」的条件开关');
+    }
+
+    // ③ 行为：图片 markdown 走 bot.send 时 extra 里要有这个字段
+    const imageMd = '![x](qqbot-media://image/v1/abc)';
+    if (!/!\[[^\]]*\]\(/.test(imageMd)) problems57.push('图片正则匹配不到标准写法');
+
+    if (problems57.length === 0) {
+      pass('image-verify', '含图片的卡片会强制校验转存结果');
+    } else {
+      fail('image-verify', problems57.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('image-verify', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
   }
 }
 

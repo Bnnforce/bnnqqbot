@@ -173,11 +173,14 @@ export default {
           return '图片上传失败：' + (error instanceof Error ? error.message : String(error));
         }
         if (!up || up.ok !== true) {
-          // 上传失败也退回独立图片消息，别让用户看不到图
+          ctx.logger?.warn?.('[来张图] 上传失败：' + ((up && up.error) || '未知'));
           const fallback = await ctx.base.play.sendImage(c, path);
           if (fallback && fallback.ok) return { kind: 'noop' };
           return '图片上传失败：' + ((up && up.error) || '未知原因');
         }
+
+        // 记录拿到的引用，排查"卡片没图"时看这条
+        ctx.logger?.info?.('[来张图] 上传成功 url=' + String(up.url).slice(0, 80) + ' id=' + String(up.imageId || ''));
 
         const sent = await ctx.base.play.sendCard(c, {
           title: '🖼️ 来张图',

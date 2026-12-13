@@ -1,3 +1,46 @@
+## 1.4.2 (2026-12-13)
+
+### 图片卡片没图：找到了平台的默认行为
+
+截图现象：卡片出来了（标题 + 两个按钮），**但图片是空的**，控制台也没报错。
+
+官方字段说明：
+
+> `force_verify_image_resource` boolean 否 是否校验图片转存结果，
+> 当为 true 时，如果出现图片转存失败，则会返回错误，消息不会发送。**默认为 false**。
+
+**默认 false 的含义**：图片转存失败时，消息**照样发出去**，只是图不显示，
+而且 API 不报错。这就是「卡片有、图没有、还没日志」的原因。
+
+### 改法
+
+`send-out` 的键盘路径从 `bot.sendMarkdown` 改成 `bot.send`（前者不透传这个字段）：
+
+```js
+const hasImage = /!\[[^\]]*\]\(/.test(chunk);
+await bot.send({
+  target,
+  msgType: 2,
+  markdown: { content: chunk },
+  keyboard,
+  extra: hasImage ? { force_verify_image_resource: true } : undefined,
+});
+```
+
+**只在正文含图片时开** —— 否则图片一转存失败，整条卡片（含文字和按钮）都发不出去。
+
+现在图片失败会直接报错，能看见原因。
+
+### 同时修：检测里的 mock
+
+`bot.send` 收的是 `{ markdown: { content } }`，但检测里的 mock 只读 `p.content`，
+导致 `dice-direct` 误报「没发出任何卡片」。改成 `p.content ?? p.markdown?.content`。
+
+### 新增检测
+
+- 第 75 项 `image-verify`：`send-out` 必须透传 `force_verify_image_resource`，
+  且要按「正文含图片」条件开关
+- **共 75 项全通**
 ## 1.4.1 (2026-12-13)
 
 ### `existsSync is not defined` —— 同类坑第 3 次
