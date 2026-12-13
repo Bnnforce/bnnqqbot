@@ -3375,6 +3375,49 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 84. client.js 里用到的 imqb-* 类必须在 CSS 里定义 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    const problems66 = [];
+
+    // ① 提取 CSS 里定义的类（只在 installStyles 的模板字符串区域里找）
+    const cssBlocks = [...src.matchAll(/const [A-Z_]+_CSS = `([\s\S]*?)`;/g)].map((m) => m[1]);
+    const defined = new Set();
+    for (const block of cssBlocks) {
+      for (const m of block.matchAll(/\.(imqb-[A-Za-z0-9_-]+)/g)) defined.add(m[1]);
+    }
+
+    // ② 提取 JSX 里静态使用的类（className: "imqb-xxx" 或 "imqb-xxx imqb-yyy"）
+    const used = new Set();
+    for (const m of src.matchAll(/className: "([^"]*imqb-[^"]*)"/g)) {
+      for (const token of m[1].split(/\s+/)) {
+        if (/^imqb-[A-Za-z0-9_-]+$/.test(token)) used.add(token);
+      }
+    }
+    // 动态拼接里的类名（"imqb-badge " + ...）：只取静态部分
+    for (const m of src.matchAll(/className: "([^"]*imqb-[^"]*)"\s*\+/g)) {
+      for (const token of m[1].split(/\s+/)) {
+        if (/^imqb-[A-Za-z0-9_-]+$/.test(token)) used.add(token);
+      }
+    }
+
+    // ③ 对比
+    for (const cls of used) {
+      if (!defined.has(cls)) problems66.push(cls + ' 在 JSX 里用了但 CSS 没定义');
+    }
+
+    if (problems66.length === 0) {
+      pass('client-classes', used.size + ' 个 imqb 类全部有样式');
+    } else {
+      fail('client-classes', problems66.slice(0, 3).join(' | '));
+    }
+  } catch (error) {
+    fail('client-classes', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

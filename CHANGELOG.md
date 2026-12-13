@@ -1,3 +1,35 @@
+## 1.7.0 (2026-12-13) — Tab 圆角 + 任务中心 UI 修复
+
+### ① Tab 栏圆角
+
+之前只设了 `background` + `backdrop-filter`，没设 `border-radius`，
+所以是一条直角灰带。现在 `border-radius: 16px` + `border: 0.5px`，
+整条是圆角胶囊。
+
+### ② 任务中心 UI 损坏
+
+**根因**：`BnnTasksSection` 用的是旧类名（`imqb-task-list` / `imqb-task` / `imqb-task-badge`），
+而 1.6.7 重写 CSS 时用的是新类名（`imqb-list` / `imqb-row` / `imqb-badge`）。
+
+→ 类名对不上 → 任务列表退化成浏览器默认的圆点 `<ul>`。
+
+修：把 `BnnTasksSection` 的类名全部对齐到 `row` / `badge` 那套。
+
+### 新增检测 client-classes
+
+**这个检测一次性抓出了 3 个裸类**：
+
+- `imqb-mgmt`
+- `imqb-mgmt-head`
+- `imqb-conn-word`
+
+规则：JSX 里用到的每个 `imqb-*` 类，必须在 `*_CSS` 模板字符串里有对应定义。
+
+现在 **149 个类全部有样式**，不会再出现「类名写了但没样式」的裸奔。
+
+### 检测总数
+
+**83 项全过。**
 ## 1.6.9 (2026-12-13) — 白屏修复
 
 ### 事故
