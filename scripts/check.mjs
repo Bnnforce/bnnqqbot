@@ -2491,6 +2491,57 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 68. 结构字段与官方文档一致（多传字段会被静默忽略或导致异常） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems50 = [];
+
+    // ① 按钮字段：官方 msg-btn.md 只有 id / render_data / action
+    const { cmdButton, navButton } = await import(j(ROOT, 'lib/base/play/card.js'));
+    const cb = cmdButton({ text: '签到', action: 'cmd:/签到', style: 1 });
+    const nb = navButton({ text: '看积分', cmd: '/积分', style: 0 });
+
+    for (const [name, btn] of [['cmdButton', cb], ['navButton', nb]]) {
+      const extra = Object.keys(btn).filter((k) => !['id', 'render_data', 'action'].includes(k));
+      // group_id 是历史遗留（官方 button 结构里没有），多传会被忽略
+      if (extra.length > 0) problems50.push(name + ' 有多余字段：' + extra.join(','));
+      // render_data 三件套
+      for (const f of ['label', 'visited_label', 'style']) {
+        if (!(f in (btn.render_data || {}))) problems50.push(name + ' 缺 render_data.' + f);
+      }
+      // action 必填项
+      if (!btn.action || typeof btn.action.type !== 'number') problems50.push(name + ' 缺 action.type');
+      if (!btn.action.unsupport_tips) problems50.push(name + ' 缺 unsupport_tips（官方必填）');
+      if (!btn.action.permission || typeof btn.action.permission.type !== 'number') {
+        problems50.push(name + ' 缺 action.permission.type');
+      }
+    }
+
+    // ② 键盘结构：官方只有 content.rows
+    const { playKeyboard } = await import(j(ROOT, 'lib/base/play/card.js'));
+    const kb = playKeyboard([{ text: 'a', action: 'cmd:/签到' }]);
+    if (!kb.content || !Array.isArray(kb.content.rows)) problems50.push('键盘缺 content.rows');
+    if (Object.keys(kb).some((k) => k !== 'content')) problems50.push('键盘有多余顶层字段');
+
+    // ③ 官方接口参数不能多传
+    const apiSrc = readFileSync(j(ROOT, 'lib/base/qq-api.js'), 'utf8');
+    // batch_remove_members 官方只要 member_openids
+    if (/batch_remove_members[\s\S]{0,400}reject_reason/.test(apiSrc)) {
+      problems50.push('batch_remove_members 多传了 reject_reason');
+    }
+    // /members 官方只接受 cursor
+    if (/groupMembers[\s\S]{0,300}query\.limit/.test(apiSrc)) {
+      problems50.push('groupMembers 多传了 limit');
+    }
+
+    if (problems50.length === 0) pass('official-fields', '按钮/键盘/接口参数与官方文档一致');
+    else fail('official-fields', problems50.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('official-fields', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

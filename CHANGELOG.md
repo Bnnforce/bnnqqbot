@@ -1,3 +1,70 @@
+## 1.3.2 (2026-12-13) — 官方文档自查：三个字段问题
+
+按「是否都照官方文档实现」逐项核对，发现三处不符。
+
+### ① 按钮里多传了 `group_id`（关键）
+
+官方 `msg-btn.md` 的 button 结构只有三个字段：
+
+```json
+{ "id": "...", "render_data": {...}, "action": {...} }
+```
+
+**没有 `group_id`**。我们一直在每个按钮里塞：
+
+```js
+group_id: 'play'   // ← 官方结构里不存在
+```
+
+注释还写着「只在 action.type=1 时有效」—— 但官方文档通篇没有这个字段，
+属于**凭记忆写的**，不是从文档来的。
+
+多传字段轻则被忽略，重则导致整条 keyboard 被拒 —— 这和「按钮点了没反应」
+高度相关。已删除。
+
+现在生成的按钮：
+
+```json
+{
+  "id": "play-cmd--签到",
+  "render_data": { "label": "签到", "visited_label": "签到", "style": 1 },
+  "action": {
+    "type": 1,
+    "permission": { "type": 2 },
+    "data": "{\"t\":\"cmd\",\"c\":\"/签到\"}",
+    "unsupport_tips": "当前版本不支持这个操作，请升级 QQ"
+  }
+}
+```
+
+### ② `batch_remove_members` 多传 `reject_reason`
+
+官方请求体只有 `member_openids`（单次最多 20 个）。我们多传了 `reject_reason`。
+已删除（参数保留在函数签名里但不再塞进 body）。
+
+### ③ `groupMembers` 多传 `limit`
+
+官方 `/v2/groups/{group_openid}/members` 只接受 `cursor`，没有 `limit`。已删除。
+
+### 核对通过的部分
+
+| 项 | 结果 |
+|---|---|
+| `msg_type` 0/2/7/8 | ✓ 与文档一致 |
+| `content` 与 `markdown` 互斥 | ✓ 没同时传 |
+| `event_id` 用外层 packet id | ✓ 支持 INTERACTION_CREATE 等 |
+| `msg_seq` 去重 | ✓ SDK 自动生成（`resolveReplyMsgSeq`） |
+| `action.permission.type` | ✓ 2=所有人 |
+| `unsupport_tips` 必填 | ✓ 都带 |
+| `render_data` 三件套 | ✓ |
+| 键盘 `content.rows` | ✓ 每行 ≤5 |
+| 群信息/成员/菜单/入群审批/禁言/撤回 路径 | ✓ 全部对上 |
+
+### 新增检测
+
+- 第 68 项 `official-fields`：按钮不能有官方结构外的字段、
+  `render_data`/`action` 必填项齐全、键盘结构、接口参数不许多传
+- **共 68 项全通过**
 ## 1.3.1 (2026-12-13)
 
 ### 根治「改了代码不生效」
