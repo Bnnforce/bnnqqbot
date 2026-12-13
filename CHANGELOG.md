@@ -1,3 +1,67 @@
+## 1.7.2 (2026-12-13) — 模块区增强
+
+### 用户要的
+
+> 模块的启停没有任何提示 / 模块做的东西太少 / 不知道模块目录 / 不支持文件安装 /
+> 不知道模块有没有正常运行 / 不知道作者 —— 是不是没有模块标准
+
+### 模块标准（本来就有，只是 UI 没显示）
+
+`module.prop` 的完整字段：
+
+```ini
+id=mem-memory
+name=群记忆
+version=1.0.0
+apiVersion=1
+description=群记忆读写：/记住 记一条，/记忆 按关键词查
+author=Bnnforce
+```
+
+**之前的问题**：`loader` 只把 `id/name/version` 放进 `loaded`，
+`author` / `description` / `path` 解析了但没传出来，所以 UI 看不到。
+
+### 改
+
+**① 后端透传完整元数据**
+
+`loader.js` 的 `loaded.push` 加 `author` / `description` / `path` / `dir` / `apiVersion`；
+`modules.list` RPC 返回这些字段；`admin.status` 加 `moduleRoot`。
+
+**② 模块卡显示**
+
+```
+群记忆  mem-memory  v1.0.0  by Bnnforce  ● 运行中
+群记忆读写：/记住 记一条，/记忆 按关键词查
+/storage/emulated/0/DSH/Bot/modules/mem-memory
+```
+
+| 元素 | 之前 | 现在 |
+|---|---|---|
+徽章 | 启用 / 停用 | **运行中 / 加载失败 / 已停用** |
+作者 | 无 | `by Bnnforce` |
+描述 | 无 | 一行说明 |
+路径 | 无 | 模块所在目录 |
+
+**③ 启停提示**
+
+点「停用」后立刻出提示条：
+
+```
+✅ 已停用 mem-memory（重启 DSH 后生效）
+```
+
+失败也一样：`❌ 操作失败：<原因>`
+
+**④ 模块目录**
+
+模块区顶部显示实际目录（从 `admin.status` 的 `moduleRoot` 拿，不写死）。
+
+### 还没做
+
+**文件安装**。需要一个上传 RPC + 解压/校验逻辑，这轮没做。
+
+**记忆 Tab 统一**。`BnnDataSection` 还是内联样式，和旁边的模块/任务卡不一致。
 ## 1.7.1 (2026-12-13) — 官方连接区也统一到新设计
 
 ### 问题
