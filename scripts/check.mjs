@@ -2398,6 +2398,51 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 66. 内置模块能随插件升级（版本比较 + 实际覆盖） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync, writeFileSync: wf, readFileSync: rf, existsSync: ex2, rmSync: rm2 } = await import('node:fs');
+    const os = await import('node:os');
+    const problems48 = [];
+
+    const { autoInstallBuiltinModules, readModuleVersion, compareVersion, modulesRootOf } = await import(j(ROOT, 'lib/modules/index.js'));
+
+    // ① readModuleVersion 必须真能读到（曾经因为忘了 import readFileSync
+    //    被 catch 静默吞掉，永远返回空，导致升级永远不触发）
+    const realVer = readModuleVersion(j(ROOT, 'modules/play-hub/module.prop'));
+    if (!/^\d+\.\d+\.\d+/.test(realVer)) problems48.push('readModuleVersion 读不到版本：' + JSON.stringify(realVer));
+    // ② 版本比较
+    if (compareVersion('1.0.0', '0.0.1') !== 1) problems48.push('版本比较错（1.0.0 vs 0.0.1）');
+    if (compareVersion('1.0.0', '1.0.0') !== 0) problems48.push('版本比较错（相等）');
+    if (compareVersion('1.0.0', '2.0.0') !== -1) problems48.push('版本比较错（更小）');
+
+    // ③ 端到端：旧版本必须被覆盖
+    const ws = mkdtempSync(j(os.tmpdir(), 'bnn-upg-'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    autoInstallBuiltinModules({ workspace: ws, logger: quiet });
+    const modRoot = modulesRootOf(ws);
+    const target = j(modRoot, 'play-hub');
+    if (!ex2(target)) problems48.push('首次安装没落地 play-hub');
+    else {
+      // 把本地版本改低 + 代码换成假的
+      const propFile = j(target, 'module.prop');
+      wf(propFile, rf(propFile, 'utf8').replace(/version=.*/, 'version=0.0.1'));
+      wf(j(target, 'index.mjs'), '// 旧代码');
+      const out = autoInstallBuiltinModules({ workspace: ws, logger: quiet });
+      if (!(out.updated >= 1)) problems48.push('旧版本没被升级（updated=' + (out.updated ?? 0) + '）');
+      if (rf(j(target, 'index.mjs'), 'utf8') === '// 旧代码') problems48.push('index.mjs 没被覆盖');
+      if (!ex2(j(target, 'module.prop.bak-0.0.1'))) problems48.push('升级没留备份');
+    }
+    try { rm2(ws, { recursive: true, force: true }); } catch {}
+
+    if (problems48.length === 0) pass('module-upgrade', '版本比较正确、旧模块会被升级并留备份');
+    else fail('module-upgrade', problems48.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('module-upgrade', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

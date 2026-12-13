@@ -1,3 +1,63 @@
+## 1.3.0 (2026-12-13) — 模块更新终于能生效了
+
+### 根因：内置模块永远不更新
+
+插件跑的不是包里的 `modules/`，而是 `{Bot}/modules/`（用户可改的副本）。
+
+`autoInstallBuiltinModules` 原来的规则是：
+
+```js
+if (existsSync(dst)) { skipped += 1; continue; }   // 存在就跳过
+```
+
+理由写着「用户可能改过，不能冲掉」。**后果是所有内置模块的升级永远到不了磁盘** ——
+我改了 `play-hub` 的按钮样式、改了 `play-dice` 的掷骰逻辑，
+`node_modules` 里都是新的，但实际加载的 `Bot/modules/play-hub` 还是昨天的。
+
+表现就是：**改代码 → 重启 → 还是老样子**。
+
+### 改法
+
+按版本比较：
+
+| 情况 | 动作 |
+|---|---|
+| 目标不存在 | 安装 |
+| 内置版本 > 本地版本 | **升级**（`module.prop` 备份成 `.bak-<旧版本>`） |
+| 版本相同或更低 | 跳过（尊重用户改动） |
+
+升级只覆盖 `module.prop` 和 `index.mjs`，**不碰 `_state.json` 等数据文件**。
+
+### 又踩了同一类坑
+
+写 `readModuleVersion()` 时忘了 import `readFileSync`，
+`try/catch` 把 `ReferenceError` 静默吞掉 → 永远返回空串 → 升级永远不触发。
+
+这和 `accessFileSig`（1.1.8）一模一样：**用了没导入的符号，catch 掩盖了错误**。
+
+已改：`catch` 里只忽略 `ENOENT`，其它异常打 warn。
+
+### 实测
+
+```
+首次安装 copied: 20 skipped: 0
+[info] [模块] 升级内置模块 play-hub：0.0.1 → 1.0.0
+第二次 updated: 1 skipped: 19
+版本现在是: 1.0.0
+index.mjs 被覆盖: true
+备份存在: true
+```
+
+### 已同步到生产
+
+`Bot/modules/` 下的 20 个模块已手动同步到最新（40 个文件），
+版本与仓库一致。所以 `play-hub` 现在是 12 个 `style:1` + 12 个回调按钮。
+
+### 新增检测
+
+- 第 66 项 `module-upgrade`：`readModuleVersion` 真能读到版本（防再忘 import）、
+  版本比较三条、端到端升级并留备份
+- **共 66 项全通过**
 ## 1.2.2 (2026-12-13)
 
 ### 加按钮类型诊断
