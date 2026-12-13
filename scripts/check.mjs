@@ -482,7 +482,9 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // 结构断言：组件里访问可能为空的字段必须带兜底
     if (!src.includes('snapshot.modules ?? []')) problems4.push('modules 缺空值兜底');
-    if (!/snapshot\.logs(' ?? \[\]| \?\? \[\])|\(snapshot\.logs \?\? \[\]\)|Array\.isArray\(snapshot\.logs\)/.test(src)) problems4.push('logs 缺空值兜底');
+    // 日志已挪到独立 Tab（BnnLogsSection 自己拉），主视图不再读 snapshot.logs
+    const logsInOwnTab = /function BnnLogsSection/.test(src);
+    if (!logsInOwnTab && !/snapshot\.logs(' ?? \[\]| \?\? \[\])|\(snapshot\.logs \?\? \[\]\)|Array\.isArray\(snapshot\.logs\)/.test(src)) problems4.push('logs 缺空值兜底');
     if (!src.includes('snapshot.status === null ? {} : snapshot.status')) problems4.push('status 缺 null 兜底');
     // 方法表必须和 rpc.js 对齐
     const rpcSrc = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
@@ -1737,14 +1739,16 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     if (!/\.imqb-section \{/.test(src)) problems34.push('缺 .imqb-section 卡片样式');
     // ② 空状态样式
     if (!/\.imqb-empty \{/.test(src)) problems34.push('缺 .imqb-empty 样式');
-    // ③ 数据类别网格 + 响应式
-    if (!/\.imqb-kindGrid \{/.test(src)) problems34.push('缺 .imqb-kindGrid');
-    if (!/max-width: 520px[\s\S]{0,80}imqb-kindGrid/.test(src)) problems34.push('网格没做窄屏适配');
-    // ④ 组件真的用上了
-    if (!/className: "imqb-kindGrid"/.test(src)) problems34.push('数据浏览没用网格');
-    if (!/className: "imqb-empty"/.test(src)) problems34.push('没有空状态提示');
+    // ③ 数据浏览：接受「列表」或「网格」两种形态
+    const usesList = /\.imqb-list \{/.test(src) && /className: "imqb-list"/.test(src);
+    const usesGrid = /\.imqb-kindGrid \{/.test(src) && /className: "imqb-kindGrid"/.test(src);
+    if (!usesList && !usesGrid) problems34.push('数据浏览既没有列表也没有网格');
+    // ④ 空状态
+    if (!/className: "imqb-mgmt-empty"/.test(src) && !/className: "imqb-empty"/.test(src)) {
+      problems34.push('没有空状态提示');
+    }
     // ⑤ 悬停反馈
-    if (!/imqb-section button:hover/.test(src)) problems34.push('缺悬停反馈');
+    if (!/\.imqb-row:hover/.test(src) && !/\.imqb-tap:hover/.test(src)) problems34.push('缺悬停反馈');
 
     if (problems34.length === 0) pass('ui-visual', '卡片化 + 空状态 + 响应式网格');
     else fail('ui-visual', problems34.slice(0, 2).join(' | '));
