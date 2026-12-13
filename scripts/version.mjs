@@ -2,11 +2,14 @@
 /**
  * 版本号单一来源同步
  *
- * 唯一的版本来源是 package.json 的 version。客户端 bundle 里的
- * PLUGIN_VERSION 是构建期常量（官方同样做法：src/client/plugin-version.ts
- * 由构建器从 package.json 内联），此处用脚本代替构建器，保证两边不会漂移。
+ * 唯一的版本来源是 package.json 的 version。三处需要保持一致：
+ *   · lib/client.js  的 PLUGIN_VERSION（面板显示）
+ *   · lib/index.js   的 export const version（插件元数据）
+ *   · package.json   （唯一来源）
  *
- *   node scripts/version.mjs          写入（prepack 自动跑）
+ * 官方做法是构建期内联常量，这里没有构建器，用脚本代替。
+ *
+ *   node scripts/version.mjs          写入
  *   node scripts/version.mjs --check  只校验，不一致时退出码 1
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -14,10 +17,11 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PACKAGE = resolve(ROOT, 'package.json');
 const CLIENT = resolve(ROOT, 'lib/client.js');
 const INDEX = resolve(ROOT, 'lib/index.js');
-const PACKAGE = resolve(ROOT, 'package.json');
-const PATTERN = /(const PLUGIN_VERSION = ")([^"]*)(";)/;
+
+const CLIENT_PATTERN = /(const PLUGIN_VERSION = ")([^"]*)(";)/;
 const INDEX_PATTERN = /(export const version = ')([^']*)(';)/;
 
 const check = process.argv.includes('--check');
@@ -28,24 +32,40 @@ if (typeof version !== 'string' || version.length === 0) {
   process.exit(1);
 }
 
-const source = readFileSync(CLIENT, 'utf8');
-const match = PATTERN.exec(source);
-if (match === null) {
-  console.error('version: lib/client.js 未找到 PLUGIN_VERSION 常量');
-  process.exit(1);
+/** 读文件并取出当前版本；找不到常量时报错退出。 */
+function readCurrent(file, pattern, label) {
+  const src = readFileSync(file, 'utf8');
+  const m = pattern.exec(src);
+  if (m === null) {
+    console.error('version: ' + label + ' 里找不到版本常量');
+    process.exit(1);
+  }
+  return { src, current: m[2] };
 }
 
-const current = match[2];
-if (current === version) {
-  console.log(`version: 一致（${version}）`);
+const client = readCurrent(CLIENT, CLIENT_PATTERN, 'lib/client.js');
+const index = readCurrent(INDEX, INDEX_PATTERN, 'lib/index.js');
+
+const drift = [];
+if (client.current !== version) drift.push('lib/client.js=' + client.current);
+if (index.current !== version) drift.push('lib/index.js=' + index.current);
+
+if (drift.length === 0) {
+  console.log('version: 一致（' + version + '）');
   process.exit(0);
 }
 
 if (check) {
-  console.error(`version: 不一致 —— package.json=${version}, lib/client.js=${current}`);
+  console.error('version: 不一致 —— package.json=' + version + ', ' + drift.join(', '));
   console.error('       运行 node scripts/version.mjs 同步');
   process.exit(1);
 }
 
-writeFileSync(CLIENT, source.replace(PATTERN, `$1${version}$3`), 'utf8');
-console.log(`version: 已同步 lib/client.js → ${version}`);
+if (client.current !== version) {
+  writeFileSync(CLIENT, client.src.replace(CLIENT_PATTERN, '$1' + version + '$3'), 'utf8');
+  console.log('version: 已同步 lib/client.js → ' + version);
+}
+if (index.current !== version) {
+  writeFileSync(INDEX, index.src.replace(INDEX_PATTERN, '$1' + version + '$3'), 'utf8');
+  console.log('version: 已同步 lib/index.js → ' + version);
+}
