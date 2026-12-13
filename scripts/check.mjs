@@ -3271,6 +3271,59 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 82. LLM 接线：resolveRoute 不能传 null、callText 两种签名都要能用 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { readdirSync: rd11, readFileSync: rf11, statSync: st11 } = await import('node:fs');
+    const problems64 = [];
+
+    // ① 全库不能出现 resolveRoute(null
+    const walk = (dir, out = []) => {
+      for (const n of rd11(dir)) {
+        const p = j(dir, n);
+        if (n === 'node_modules' || n === 'vendor') continue;
+        if (st11(p).isDirectory()) walk(p, out);
+        else if ((n.endsWith('.js') || n.endsWith('.mjs')) && n !== 'client.js') out.push(p);
+      }
+      return out;
+    };
+    const files = [...walk(j(ROOT, 'lib')), ...walk(j(ROOT, 'modules'))];
+    for (const f of files) {
+      const src = rf11(f, 'utf8');
+      if (/resolveRoute\(\s*null/.test(src)) {
+        problems64.push(f.replace(ROOT + '/', '') + ' 调 resolveRoute(null)（应传 llm 实例）');
+      }
+    }
+
+    // ② callText 必须同时支持 callText(p) 和 callText(deps, p)
+    const { callText } = await import(j(ROOT, 'lib/base/llm.js'));
+    const mockLlm = {
+      async *stream(opts) {
+        yield { type: 'text-delta', text: 'x' };
+      },
+      async listProviders() { return [{ id: 'p', models: [{ id: 'm' }] }]; },
+    };
+    const a = await callText({ llm: mockLlm, provider: 'p', model: 'm', user: 'hi' });
+    if (a && a.error === 'NO_LLM') problems64.push('callText(p) 拿不到 llm');
+    const b = await callText({ llm: mockLlm, dataRoot: '/tmp' }, { prompt: 'hi' });
+    if (b && b.error === 'NO_LLM') problems64.push('callText(deps, p) 拿不到 llm（chronicle 等会全废）');
+
+    // ③ base.generateText 必须存在且是走 svc 的
+    const idxSrc = rf11(j(ROOT, 'lib/index.js'), 'utf8');
+    if (!/base\.generateText\s*=/.test(idxSrc)) problems64.push('lib/index.js 没注入 generateText');
+    if (/resolveRoute\(null/.test(idxSrc)) problems64.push('generateText 里 resolveRoute 传了 null');
+
+    if (problems64.length === 0) {
+      pass('llm-wiring', 'resolveRoute 传实例、callText 双签名、generateText 已注入');
+    } else {
+      fail('llm-wiring', problems64.slice(0, 2).join(' | '));
+    }
+  } catch (error) {
+    fail('llm-wiring', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

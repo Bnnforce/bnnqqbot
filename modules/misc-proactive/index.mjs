@@ -63,9 +63,15 @@ export default {
   register(ctx) {
     /** 用模型生成一句主动发言；不可用时返回空串 */
     async function generateLine(gid) {
-      if (typeof ctx.base.generateText !== 'function') return '';
+      if (typeof ctx.base.generateText !== 'function') {
+        ctx.base.diag?.('proactive.no-generateText', { gid });
+        return '';
+      }
       const sample = todaySample({ base: ctx.base }, gid);
-      if (!sample) return '';
+      if (!sample) {
+        ctx.base.diag?.('proactive.no-sample', { gid });
+        return '';
+      }
       const hour = shanghaiHour();
       const period = hour < 11 ? '上午' : hour < 14 ? '中午' : hour < 18 ? '下午' : hour < 22 ? '晚上' : '深夜';
 
@@ -99,8 +105,17 @@ export default {
         maxTokens: 80,
         source: 'qqbot-bnn:proactive',
       });
-      if (!r || r.ok !== true) return '';
-      return String(r.text || '').trim().replace(/^["'「『]|["'」』]$/g, '').slice(0, 60);
+      if (!r || r.ok !== true) {
+        ctx.base.diag?.('proactive.gen-fail', { gid, error: r?.error ?? 'unknown' });
+        return '';
+      }
+      const text = String(r.text || '').trim().replace(/^["'「『]|["'」』]$/g, '').slice(0, 60);
+      if (!text) {
+        ctx.base.diag?.('proactive.gen-empty', { gid });
+        return '';
+      }
+      ctx.base.diag?.('proactive.gen-ok', { gid, text });
+      return text;
     }
 
     /** 挑最近活跃的群（按历史文件修改时间判断，比 roam 字段可靠） */
@@ -133,11 +148,13 @@ export default {
             // ② 每个群每天最多 1 次
             if (roam && String(roam.date || '') === today && Number(roam.dailyProactive || 0) > 0) continue;
 
-            // ③ 说一句：有模型就基于今天群聊内容生成，没有就退回固定话术
-            let text = '';
-            const used = await generateLine(gid);
-            if (used) text = used;
-            if (!text) text = '有人在吗 👀';
+            // ③ 说一句：必须由模型基于今天的群聊生成。
+            //    生成失败就不发 —— 不发比发一句没用的话好。
+            const text = await generateLine(gid);
+            if (!text) {
+              ctx.base.diag?.('proactive.skip', { gid, why: '生成失败，本次不发' });
+              continue;
+            }
             const r = await ctx.base.sendProactive({ scope: 'group', targetId: gid, text, tag: 'proactive' });
             if (!r || r.ok !== true) continue;
 
