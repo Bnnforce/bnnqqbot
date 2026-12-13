@@ -180,11 +180,17 @@ export default {
         }
 
         // 记录拿到的引用，排查"卡片没图"时看这条
-        ctx.logger?.info?.('[来张图] 上传成功 url=' + String(up.url).slice(0, 80) + ' id=' + String(up.imageId || ''));
+        ctx.base.diag?.('image.upload-ok', {
+          url: String(up.url).slice(0, 100),
+          imageId: String(up.imageId || ''),
+          bytes: String(up.url).length,
+        });
 
         const sent = await ctx.base.play.sendCard(c, {
           title: '🖼️ 来张图',
-          body: '![](' + up.url + ')',
+          // 图片语法：![说明 #宽px](url)。
+          // 空说明 ![](...) 实测平台不渲染（卡片只剩标题和按钮）。
+          body: '![来张图 #480px](' + up.url + ')',
           buttons: [
             { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },
