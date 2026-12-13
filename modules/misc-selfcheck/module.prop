@@ -1,0 +1,5 @@
+id=misc-selfcheck
+name=自检
+version=1.0.0
+description=运行时自检：数据/命令/任务/模型/权限
+author=bnn

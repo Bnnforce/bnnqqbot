@@ -19,6 +19,15 @@ const NODE_BIN = process.env.NODE_BIN
   ?? (process.platform === 'android' ? 'node' : process.execPath);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/**
+ * 官方基线目录（可选）。
+ *
+ * 开发机上放在 <workspace>/.tmp/upstream/official，用来比对「有没有偏离官方实现」。
+ * 用户环境没有这个目录 —— 相关检测会 skip 而不是 fail。
+ * 可以用 DSH_OFFICIAL_BASELINE 覆盖。
+ */
+const OFFICIAL_BASELINE = process.env.DSH_OFFICIAL_BASELINE
+  || resolve(ROOT, '..', '..', '.tmp', 'upstream', 'official');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 const results = [];
@@ -288,7 +297,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     if (res.status === 0) {
       const line = out.split('\n').find((l) => l.includes('官方文件')) ?? '';
       pass('official', (line.trim() || '基线审计通过').replace(/^✓\s*\S+\s*/, ''));
-    } else if (!existsSync('/storage/emulated/0/DSH/.tmp/upstream/official')) {
+    } else if (!existsSync(OFFICIAL_BASELINE)) {
       // 没有基线目录时跳过（不阻塞日常开发）
       pass('official', '跳过（无官方基线目录）');
     } else {
@@ -615,7 +624,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
 /* ── 26. 官方配置默认值一致性（改默认值 = 改行为） ── */
 {
-  const baseline = '/storage/emulated/0/DSH/.tmp/upstream/official/lib/config.js';
+  const baseline = join(OFFICIAL_BASELINE, 'lib', 'config.js');
   if (!existsSync(baseline)) {
     pass('config-defaults', '跳过（无官方基线）');
   } else {
@@ -662,7 +671,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
 /* ── 27. 官方中间件层完整性 + 相对顺序 ── */
 {
-  const baseline = '/storage/emulated/0/DSH/.tmp/upstream/official/lib/gateway/middleware-setup.js';
+  const baseline = join(OFFICIAL_BASELINE, 'lib', 'gateway', 'middleware-setup.js');
   if (!existsSync(baseline)) {
     pass('mw-order', '跳过（无官方基线）');
   } else {
@@ -2485,7 +2494,11 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     // ② 找出 workspace 的 Bot/modules，逐个比对内置模块
     let botMods = '';
-    for (const ws of ['/storage/emulated/0/DSH', j(ROOT, '..', '..')]) {
+    // 优先从仓库位置反推工作区（<ws>/repos/<name> → <ws>）。
+    // 不能用 DSH_WORKSPACE：那个环境变量在沙盒里指向 ~/.dsh/workspaces，
+    // 里面有一份**旧的模块副本**，比错了目录会报一堆假的不一致（实测 5 个）。
+    const wsCandidates = [resolve(ROOT, '..', '..')].filter(Boolean);
+    for (const ws of wsCandidates) {
       if (ex(j(ws, 'Bot', 'modules'))) { botMods = j(ws, 'Bot', 'modules'); break; }
     }
     if (!botMods) {
@@ -3087,7 +3100,9 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const { existsSync: ex, readdirSync: rd8, readFileSync: rf8 } = await import('node:fs');
     const problems59 = [];
 
-    const rulesDir = '/storage/emulated/0/DSH/Bot/人格/规则';
+    // 从仓库位置反推工作区（<ws>/repos/<name>），再拼 Bot/人格/规则
+    const wsRoot = resolve(ROOT, '..', '..');
+    const rulesDir = join(wsRoot, 'Bot', '人格', '规则');
     if (!ex(rulesDir)) {
       pass('rules-tools', '没有规则目录（跳过）');
     } else {

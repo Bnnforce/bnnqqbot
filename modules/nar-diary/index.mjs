@@ -82,9 +82,13 @@ function argsOf(ctx, names) {
  */
 function groupOf(ctx) {
   if (!ctx || typeof ctx !== 'object') return '';
+  // 先从平台原始消息取；取不到要**回退到拍平后的 ctx.groupId**。
+  // 原来是 `if (msg) return ...` —— 只要 message 是对象就直接返回，
+  // 里面没 groupOpenid 就返回空串，拍平后的 groupId 永远走不到
+  // （测试环境 message={} 时就误报「只能在群里」）。
   const msg = ctx.message && typeof ctx.message === 'object' ? ctx.message : null;
-  if (msg) return String(msg.groupOpenid ?? msg.groupId ?? '');
-  return String(ctx.groupId ?? ctx.peerId ?? '');
+  const fromMsg = msg ? String(msg.groupOpenid ?? msg.groupId ?? '') : '';
+  return fromMsg || String(ctx.groupId ?? ctx.peerId ?? '');
 }
 
 /**

@@ -1,0 +1,125 @@
+/**
+ * misc-selfcheck — 运行时自检
+ *
+ * 和 scripts/check.mjs 的区别：
+ *   · check.mjs 是**开发期**的 81 项代码断言，用户环境跑不了（也不需要）
+ *   · 这个是**运行期**的用户视角体检 —— 「装好了没、能不能用」
+ *
+ * 检查六项：
+ *   ① 数据目录      注册表 vs 磁盘
+ *   ② 命令表        注册了几个
+ *   ③ 定时任务      注册了几个、上次跑成没成
+ *   ④ 模型路由      provider/model 能不能解析
+ *   ⑤ 权限          主人名单有没有配
+ *   ⑥ 场景          有没有可用的场景数据
+ *
+ * @module misc-selfcheck
+ */
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** 目录里有多少条目（失败返回 -1） */
+function countIn(dir) {
+  try {
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return -1;
+    return readdirSync(dir).length;
+  } catch { return -1; }
+}
+
+export default {
+  id: 'misc-selfcheck',
+  name: '自检',
+  version: '1.0.0',
+
+  register(ctx) {
+    ctx.command({
+      name: '自检',
+      description: '运行时体检：数据/命令/任务/模型/权限',
+      async run(c) {
+        const who = String(c.senderId ?? '');
+        // 自检会暴露配置细节，只给主人
+        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+
+        const lines = ['**自检**', ''];
+        const icon = (ok) => (ok ? '✅' : '❌');
+
+        // ① 数据目录
+        try {
+          const dr = ctx.base.dataRoot;
+          const content = join(dr, 'content');
+          const kinds = countIn(content);
+          lines.push(icon(kinds >= 0) + ' 数据目录：' + (kinds >= 0 ? kinds + ' 类' : '不可读'));
+          if (kinds >= 0) {
+            const parts = [];
+            for (const k of ['memory', 'people', 'history', 'birthday', 'life']) {
+              const n = countIn(join(content, k));
+              if (n > 0) parts.push(k + ' ' + n);
+            }
+            if (parts.length) lines.push('　' + parts.join(' · '));
+          }
+        } catch (e) {
+          lines.push('❌ 数据目录：' + (e instanceof Error ? e.message : String(e)));
+        }
+
+        // ② 命令表
+        try {
+          const cmds = ctx.base.commands?.() ?? [];
+          const n = Array.isArray(cmds) ? cmds.length : 0;
+          lines.push(icon(n > 0) + ' 命令：' + n + ' 个');
+        } catch {
+          lines.push('⚠️ 命令表：读不到');
+        }
+
+        // ③ 定时任务
+        try {
+          const tasks = ctx.base.scheduler?.list?.() ?? [];
+          lines.push(icon(tasks.length > 0) + ' 定时任务：' + tasks.length + ' 个');
+          for (const t of tasks.slice(0, 6)) {
+            const st = t.lastResult === 'ok' ? '✅' : t.lastResult === 'fail' ? '❌' : '·';
+            const when = t.lastRunAt ? new Date(t.lastRunAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '未跑过';
+            lines.push('　' + st + ' ' + (t.label || t.id) + '（' + when + '）' + (t.lastDetail ? ' ' + String(t.lastDetail).slice(0, 30) : ''));
+          }
+        } catch {
+          lines.push('⚠️ 定时任务：读不到');
+        }
+
+        // ④ 模型路由
+        try {
+          const route = await ctx.base.llm?.resolveRoute?.(
+            ctx.base.llmService ?? null,
+            { dataRoot: ctx.base.dataRoot },
+          );
+          if (route) {
+            lines.push('✅ 模型：' + route.provider + '/' + route.model);
+          } else {
+            lines.push('❌ 模型：没有可用路由（日记/群史/回忆录会生成不出来）');
+          }
+        } catch {
+          lines.push('⚠️ 模型：解析失败');
+        }
+
+        // ⑤ 权限
+        try {
+          const owners = (ctx.base.config?.ownerIds ?? []).map(String);
+          lines.push(icon(owners.length > 0) + ' 主人：' + owners.length + ' 个');
+        } catch {
+          lines.push('⚠️ 权限：读不到');
+        }
+
+        // ⑥ 场景
+        try {
+          const list = ctx.base.scenario?.list?.() ?? [];
+          lines.push(icon(list.length > 0) + ' 场景：' + (list.length ? list.join(' / ') : '无（主动发言会缺场景描写）'));
+        } catch {
+          lines.push('⚠️ 场景：读不到');
+        }
+
+        // 汇总
+        const bad = lines.filter((l) => l.startsWith('❌')).length;
+        lines.push('');
+        lines.push(bad === 0 ? '**全部正常。**' : '**有 ' + bad + ' 项异常。**');
+        return lines.join('\n');
+      },
+    });
+  },
+};
