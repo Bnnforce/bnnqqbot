@@ -19,6 +19,77 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.3 (2026-12-14) — 修复文件锁路径 bug（proactive 发不出去的元凶）
+
+### 用户现象
+
+群里发 `/主动`，回「已触发。结果：主动说了 0 个群」。
+
+### 真根因：`withLock` 收到了标识符而不是文件路径
+
+```js
+// roam.js —— 错的
+return withLock('roam:' + gid, async () => { ... });
+```
+
+`withLock(target)` 的 `target` 必须是**被保护的文件路径**，因为锁文件 = `dirname(target) + "/." + basename(target) + ".lock"`。
+
+传字符串 `"roam:xxx"` 之后：
+
+```
+dirname("roam:xxx") = "."        ← 当前工作目录
+basename("roam:xxx") = "roam:xxx"
+锁文件 = "./.roam:xxx.lock"
+```
+
+于是锁文件建在**进程 CWD** 里。DSH 运行时 CWD 是工作区（可写）所以没暴露，
+但脚本环境或 CWD 不可写时直接 `EPERM` → `updateRoam` 被 try/catch 吞掉返回 null →
+**漫游状态永远写不进去** → `dailyProactive` 卡在 1 → proactive 判定「今天已发过」→ 永远不发。
+
+### 同类错误一共 4 处
+
+| 文件 | 错误写法 |
+|---|---|
+`kinds/roam.js` | `withLock('roam:' + gid, ...)` |
+`kinds/events.js` | `withLock('events:' + uid, ...)` |
+`data/module-data.js` | `withLock('module:' + id + ':' + key, ...)` |
+`data/module-data.js` | `withLock('module-file:' + id + ':' + path, ...)` |
+
+**全部改成传真实文件路径。**
+
+`module-data.lock(key)` 需要虚拟锁文件，用 `resolveInside('state-' + sanitizeKey(key) + '.json')`；
+新增 `sanitizeKey()` 把任意 key 压成安全文件名。
+
+### 修复验证
+
+```
+重置前: {"date":"2026-12-14","daily":1}
+updateRoam 返回: {"ok":true}
+重置后: {"date":"","daily":0}
+✅ 修复成功
+```
+
+### 全任务回归
+
+```
+✅ birthday-auto    发出 0 | 祝福 0 群，跳过 0
+✅ relation-dims    发出 0 | 补算 2 个群，11 对关系
+✅ proactive        发出 1 | 主动说了 1 个群      ← 修好了
+✅ roam-scheduler   发出 0 | 逛了 0 个群，跳过 1（interval）
+✅ weekly-report    发出 0 | 生成 2 个群的周报
+✅ life-stream      发出 0 | 写入 0 条，跳过 1 群
+✅ play-checkin.gc  发出 0 | 清理 0 条超 90 天未签记录
+```
+
+### 这个 bug 的危害
+
+它不只影响 proactive，所有走 `withLock` 的读写都会静默失效：
+
+- 漫游状态写不进去（proactive / roam 配额全乱）
+- 事件写不进去（`write_event` 的旅行/考试记录）
+- 模块数据 `update()` 写不进去（心跳计数、自动状态）
+
+**全部是「看着成功，实际没写」** —— 这类问题最难查。
 ## 2.1.2 (2026-12-14) — 全任务端到端验证 + 自检加发送链路
 
 ### 端到端测试结果（7 个任务全部无抛错）
