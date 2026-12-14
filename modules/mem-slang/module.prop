@@ -4,3 +4,4 @@ version=1.0.0
 apiVersion=1
 description=群内黑话查看与添加：/黑话 列已确认黑话，/黑话加 <词> <释义> 仅主人；提供 read_group_slang 工具
 author=Bnnforce
+builtin=true

@@ -4,3 +4,4 @@ version=1.0.0
 apiVersion=1
 description=群友小传查看：/小传 [@某人 或 名字]，提供 read_people_memo 工具
 author=Bnnforce
+builtin=true

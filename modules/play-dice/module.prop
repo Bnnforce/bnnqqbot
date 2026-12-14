@@ -4,3 +4,4 @@ version=1.0.0
 apiVersion=1
 description=掷骰子，支持 2d6 / d20 / 3d10+2，每天有次数限制
 author=Bnnforce
+builtin=true

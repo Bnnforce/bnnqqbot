@@ -3,3 +3,4 @@ name=去年今天
 version=1.0.0
 description=从长期存档里翻出同月同日的历史消息
 author=bnn
+builtin=true

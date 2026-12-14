@@ -3,3 +3,4 @@ name=生日档
 version=1.0.0
 description=记录群友生日，临近时提醒
 author=bnn
+builtin=true

@@ -4,3 +4,4 @@ version=1.0.0
 apiVersion=1
 description=群记忆读写：/记住 记一条，/记忆 按关键词查；提供 read_group_memory 工具
 author=Bnnforce
+builtin=true

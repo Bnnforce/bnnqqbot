@@ -3,3 +3,4 @@ name=群内结缘
 version=1.0.0
 description=今天和群里的谁最有缘
 author=bnn
+builtin=true

@@ -4,3 +4,4 @@ version=1.0.0
 apiVersion=1
 description=和机器人猜拳，赢 +2 / 平 0 / 输 -1
 author=Bnnforce
+builtin=true

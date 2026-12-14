@@ -3,3 +3,4 @@ name=玩法中心
 version=1.0.0
 description=玩法总览、积分查询、排行榜、随机图
 author=bnn
+builtin=true

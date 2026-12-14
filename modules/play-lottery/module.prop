@@ -3,3 +3,4 @@ name=抽卡
 version=1.0.0
 description=花积分抽奖，奖池含积分与图片
 author=bnn
+builtin=true

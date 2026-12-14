@@ -4,3 +4,4 @@ version=1.0.0
 author=Bnnforce
 apiVersion=1
 description=最小模块示例：一个命令 + 一个工具
+builtin=true
