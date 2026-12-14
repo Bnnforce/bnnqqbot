@@ -1,3 +1,66 @@
+## 1.8.9 (2026-12-14) — 数据浏览器溢出，改为特异性覆盖
+
+### 症状
+
+内容框和文件列表还是往右溢出屏幕。
+
+### 前两次为什么没修好
+
+以为「后定义的规则会覆盖先定义的」，把 CSS 从 `BIND_PANEL_CSS` 挪到 `CONFIG_PANEL_CSS`。
+
+**没用。** 因为三个常量各自注入成独立 `<style>`：
+
+```
+installStyles("im-qqbot-bind-panel-styles",   BIND_PANEL_CSS)
+installStyles("im-qqbot-config-panel-styles", CONFIG_PANEL_CSS)
+installStyles("im-qqbot-pairing-styles",      PAIRING_CSS)
+```
+
+`<style>` 在 `<head>` 里的先后**取决于组件挂载顺序** —— 子组件的 effect 先于父组件跑。
+
+而 `.imqb-row` 的主定义（`justify-content: center` + `align-items: center`）
+和 `.imqb-row--stack` 的覆盖规则，**从代码顺序看不出谁赢**。
+
+### 改：靠特异性，不靠顺序
+
+```css
+.imqb-row                      → (0,1,0)
+.imqb-list > .imqb-row--stack  → (0,2,0)  ← 赢
+```
+
+所有覆盖规则都用 `.imqb-list > .imqb-row--stack` 这种两段选择器，
+不管 style 标签谁先谁后，都是它赢。
+
+### 同时补的溢出防护
+
+```css
+.imqb-list > .imqb-row { box-sizing: border-box; max-width: 100%; }
+.imqb-row--stack { padding: 14px 16px; box-sizing: border-box; }
+.imqb-row-inline { max-width: 100%; box-sizing: border-box; }
+.imqb-edit { box-sizing: border-box; width: 100%; max-width: 100%; }
+```
+
+`box-sizing: border-box` 是关键 —— 没有它，`width: 100%` 加上左右 padding 就必然溢出。
+
+### 文件名截断
+
+```css
+.imqb-row-inline .imqb-row-name {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.imqb-row-inline .imqb-badge { flex: 0 0 auto; margin-left: auto; }
+```
+
+长文件名省略号，徽章固定靠右，不再把布局撑开。
+
+### 验证
+
+```
+检测：83 项全过
+client-classes：151 个 imqb 类全部有样式
+面板渲染：全部组件执行 OK
+```
 ## 1.8.8 (2026-12-14) — 找到「组件启用失败」的真根因
 
 ### 症状
