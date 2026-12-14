@@ -130,14 +130,17 @@ export default {
       id: 'proactive',
       label: '主动说话',
       everyMs: CHECK_MS,
-      async run() {
+      async run(opts = {}) {
         if (typeof ctx.base.sendProactive !== 'function') return { detail: '缺少发送接口' };
 
-        // ① 深夜不打扰
-        const hour = shanghaiHour();
-        if (hour < 9 || hour >= 23) return { detail: '非活跃时段，跳过' };
+        // 手动触发（/主动）绕过时段和配额 —— 主人明确要求的，不该被定时器规则挡
+        const manual = opts && opts.manual === true;
 
-        const groups = activeGroups();
+        // ① 深夜不打扰（手动触发也不拦，主人自己知道几点）
+        const hour = shanghaiHour();
+        if (!manual && (hour < 9 || hour >= 23)) return { detail: '非活跃时段，跳过' };
+
+        const groups = manual && opts.groupId ? [String(opts.groupId)] : activeGroups();
         if (groups.length === 0) return { detail: '没有活跃群' };
 
         const today = dayKey();
@@ -145,8 +148,8 @@ export default {
         for (const gid of groups) {
           try {
             const roam = ctx.base.roamOf ? ctx.base.roamOf(gid) : null;
-            // ② 每个群每天最多 1 次
-            if (roam && String(roam.date || '') === today && Number(roam.dailyProactive || 0) > 0) continue;
+            // ② 每个群每天最多 1 次（手动触发跳过）
+            if (!manual && roam && String(roam.date || '') === today && Number(roam.dailyProactive || 0) > 0) continue;
 
             // ③ 说一句：必须由模型基于今天的群聊生成。
             //    生成失败就不发 —— 不发比发一句没用的话好。
@@ -178,16 +181,21 @@ export default {
     ctx.command({
       name: '主动',
       description: '手动触发一次主动发言（仅主人）',
-      async run({ senderId }) {
+      async run({ senderId, groupId }) {
         // 注意：命令 ctx 里的字段叫 senderId（不是 userId），
         // 而且 base 不在 ctx 上 —— 走闭包的 ctx.base。
         const who = String(senderId ?? '');
         // 统一走基础层策略（和 mem-persona / mem-birthday 一致）
         if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
-        const r = await ctx.base.scheduler.runNow('proactive');
+
+        // 走 scheduler.runWith 传 manual —— runNow 没法传参数，
+        // 会导致「手动触发也被每日配额挡住」。
+        const sched = ctx.base.scheduler;
+        if (!sched || typeof sched.runWith !== 'function') return '触发失败：调度器不支持 runWith。';
+        const r = await sched.runWith('proactive', { manual: true, groupId: String(groupId ?? '') });
         if (!r) return '触发失败：调度器没返回结果。';
-        if (r.ok === false) return '触发失败：' + (r.error || '未知原因');
-        return '已触发。结果：' + (r.detail || JSON.stringify(r).slice(0, 200));
+        if (r.ok === false) return '触发失败：' + (r.error || r.reason || '未知原因');
+        return '已触发。结果：' + String(r.detail || '（无输出）');
       },
     });
 

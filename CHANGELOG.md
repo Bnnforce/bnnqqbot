@@ -19,6 +19,84 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.4 (2026-12-14) — 视频消息不接话 + /主动 绕过配额
+
+### 问题一：视频读不了却硬要回复
+
+用户发了个 B站视频，她回：
+
+> 我这屋子里可没有抖音，只有一盏灯和你。
+> 视频还是没能送到我这儿来呢。
+
+**根因**：视频消息会生成 `[视频]` 标签塞给模型，
+模型读不了视频内容，只能编「视频没收到」这类无意义的话。
+
+**改法**：
+
+```js
+// 纯视频（没有文字/图片/文件）→ 整条跳过，不回复、不唤醒 agent
+const onlyVideo = list.length > 0 && !hasRealContent && kinds.every(k => k === "video");
+if (onlyVideo) {
+  const stripped = userContent.replace(/\[[^\]]*\]/g, "").trim();
+  if (!stripped) return true;   // 当空消息处理
+}
+```
+
+同时**移除 `[视频]` 标签** —— 图文混合时视频部分静默忽略。
+
+判定表：
+
+| 消息 | 行为 |
+|---|---|
+| 纯视频（无文字） | 🔇 不回复 |
+| 纯视频（被 @） | 🔇 不回复 |
+| 视频 + 文字 | 💬 正常回复 |
+| 视频 + 图片 | 💬 正常回复 |
+| 纯图片 / 纯文件 / 纯文字 | 💬 正常回复 |
+
+### 问题二：`/主动` 一直说 0 个群
+
+**两层原因**：
+
+**① 昨天测试把配额用掉了**
+
+我之前的端到端测试用假 bot 发了消息，代码记了账（`dailyProactive: 1`），
+但那条消息没真进 QQ。于是今天 proactive 判定「今天已发过」→ 永远跳过。
+
+**② 手动触发不该被配额挡**
+
+`/主动` 走 `scheduler.runNow()`，它调用 `def.run({ at, scope })` —— **没法传自定义参数**。
+所以手动触发和定时触发走完全一样的逻辑，都被每日配额拦住。
+
+**改法**：
+
+```js
+// scheduler 新增 runWith，能往 run 里塞参数
+async runWith(id, extra = {}) {
+  return runOne(tasks.get(String(id)), extra);
+}
+
+// /主动 用 runWith 传 manual
+sched.runWith("proactive", { manual: true, groupId });
+
+// task.run 里区分
+const manual = opts.manual === true;
+if (!manual && hour < 9) return "非活跃时段";        // 时段不拦手动
+if (!manual && 今天已发过) continue;                 // 配额不拦手动
+```
+
+### 实测
+
+```
+=== /主动（手动触发，绕过配额）===
+返回: 已触发。结果：主动说了 1 个群
+实际发出: 1 条
+内容: 诶，这个我也想说两句。
+```
+
+### 顺带
+
+之前的测试污染已清理（`updateRoam` 重置为 `date:""` / `dailyProactive:0`）。
 ## 2.1.3 (2026-12-14) — 修复文件锁路径 bug（proactive 发不出去的元凶）
 
 ### 用户现象
