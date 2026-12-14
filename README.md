@@ -30,7 +30,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 # 从本地 tgz
 dsh plugin --profile web add ./dsh-bnnqqbot-2.1.5.tgz
 
-# 或从 npm（发布后）
+# 或从 npm（已发布）
 dsh plugin --profile web add dsh-bnnqqbot
 ```
 
