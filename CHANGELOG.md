@@ -19,6 +19,73 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.1 (2026-12-14) — 内置模块默认启用
+
+### 症状
+
+新加的 `misc-roam` 模块在面板里显示「已停用」，手动点挂载也不生效。
+
+### 根因
+
+两层原因叠加：
+
+**① `modulesDefaultEnabled: false` 挡住新内置模块**
+
+```js
+export function isEnabled(modulesRoot, id, opts = {}) {
+  const st = readState(modulesRoot);
+  if (st.disabled.includes(sid)) return false;
+  if (st.enabled.includes(sid)) return true;
+  return opts.defaultEnabled === true;   // ← 新模块走这里，默认 false
+}
+```
+
+`_state.json` 的 `enabled` 列表只记录过**历史上启用过**的模块。
+新加的内置模块不在列表里 → 落到 `defaultEnabled` → false → 停用。
+
+**后果**：升级插件后新加的内置模块永远是停用状态，用户根本不知道要手动开。
+
+**② `misc-roam/module.prop` 漏了 `builtin=true`**
+
+我写这个模块时忘了加（其它 24 个都有）。
+
+### 改法
+
+**① 内置模块默认启用**
+
+```js
+// 用户显式停用/启用 —— 永远尊重
+if (st.disabled.includes(sid)) return false;
+if (st.enabled.includes(sid)) return true;
+// 内置模块默认启用 —— 它们是插件自带的，不是用户装的
+if (opts.builtin === true) return true;
+return opts.defaultEnabled === true;
+```
+
+`loader.js` 调用时传 `builtin: meta.builtin === true`。
+
+**② 补上 `builtin=true`**
+
+### 实测
+
+```
+加载数: 25
+跳过数: 0
+misc-roam 加载: true
+
+misc-roam 命令: 看,watch, 漫游,roam
+misc-roam 任务: roam-scheduler
+```
+
+### 顺带
+
+这个 bug 说明「模块启用状态」的设计有隐患：新增内置模块默认不可见。
+现在内置（`builtin=true`）与自装（无标记）两条路径分开：
+
+| 类型 | 默认 | 能否移除 |
+|---|---|---|
+| 内置 | **启用** | ❌ 拒绝 |
+| 自装 | 停用（需手动挂载） | ✅ 移到归档 |
 ## 2.1.0 (2026-12-14) — 补全缺失任务：关系三维 + B站漫游
 
 ### 一、relation-dims：关系三维补算
