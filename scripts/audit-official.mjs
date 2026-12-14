@@ -23,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const baseIdx = args.indexOf('--baseline');
+// 默认值是开发机的工作区路径 —— 只在本地开发时用，不是运行时代码。
+// 开源后别的机器跑这个脚本需要传 --baseline 参数。
 const BASELINE = baseIdx >= 0 ? resolve(args[baseIdx + 1]) : '/storage/emulated/0/DSH/.tmp/upstream/official';
 
 const problems = [];

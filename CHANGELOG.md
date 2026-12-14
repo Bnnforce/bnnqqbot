@@ -3261,7 +3261,7 @@ await ctx.base.play.sendImageCard(c, path, {
 上传是**成功**的（`diag.log` 里有记录）：
 
 ```json
-{"event":"image.upload-ok","imageId":"1905796406_d8418a8ee9cd733a",
+{"event":"image.upload-ok","imageId":"<APPID>_d8418a8ee9cd733a",
  "url":"qqbot-media://image/v1/p91QmCEgY89P9TfS7SsWY3tvMvfaoN-...","bytes":165}
 ```
 

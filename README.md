@@ -18,7 +18,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 | | 官方 | zaofan | **本仓库** |
 |---|---|---|---|
-| 代码量 | 437 KB | 24 MB | **437 KB + 模块层** |
+| 代码量 | 437 KB | 24 MB | **2.2 MB 源码 + 25 个模块** |
 | 许可 | MIT | AFL-3.0 | **MIT** |
 | 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
 | 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
@@ -28,7 +28,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 ```bash
 # 从本地 tgz
-dsh plugin --profile web add ./dsh-bnnqqbot-1.0.2.tgz
+dsh plugin --profile web add ./dsh-bnnqqbot-2.1.5.tgz
 
 # 或从 npm（发布后）
 dsh plugin --profile web add dsh-bnnqqbot
@@ -53,14 +53,17 @@ dsh plugin --profile web add dsh-bnnqqbot
 
 ### 面板入口
 
-左侧栏会有两个：
+左侧栏只有一个 **BnnBot** 入口。里面是一圈可滑动的 Tab：
 
-| 入口 | 用途 |
+| Tab | 用途 |
 |---|---|
-| **QQ 机器人** | 概览、运行诊断、模块启停、扫码绑定 |
-| **记忆管理** | 群记忆、小传、黑话、生日、关系、存档、日志 |
-
-设置页里也有「QQ 机器人」区块（同样内容，方便从设置找）。
+| 总览 | 运行诊断、扫码绑定、连接状态 |
+| 模块 | 模块管理（挂载/卸载/重载、从本地 zip 安装、详情） |
+| 记忆 | 数据浏览（按类别展开到文件，可编辑/保存/删除） |
+| 任务 | 定时任务（查看上次结果、手动触发） |
+| 玩法 | 玩法总览 |
+| 日志 | 运行日志 |
+| 连接 | 官方配置（绑定、服务范围、命令、配置项） |
 
 ## 使用
 
@@ -168,7 +171,7 @@ rm -rf <工作区>/Bot/用户数据
 ## 开发
 
 ```bash
-node scripts/check.mjs           # 16 项自检
+node scripts/check.mjs           # 83 项自检
 node scripts/audit-official.mjs  # 官方基线审计
 node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
@@ -191,7 +194,7 @@ QQ ──► 官方基础设施（继承，不改）
                 │      ├── loader  动态 import + ctx
                 │      └── index   聚合 + 命令表注入
                 │
-                └──► 模块（不在本仓库，用户自己放）
+                └──► 模块（内置 25 个 + 用户自装）
                        ├── 命令 / 工具 / 能力
                        ├── 定时任务 / 事件
                        └── 静态资源
@@ -252,21 +255,38 @@ export default {
 
 ## 装模块
 
+**最简单**：面板 → 模块 → 「＋ 从本地安装」，选一个 zip。
+
+zip 结构（根目录直接放，也兼容被一层文件夹包裹）：
+
+```
+my-module.zip
+  module.prop      id / name / version / apiVersion=1 / builtin=true
+  index.mjs        export default { register(ctx) }
+```
+
+安装前会自动校验 7 项（解压、module.prop、id 合法性、index.mjs 能 import、
+导出 register、体积上限），**任何一项不过都不会落盘**。
+
+也可以手工放进目录：
+
 ```
 {workspace}/Bot/modules/
   my-module/
-    module.prop      id / name / version / apiVersion=1
-    index.mjs        export default { register(ctx) }
+    module.prop
+    index.mjs
     assets/          可选
   simple.mjs         单文件模块也行
 ```
 
-然后启用：
+然后启用（内置模块 `builtin=true` 自动启用；自装模块默认停用，需手动挂载）：
 
 ```json
 // {workspace}/Bot/modules/_state.json
 { "version": 1, "enabled": ["my-module"], "disabled": [] }
 ```
+
+**示例模块**：`examples/hello-mod/`（演示命令/工具/任务/提示词四类注册）。
 
 **新装模块默认停用**，必须在 `_state.json` 里显式启用。
 
@@ -279,12 +299,12 @@ export default {
 
 | 方向 | 说明 |
 |---|---|
-| **模块系统** | `lib/modules/` + `modules/`，16 个功能模块可独立启停 |
+| **模块系统** | `lib/modules/` + `modules/`，25 个内置模块可独立启停 |
 | **数据层** | `lib/base/`：15 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
-| **面板** | `lib/client.js`：两个独立面板（主管理 / 记忆管理） |
-| **检测** | `scripts/check.mjs`：50 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
+| **面板** | `lib/client.js`：统一 BnnBot 入口，7 个 Tab |
+| **检测** | `scripts/check.mjs`：83 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -301,7 +321,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 58 项自检，必须全过
+node scripts/check.mjs      # 83 项自检，必须全过
 node scripts/pack.mjs       # 验证能打包
 ```
 
@@ -312,7 +332,7 @@ node scripts/pack.mjs       # 验证能打包
 | 文档 | 内容 |
 |---|---|
 | [QQ 官方 API 速查](docs/QQ-官方API-速查.md) | 接口路径、请求体、按钮结构、错误码、限制 |
-| [官方文档离线副本](docs/wiki/README.md) | 376 篇官方 markdown（消息/事件/错误码/群管理） |
+| [官方文档离线副本](docs/wiki-live/) | 官方 markdown 离线副本（消息/事件/错误码/群管理） |
 | [准则-消息与按钮](docs/准则-消息与按钮.md) | msg_type、Markdown 语法、keyboard 结构、action 类型 |
 | [准则-错误码与限频](docs/准则-错误码与限频.md) | 错误码全表、被动窗口、主动配额 |
 | [准则-事件与接入](docs/准则-事件与接入.md) | 鉴权、WebSocket、Webhook、事件清单 |
