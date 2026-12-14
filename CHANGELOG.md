@@ -19,6 +19,49 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.0.2 (2026-12-14) — 安装弹窗宽度 + 示例模块
+
+### ① 安装弹窗右边被截断
+
+**根因**：弹窗里没有 `box-sizing: border-box`。
+
+`input[type=file]` 隐藏了，但外层 `label` 的 `padding` 按 `content-box` 算 ——
+`width: 100%` 加左右 padding 必然超出容器。这和之前数据浏览器溢出是同一类问题。
+
+**改**：
+
+```css
+.imqb-installModal { width: min(460px, calc(100vw - 32px)); }
+.imqb-install, .imqb-install * { box-sizing: border-box; }
+.imqb-file-btn { box-sizing: border-box; width: 100%; max-width: 100%; }
+```
+
+三个弹窗（安装 / 详情 / 移除）都加上了 `imqb-installModal` 类。
+
+### ② 示例模块
+
+`examples/hello-mod/` —— 演示一个模块能注册的**四类东西**：
+
+| 资源 | 内容 |
+|---|---|
+| `ctx.command` | `/你好` `/hello` `/时间` `/now` |
+| `ctx.tool` | `hello_mod_ping` |
+| `ctx.task` | `hello-mod-heartbeat`（每小时，写 `state.json` 计数） |
+| `ctx.prompt` | `hello-mod:hint` |
+
+打包好的在 `/storage/emulated/0/DSH/hello-mod.zip`，可以直接从面板装。
+
+### 实测
+
+```
+inspect ok: true | id: hello-mod | 警告: 无
+commit: ok, action=install, mounted=true
+命令: 你好,hello, 时间,now
+工具: hello_mod_ping
+任务: hello-mod-heartbeat
+执行 /你好: 你好，测试！这个模块是自己装的，说明模块系统能用。
+执行 /时间: 现在是 2026-12-14 10:15（UTC+8）
+```
 ## 2.0.1 (2026-12-14) — 内置模块保护
 
 给全部 24 个内置模块的 `module.prop` 加 `builtin=true`。
