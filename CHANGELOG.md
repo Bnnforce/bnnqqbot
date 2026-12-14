@@ -19,6 +19,81 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.5 (2026-12-14) — 修复 EMPTY：推理模型只出 reasoning 不出正文
+
+### 用户现象
+
+`/主动` 返回「主动说了 0 个群」。
+
+自检显示任务**真的执行了**（15:11:25 有记录），但没说话。
+
+### 真根因：`proactive.gen-fail error:"EMPTY"`
+
+日志：
+
+```json
+{"event":"proactive.gen-fail","error":"EMPTY"}
+{"event":"proactive.skip","why":"生成失败，本次不发"}
+```
+
+`deepseek-flash` 是**推理模型**：先输出一段 reasoning 块，再输出正文。
+
+`proactive` 只给了 `maxTokens: 80` —— 推理块就把预算吃光了，正文一个 token 都没轮到。
+于是 `callText` 里 `blocks.filter(b => b.type === "text")` 得到空数组 → 返回 `EMPTY`。
+
+### 三层修复
+
+**① 提高 maxTokens**
+
+| 位置 | 原值 | 新值 |
+|---|---|---|
+| `proactive` | 80 | 800 |
+| `pipeline/jobs.js` 日记 | 300 | 800 |
+| `people/index.js` 小传 | 300 | 800 |
+| `generateText` 默认 | 300 | 800 |
+| `llm.DEFAULT_MAX_TOKENS` | 400 | 800 |
+
+**② `callText` 加 reasoning 降级**
+
+光提 token 不够 —— 模型有时整轮只输出 reasoning（把答案写在思考里）。
+原来这种情况直接返回 `EMPTY`，调用方全部静默失败。
+
+```js
+const reasoning = blocks.filter(b => b.type === "reasoning").map(b => b.text).join(" ").trim();
+if (reasoning) {
+  return { ok: true, text: reasoning, degraded: "reasoning-only" };
+}
+```
+
+**③ `proactive` 过滤降级输出**
+
+推理块内容通常是「让我想想该说什么」这类元话术，**不能发到群里**。
+
+```js
+if (r.degraded === "reasoning-only") {
+  diag("proactive.skip", { why: "模型只输出了思考过程" });
+  return "";
+}
+```
+
+### 实测
+
+```
+=== 只有 reasoning 块（模拟）===
+修复前: {"ok":false,"error":"EMPTY"}
+修复后: {"ok":true,"text":"让我想想该说什么...","degraded":"reasoning-only"}
+
+=== 正常输出 ===
+{"ok":true,"text":"今天天气不错"}
+```
+
+### 影响范围
+
+`EMPTY` 只出现在 `proactive`（日志里 3 次全是它），
+因为只有它把 maxTokens 压到了 80。其它任务用 500-600 没触发。
+
+但**降级逻辑对所有调用方生效** —— 日记、群史、回忆录、小传现在都不会再因为
+「模型只出思考」而静默失败了。
 ## 2.1.4 (2026-12-14) — 视频消息不接话 + /主动 绕过配额
 
 ### 问题一：视频读不了却硬要回复

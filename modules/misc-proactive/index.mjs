@@ -92,7 +92,15 @@ export default {
         }
       } catch { /* 场景不可用就不带 */ }
 
-      const r = await ctx.base.generateText({
+      // ⚠️ maxTokens 不能太小。
+      //
+      // deepseek-flash 是**推理模型**：它先输出一段 reasoning 块再输出正文。
+      // 原来给 80 token，推理块就吃光了预算，正文一个 token 都没轮到 →
+      // callText 拿不到 text 块 → 返回 { ok:false, error:'EMPTY' } →
+      // 主动说话永远失败（日志里 proactive.gen-fail error:EMPTY 就是这个）。
+      //
+      // 给 800 足够：推理通常几十到一两百 token，正文 30 字只要 40 左右。
+      const REQ = {
         system: [
           '你就是这个群里的一个人，正在群里说话。',
           '要求：',
@@ -100,13 +108,29 @@ export default {
           '- 结合下面群聊的内容自然接话，不要复述原文，不要总结',
           '- 不要用"我注意到""大家"这种机器人腔',
           '- 不要带表情符号以外的前缀，不要加引号',
+          '- 直接给出你要说的话，不要解释、不要思考过程',
         ].join('\n'),
         user: '现在是' + period + '。' + (sceneText ? sceneText + '\n' : '') + '群里刚才在聊：\n' + sample + '\n\n说一句自然的话。',
-        maxTokens: 80,
+        maxTokens: 800,
         source: 'qqbot-bnn:proactive',
-      });
+      };
+
+      // 空结果重试一次：推理模型偶尔整轮只出 reasoning 不出正文，
+      // 重试一次通常就好（换一轮采样）。
+      let r = await ctx.base.generateText(REQ);
+      if (!r || r.ok !== true) {
+        ctx.base.diag?.('proactive.retry', { gid, first: r?.error ?? 'unknown' });
+        await new Promise((res) => setTimeout(res, 400));
+        r = await ctx.base.generateText(REQ);
+      }
       if (!r || r.ok !== true) {
         ctx.base.diag?.('proactive.gen-fail', { gid, error: r?.error ?? 'unknown' });
+        return '';
+      }
+      // 推理块降级输出不能当群消息发出去 ——
+      // 那内容通常是「让我想想该说什么」这类元话术，发出去很怪。
+      if (r.degraded === 'reasoning-only') {
+        ctx.base.diag?.('proactive.skip', { gid, why: '模型只输出了思考过程' });
         return '';
       }
       const text = String(r.text || '').trim().replace(/^["'「『]|["'」』]$/g, '').slice(0, 60);
