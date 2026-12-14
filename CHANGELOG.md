@@ -1,3 +1,86 @@
+## 1.8.8 (2026-12-14) — 找到「组件启用失败」的真根因
+
+### 症状
+
+```
+组件启用失败: bnnqqbot failed to import:
+Cannot find module .../files/home/bnnqqbot/lib/index.js
+```
+
+反复出现，重装几次又坏。
+
+### 真根因：tgz 缺 `package/` 前缀
+
+`dsh plugin add` 底层是 npm，而 **npm 解包 tgz 会 strip 掉第一层目录**。
+
+我们的 `scripts/pack.mjs` 手工打的 tar 直接是：
+
+```
+package.json
+lib/
+lib/index.js
+...
+```
+
+npm strip 第一层之后变成：
+
+```
+lib/index.js  → index.js     ← 跑到根了
+lib/base/     → base/        ← 跑到根了
+lib/client.js → client.js    ← 跑到根了
+```
+
+于是 `package.json` 的 `main: ./lib/index.js` **找不到**。
+
+**这就是为什么每次重装都坏** —— 不是偶然，是必然。
+
+### 标准 npm tarball 长这样
+
+```
+package/
+package/package.json
+package/lib/index.js
+```
+
+### 改
+
+`pack.mjs` 先把文件拷进 `dist/package/` 再用 `tar -cf package`：
+
+```js
+const stageDir = join(dist, "package");
+for (const entry of entries) cpSync(join(ROOT, entry), join(stageDir, entry), { recursive: true });
+spawnSync("tar", ["-cf", tarPath, "package"], { cwd: dist });
+```
+
+### 为什么之前查不出来
+
+之前的 `package-installable` 检查是**自己 `tar xzf` 解压**的 —— 不用 npm，
+所以永远发现不了「npm 会 strip」这个问题。
+
+现在检查直接用 `npm pack` 产出物，验证：
+
+- 所有条目都以 `package/` 开头
+- 包含 `package/lib/index.js`
+
+### 踩到的坑
+
+`npm pack --silent` 拿不到干净输出 —— `prepack` 钩子（`version.mjs`）会打 `version: 一致（1.8.7）`
+到 stdout，`split("\n").pop()` 拿到的是这句话，不是文件名。
+
+改成扫输出目录里的 `.tgz`。
+
+### 验证
+
+```
+$ tar tzf dist/dsh-bnnqqbot-1.8.8.tgz | head -4
+package/
+package/package.json
+package/lib/
+package/lib/client.js
+
+$ cd node_modules/dsh-bnnqqbot && node -e "import('./lib/index.js')..."
+✅ bnnqqbot v1.8.8
+```
 ## 1.8.7 (2026-12-13) — 数据浏览器真正修好布局
 
 ### 用户说「还是很奇怪」

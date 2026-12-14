@@ -2201,6 +2201,28 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 
     try { rmSync(tmp, { recursive: true, force: true }); } catch {}
 
+    // tgz 必须有 package/ 前缀 —— npm 解包会 strip 第一层目录，
+    // 没有前缀的话 lib/ 会被 strip 掉，文件平铺到包根，插件加载 ENOENT。
+    //
+    // 注意：不能靠 npm pack 的 stdout 拿文件名 —— prepack 钩子（version.mjs）
+    // 会把 "version: 一致" 打到 stdout，污染输出。直接扫目录里的 .tgz。
+    try {
+      const { spawnSync } = await import('node:child_process');
+      spawnSync('npm', ['pack', '--pack-destination', tmp], { cwd: ROOT, encoding: 'utf8' });
+      const produced = rd(tmp).filter((n) => n.endsWith('.tgz'));
+      if (produced.length === 0) {
+        problems43.push('npm pack 没产出 tgz');
+      } else {
+        const tgzPath = j(tmp, produced[0]);
+        const list = spawnSync('tar', ['tzf', tgzPath], { encoding: 'utf8' });
+        const lines = String(list.stdout || '').split('\n').filter(Boolean);
+        if (!lines.every((l) => l.startsWith('package/'))) {
+          problems43.push('tgz 缺 package/ 前缀（npm 解包会 strip 掉 lib/）');
+        }
+        if (!lines.includes('package/lib/index.js')) problems43.push('tgz 里没有 package/lib/index.js');
+      }
+    } catch { /* npm pack 不可用就跳过 */ }
+
     if (problems43.length === 0) pass('package-installable', 'npm 包解压后入口齐全、语法全对');
     else fail('package-installable', problems43.slice(0, 2).join(' | '));
   } catch (error) {

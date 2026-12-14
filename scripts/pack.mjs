@@ -14,7 +14,7 @@
  *   node scripts/pack.mjs
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, existsSync, cpSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -51,6 +51,20 @@ if (entries.length === 0) {
   process.exit(1);
 }
 
+// ⚠️ 必须有 package/ 前缀。
+//
+// npm（dsh plugin add 用的）解包 tgz 时会 strip 掉第一层目录。如果 tgz 里直接是
+// 「package.json / lib/...」，strip 之后 lib/ 就没了，文件平铺到包根 ——
+// 插件加载时找 ./lib/index.js 直接 ENOENT，报的还是别的包的错，极难查。
+//
+// 标准 npm tarball 都是 package/package.json / package/lib/...
+const stageDir = join(dist, 'package');
+rmSync(stageDir, { recursive: true, force: true });
+mkdirSync(stageDir, { recursive: true });
+for (const entry of entries) {
+  cpSync(join(ROOT, entry), join(stageDir, entry), { recursive: true });
+}
+
 const tarPath = join(dist, 'package.tar');
 const tar = spawnSync('tar', [
   '--exclude=*.map',
@@ -58,8 +72,8 @@ const tar = spawnSync('tar', [
   '--exclude=.git',
   '--exclude=.DS_Store',
   '-cf', tarPath,
-  ...entries,
-], { cwd: ROOT, stdio: 'inherit' });
+  'package',
+], { cwd: dist, stdio: 'inherit' });
 
 if (tar.status !== 0) {
   console.error('pack: tar 失败');
@@ -69,4 +83,5 @@ if (tar.status !== 0) {
 const target = join(dist, pkg.name + '-' + version + '.tgz');
 writeFileSync(target, gzipSync(readFileSync(tarPath)));
 rmSync(tarPath, { force: true });
+rmSync(stageDir, { recursive: true, force: true });
 console.log('pack: ' + target + '（' + entries.join(', ') + '）');
