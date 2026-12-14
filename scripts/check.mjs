@@ -832,7 +832,13 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
     if (!/MIT License/.test(lic)) problems13.push('LICENSE 不是 MIT');
     if (!/Tencent Connect/.test(lic)) problems13.push('LICENSE 丢了原版权声明');
-    if (!/Portions Copyright/.test(lic)) problems13.push('LICENSE 缺二改声明');
+    // 二改声明可以放在 LICENSE 或 THIRD_PARTY.md。
+    // ⚠️ LICENSE 不能写 "Portions Copyright ..." —— GitHub 的 MIT 识别器会因此判定 NOASSERTION。
+    // 所以标准写法：LICENSE 只留版权行，二改说明写进 THIRD_PARTY.md。
+    const tpText = existsSync(join(ROOT, 'THIRD_PARTY.md')) ? readFileSync(join(ROOT, 'THIRD_PARTY.md'), 'utf8') : '';
+    const hasModifyNote = /Portions Copyright/.test(lic)
+      || /二改分支|modifications to the upstream project/.test(tpText);
+    if (!hasModifyNote) problems13.push('缺二改声明（LICENSE 的 Portions Copyright 或 THIRD_PARTY.md 的二改说明）');
 
     for (const f of ['THIRD_PARTY.md', 'REVIEW.md', 'CHANGELOG.md', 'README.md']) {
       if (!existsSync(join(ROOT, f))) problems13.push('缺 ' + f);
