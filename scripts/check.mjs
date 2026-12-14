@@ -481,7 +481,10 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const problems4 = [];
 
     // 结构断言：组件里访问可能为空的字段必须带兜底
-    if (!src.includes('snapshot.modules ?? []')) problems4.push('modules 缺空值兜底');
+    // 接受两种兜底写法：?? [] 或 Array.isArray(...)  ? ... : []
+    const modsGuarded = src.includes('snapshot.modules ?? []')
+      || /Array\.isArray\(snapshot\.modules\)/.test(src);
+    if (!modsGuarded) problems4.push('modules 缺空值兜底');
     // 日志已挪到独立 Tab（BnnLogsSection 自己拉），主视图不再读 snapshot.logs
     const logsInOwnTab = /function BnnLogsSection/.test(src);
     if (!logsInOwnTab && !/snapshot\.logs(' ?? \[\]| \?\? \[\])|\(snapshot\.logs \?\? \[\]\)|Array\.isArray\(snapshot\.logs\)/.test(src)) problems4.push('logs 缺空值兜底');

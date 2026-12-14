@@ -19,6 +19,90 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.0.0 (2026-12-14) — KernelSU 式模块系统
+
+### 新增能力
+
+| 能力 | 说明 |
+|---|---|
+`modules.inspect` | 选 zip → 解压校验 → 返回预览（**不落盘**） |
+`modules.commit` | 确认安装（校验通过才移到正式目录） |
+`modules.discard` | 取消安装，清 staging |
+`modules.remove` | 移除模块，目录移到 archive |
+`modules.detail` | 文件列表 + 体积 + 目录 |
+
+### 核心设计：先验证，后落盘
+
+```
+① staging   解压到 .staging/<token>/，所有校验在这里做
+② commit    全部通过才 rename 到 Bot/modules/<id>/
+```
+
+任何一步失败，staging 直接删掉 —— **Bot/modules/ 里绝不留半成品**。
+
+半成品模块会让插件启动时静默跳过，用户看到的是「装了但没反应」，
+这是本项目踩过多次的最难查的一类问题。
+
+### 七项校验（任一失败即拒绝，附具体原因）
+
+```
+① zip 能解压，非空
+② 有 module.prop，能解析出 id / name / version
+③ id 合法：[a-z0-9][a-z0-9-]{0,39}
+④ 有 index.mjs
+⑤ index.mjs 能 import（真跑一次，抓语法错和顶层异常）
+⑥ 导出了 register(ctx)
+⑦ 体积 < 2MB / 文件数 < 500
+```
+
+### 升级流程
+
+```
+unmount 旧的 → 备份到 archive/modules/<id>-<时间戳> → 覆盖 → 自动 mount
+```
+
+失败会回滚（备份挪回来）。
+
+### UI
+
+模块 Tab 重做：
+
+```
+┌─ 模块 ──────────────── 24 个 ─┐  [＋ 从本地安装] [刷新]
+│ ▣ 群记忆              [运行中] │
+│   mem-memory · v1.0.0         │
+│   群记忆读写：/记住 记一条…    │
+│   by Bnnforce · API 1         │
+│   [挂载][卸载][重载][详情][移除]│
+└────────────────────────────────┘
+```
+
+**安装弹窗**：选文件 → 自动预览（id/名称/版本/作者/大小/文件数）→ 警告提示 → 安装
+
+**详情弹窗**：元信息 + 完整文件列表（路径 + 体积）
+
+**移除确认**：二次确认，说明移到归档可恢复
+
+### 实测（走真实 RPC 通道）
+
+```
+zip base64 长度: 776
+
+modules.inspect  → ok, id=test-mod, token 有
+modules.commit   → ok, action=install, 目录已落盘
+modules.detail   → ok, 2 个文件
+命令是否出现     → test-mod 的命令: 测试命令   ← 立即生效
+modules.remove   → ok, 归档到 archive/modules/test-mod-...
+目录已消失       → true
+
+坏 zip（缺 module.prop）→ 被拒绝，附具体失败原因
+```
+
+### 安全边界
+
+- id 必须是 `[a-z0-9-]`，不允许路径分隔符 → **不可能写到 modules 目录外**
+- 内置模块（`module.prop` 里 `builtin=true`）拒绝移除
+- 移除是移到 archive，不是删除，可恢复
 ## 1.9.0 (2026-12-14) — 补齐生活流生成器 + 生日自动提醒
 
 ### A. 生活流生成器
