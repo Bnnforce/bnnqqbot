@@ -28,6 +28,83 @@ function describeDays(d) {
   return '';
 }
 
+
+/** 自动提醒的小时（上海时区），默认 9 点。 */
+const ANNOUNCE_HOUR = 9;
+/** 每天检查一次就够：按 dateKey 去重，多检查也不会重复发。 */
+const CHECK_MS = 3600_000;
+
+/** 上海时区的 { y, m, d, h, dateKey }。 */
+function shanghaiNow(now = Date.now()) {
+  const t = new Date(now + 8 * 3600_000);
+  const p = (n) => String(n).padStart(2, '0');
+  const y = t.getUTCFullYear();
+  const m = t.getUTCMonth() + 1;
+  const d = t.getUTCDate();
+  return { y, m, d, h: t.getUTCHours(), dateKey: y + '-' + p(m) + '-' + p(d) };
+}
+
+/**
+ * 组装生日提醒 prompt。
+ *
+ * 三种形态（旧插件验证过的设计）：
+ *   ① 只有别人     → 常规第三人称祝福
+ *   ② 只有她自己   → 第一人称自祝 + 许愿（不能用「祝XX生日快乐」这种第三人称傻话）
+ *   ③ 她和别人同天 → 先祝别人，再顺带提自己并许愿
+ *
+ * @param {{m:number,d:number}} ymd
+ * @param {string[]} others 除她以外的寿星
+ * @param {boolean} selfToday 她自己今天生日
+ * @param {string} selfName 当前人格名
+ * @returns {string}
+ */
+function birthdayPrompt(ymd, others, selfToday, selfName) {
+  const who = selfName || '当前人格';
+  const head = '【生日提醒】今天是 ' + ymd.m + ' 月 ' + ymd.d + ' 日，';
+  const tail = '不要 @ 任何人，不要提系统、记忆、规则，也不要解释为什么发。只发祝福本身。';
+  const othersText = others.join('、');
+
+  if (selfToday && others.length > 0) {
+    return head + '本群今天生日：' + othersText + '；今天也是你自己（' + who + '）的生日。'
+      + '请用' + who + '的口吻发一条简短祝福：先祝' + othersText + '生日快乐，'
+      + '再顺带提一句今天也是你自己的生日，并**以第一人称（我）许一个生日愿望**；'
+      + '说自己的部分只能用第一人称，绝对不要用第三人称说「祝' + who + '生日快乐」。' + tail;
+  }
+  if (selfToday) {
+    return head + '**今天是你自己的生日**。'
+      + '请用' + who + '的口吻发一条简短的生日自祝：像真的在给自己过生日那样，'
+      + '**以第一人称（我）许一个生日愿望**，可以带一点傲娇或俏皮；'
+      + '绝对不要用第三人称说「祝' + who + '生日快乐」这种话。' + tail;
+  }
+  return head + '本群今天生日：' + othersText + '。'
+    + '请用' + who + '的语气发一句简短的生日祝福；只发祝福，' + tail;
+}
+
+/** 取当前群的人格名（用于判断「是不是她自己过生日」）。 */
+function personaNameOf(ctx) {
+  try {
+    const base = ctx && ctx.base;
+    if (base && typeof base.personaCompact === 'function') {
+      const txt = String(base.personaCompact() || '');
+      const m = /^#\s*(.+)$/m.exec(txt) || /名字[:：]\s*(\S+)/.exec(txt);
+      if (m) return m[1].trim();
+    }
+  } catch { /* 取不到就用默认 */ }
+  return '';
+}
+
+/** 所有有生日档的群。 */
+function birthdayGroupsOf(ctx) {
+  try {
+    const base = ctx && ctx.base;
+    if (base && typeof base.listGroups === 'function') {
+      const all = base.listGroups();
+      if (Array.isArray(all)) return all.map(String).filter(Boolean);
+    }
+  } catch { /* ignore */ }
+  return [];
+}
+
 export default {
   id: 'mem-birthday',
   name: '生日档',
@@ -114,6 +191,63 @@ export default {
         const r = await B.removeBirthday(ctx.base.deps, { groupId, fileName });
         if (!r.ok) return '没删成：' + (r.error || '没找到这条记录');
         return '已删除 ' + fileName + '（移到归档，可恢复）。';
+      },
+    });
+
+    /* ── 定时任务：生日自动提醒 ──
+     *
+     * 每小时查一次（不降频）：这是**日界任务**，轮询精度直接决定祝福的延迟。
+     * 靠 dateKey 去重，多扫几次不会重复发。
+     */
+    ctx.task({
+      id: 'birthday-auto',
+      label: '生日自动提醒',
+      everyMs: CHECK_MS,
+      async run() {
+        const base = ctx.base;
+        if (!base || typeof base.sendProactive !== 'function') {
+          return { detail: '缺少发送接口' };
+        }
+        const ymd = shanghaiNow();
+        if (ymd.h < ANNOUNCE_HOUR) return { detail: '未到提醒时段（' + ANNOUNCE_HOUR + ' 点后）' };
+
+        const deps = base.deps;
+        const selfName = personaNameOf(ctx);
+        const groups = birthdayGroupsOf(ctx);
+        if (groups.length === 0) return { detail: '没有群' };
+
+        let sent = 0;
+        let skipped = 0;
+        for (const gid of groups) {
+          try {
+            const all = B.listBirthdaysDetailed(deps, gid) || [];
+            const todays = all.filter((x) => Number(x.month) === ymd.m && Number(x.day) === ymd.d);
+            if (todays.length === 0) continue;
+
+            // 按日去重：ctx.data 是模块隔离数据层，json() 读 / writeJson() 写
+            const state = (() => {
+              try { return ctx.data?.json?.('auto-state.json', {}) ?? {}; } catch { return {}; }
+            })();
+            if (String(state[gid] ?? '') === ymd.dateKey) { skipped += 1; continue; }
+
+            const names = todays.map((x) => String(x.name || ''));
+            const others = names.filter((n) => n !== selfName);
+            const selfToday = names.length > others.length;
+            const prompt = birthdayPrompt(ymd, others, selfToday, selfName);
+
+            const r = await base.sendProactive({ scope: 'group', targetId: gid, text: prompt, tag: 'birthday' });
+            if (r && r.ok) {
+              try {
+                state[gid] = ymd.dateKey;
+                ctx.data?.writeJson?.('auto-state.json', state);
+              } catch { /* 记不上就靠下次再判 */ }
+              sent += 1;
+            } else {
+              skipped += 1;
+            }
+          } catch { skipped += 1; }
+        }
+        return { detail: '祝福 ' + sent + ' 群，跳过 ' + skipped };
       },
     });
 

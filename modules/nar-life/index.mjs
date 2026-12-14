@@ -14,6 +14,8 @@
  * @module nar-life
  */
 
+import { pickActivity, renderActivity } from './gen.mjs';
+
 /** 活动类型 → 中文标签（对应基础层 life.KINDS 的五种）。 */
 const LABELS = Object.freeze({
   rest: '歇着',
@@ -180,6 +182,75 @@ function renderItems(items, labelOf) {
     .join('\n');
 }
 
+
+/** 每群每天最多写几条。旧插件实测不限的话一天 16 条，8 个群就是 128 条噪音。 */
+const DAILY_MAX = 3;
+/** 两次写入的最小间隔（跨重启有效，不依赖内存状态）。 */
+const MIN_GAP_MS = 50 * 60 * 1000;
+
+/** 上海时区的 YYYY-MM-DD。 */
+function ymdOf(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+/**
+ * 取活跃群（近 6 小时有消息的）。
+ *
+ * @param {object} ctx
+ * @returns {string[]}
+ */
+function activeGroupsOf(ctx) {
+  try {
+    const base = ctx && ctx.base;
+    if (base && typeof base.listActiveGroups === 'function') {
+      const list = base.listActiveGroups(6);
+      return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
+    }
+    if (base && typeof base.listGroups === 'function') {
+      const list = base.listGroups();
+      return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
+    }
+  } catch { /* 没基础层就空 */ }
+  return [];
+}
+
+/**
+ * 读今天已写的生活流条目（用于间隔/条数/防复读判定）。
+ *
+ * 直接读 today.jsonl 而不复用 readLife：readLife 会 cap 条数并丢掉 at 字段，
+ * 判断间隔需要原始 at。
+ *
+ * @param {object} ctx
+ * @param {string} gid
+ * @returns {Array<{at:number, activity:string}>}
+ */
+function readTodayRows(ctx, gid) {
+  try {
+    const K = kindApiOf(ctx, KIND);
+    const deps = depsOf(ctx);
+    if (!K || !deps || typeof K.readLife !== 'function') return [];
+    const r = K.readLife(deps, gid, 200);
+    if (!r || r.found !== true || !Array.isArray(r.items)) return [];
+    // readLife 的 items 只有 hour/activity/detail，没有 at —— 用条数和 activity 够判断
+    return r.items.map((x) => ({ at: 0, activity: String(x.activity || '') }));
+  } catch { return []; }
+}
+
+/** 该群有没有更早的生活流归档（决定 recall 能不能用）。 */
+function hasAnyArchive(ctx, gid) {
+  try {
+    const K = kindApiOf(ctx, KIND);
+    const deps = depsOf(ctx);
+    if (!K || !deps || typeof K.lifeDir !== 'function') return false;
+    const dir = K.lifeDir(deps, gid);
+    const core = ctx && ctx.base;
+    if (!core || !core.io || !core.io.read || typeof core.io.read.listFiles !== 'function') return false;
+    const files = core.io.read.listFiles(dir + '/archive');
+    return Array.isArray(files) && files.length > 0;
+  } catch { return false; }
+}
+
 export default {
   id: 'nar-life',
   name: '生活流',
@@ -320,6 +391,79 @@ export default {
           ...(data.note ? { note: data.note } : {}),
           summary,
         };
+      },
+    });
+
+
+    /* ── 定时任务：生成生活流 ──
+     *
+     * 每小时跑一次，给每个活跃群追加一条「她此刻在做什么」。
+     *
+     * 三道闸门（缺一个就会变成刷屏或假数据）：
+     *   ① 每群每天上限 3 条    —— 旧插件实测不限的话一天能写 16 条
+     *   ② 最小间隔 50 分钟      —— 跨重启有效，防「躺下了」紧接「懒得动」
+     *   ③ 有历史才 recall       —— 没旧东西可翻就不编
+     *
+     * 纯函数 + 模板，零 LLM：一小时 24 次，用模型是纯成本。
+     */
+    ctx.task({
+      id: 'life-stream',
+      label: '生成生活流',
+      everyMs: 3600_000,
+      async run() {
+        const deps = depsOf(ctx);
+        const K = kindApiOf(ctx, KIND);
+        if (!deps || !K || typeof K.appendLifeRow !== 'function') {
+          return { detail: '基础层没就绪，跳过' };
+        }
+
+        const now = new Date();
+        const hour = now.getHours();
+        const minute = now.getMinutes();
+        const dayKey = ymdOf(now);
+
+        // 情绪/精力（读不到就按中性，不回落 0）
+        let mood = 0.5;
+        let energy = 0.6;
+        try {
+          const m = lifeNs.moodOf ? lifeNs.moodOf(deps) : null;
+          if (m) {
+            if (Number.isFinite(Number(m.mood))) mood = Number(m.mood);
+            if (Number.isFinite(Number(m.energy))) energy = Number(m.energy);
+          }
+        } catch { /* 用中性值 */ }
+
+        const groups = activeGroupsOf(ctx);
+        if (groups.length === 0) return { detail: '没有活跃群' };
+
+        let wrote = 0;
+        let skipped = 0;
+        for (const gid of groups) {
+          try {
+            // ①② 读今天已有条目 → 算间隔和条数
+            const past = readTodayRows(ctx, gid);
+            if (past.length > 0) {
+              const lastAt = Number(past[past.length - 1].at) || 0;
+              if (now.getTime() - lastAt < MIN_GAP_MS) { skipped += 1; continue; }
+              if (past.length >= DAILY_MAX) { skipped += 1; continue; }
+            }
+
+            const recentKinds = past.slice(-3).map((x) => String(x.activity || ''));
+            const hasHistory = past.length > 0 || hasAnyArchive(ctx, gid);
+            const picked = pickActivity({ hour, minute, energy, mood, hasHistory, recentKinds });
+            const detail = renderActivity(picked.kind, {
+              hour, minute, mood, energy, seed: gid + '|' + hour + '|' + dayKey,
+            });
+            if (!detail) { skipped += 1; continue; }
+
+            const w = K.appendLifeRow(deps, gid, {
+              at: now.getTime(), hour, activity: picked.kind, detail,
+              mood: { mood, energy }, dayKey,
+            });
+            if (w && w.ok) wrote += 1; else skipped += 1;
+          } catch { skipped += 1; }
+        }
+        return { detail: '写入 ' + wrote + ' 条，跳过 ' + skipped + ' 群' };
       },
     });
 

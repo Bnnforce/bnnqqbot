@@ -227,15 +227,33 @@ function syncBotModules(installedDirs = []) {
     const dstDir = join(dstRoot, name);
     try {
       mkdirSync(dstDir, { recursive: true });
-      for (const f of ['index.mjs', 'module.prop']) {
+      // 复制模块目录下**所有**文件。
+      //
+      // 原来硬编码 ['index.mjs','module.prop'] —— 模块一旦加了 gen.mjs / 子目录，
+      // 这些文件永远同步不过去，模块在 Bot/modules 下就是半成品，
+      // 表现是「代码明明改了但功能没有」（踩过）。
+      const walkFiles = (dir, prefix, out) => {
+        for (const name of readdirSync(dir)) {
+          const full = join(dir, name);
+          let st;
+          try { st = statSync(full); } catch { continue; }
+          const rel = prefix ? prefix + '/' + name : name;
+          if (st.isDirectory()) walkFiles(full, rel, out);
+          else out.push(rel);
+        }
+        return out;
+      };
+      for (const f of walkFiles(srcDir, '', [])) {
         const s = join(srcDir, f);
         const d = join(dstDir, f);
-        if (!existsSync(s)) continue;
-        if (existsSync(d)) {
-          try { if (readFileSync(s).equals(readFileSync(d))) continue; } catch { /* 照抄 */ }
-        }
-        copyFileSync(s, d);
-        copied += 1;
+        try {
+          if (existsSync(d)) {
+            try { if (readFileSync(s).equals(readFileSync(d))) continue; } catch { /* 照抄 */ }
+          }
+          mkdirSync(dirname(d), { recursive: true });
+          copyFileSync(s, d);
+          copied += 1;
+        } catch { /* 单个文件失败继续 */ }
       }
       dirs += 1;
     } catch { /* 单个模块失败不影响其它 */ }
