@@ -19,6 +19,156 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.0 (2026-12-14) — 补全缺失任务：关系三维 + B站漫游
+
+### 一、relation-dims：关系三维补算
+
+**真根因**（比「缺任务」更严重）：
+
+```js
+// relations.js 里有
+export function readInteractions(...)   // 只读
+
+// 但没有
+export async function writeInteractions(...)   // 不存在
+```
+
+**互动表永远是空的**，所以 `/关系`、`/关系榜` 读出来的
+`closeness` / `sync` / `tension` 全是 0。功能看着有，实际是假数据。
+
+**补了四处**：
+
+| 位置 | 内容 |
+|---|---|
+| `relations.js` | `writeInteractions` |
+| `pipeline/collect.js` | `createRelationAccumulate`（入站只攒内存，不碰磁盘） |
+| `mem-relation/dims.mjs` | 三个纯函数算法 |
+| `mem-relation` | `ctx.task({everyMs: 15分钟})` |
+
+**算法**（零 LLM —— 三维是统计量，用模型算等于花钱做除法）：
+
+```
+closeness = 1 - e^(-n/8)              互动越多越亲近，边际递减（20次→0.92）
+sync      = 交替次数/(总数-1)          一来一回才算真对话
+tension   = max(0,(0.5-valence)/0.5)  情绪越负面张力越高
+decay     = 14 天后每天 x0.992         久不互动会淡
+```
+
+**实测**：`补算 2 个群，11 对关系`，原有 interactions 正确保留。
+
+### 二、roam-scheduler：B站漫游（完整版）
+
+移植旧插件 **13 个文件、3004 行**：
+
+```
+wbi.mjs          WBI 签名（B站反爬）      137 行
+bili-api.mjs     视频/字幕/抽帧 API       362 行
+core.mjs         判定纯函数               311 行
+config.mjs       配置（已适配 deps）      180 行
+store.mjs        状态存储                 256 行
+watch.mjs        看视频                   172 行
+speak-budget.mjs 发言预算                 251 行
+ratelimit.mjs    限流 + 熔断              178 行
+narrate.mjs      叙述生成                 235 行
+card.mjs         图文卡片                 180 行
+videoshot.mjs    雪碧图                    90 行
+shortlink.mjs    b23.tv 短链              112 行
+index.mjs        主入口                   344 行
+```
+
+**新增模块 `misc-roam`**：
+
+| 资源 | 内容 |
+|---|---|
+| 命令 | `/看` `/watch` `/漫游` `/roam` |
+| 任务 | `roam-scheduler`（每小时判一次） |
+| 提示词 | `misc-roam:hint` |
+
+**三层配额（主人定的「一天 2 条」）**：
+
+```
+1. dailyProactiveCap = 2        每群每天最多 2 次
+2. roamIntervalMs = 6h          配合 1 就是早晚各一次
+3. requireActiveGroup = true    30 分钟内没人说话就不逛（防凌晨对着空气说话）
+   + sleepWindow {0,8}          睡觉时间不逛
+```
+
+**实测**：
+
+```
+全新           -> 逛
+今天已逛2次     -> daily-cap
+刚逛过         -> interval
+群很安静        -> group-quiet
+群活跃         -> 逛
+
+/漫游: 看过 9 个视频，最近一个 BV1WaCFzYExd，今天主动逛了 1/2 次
+```
+
+### 三、msg-archive：不需要补
+
+查清后发现我们自己写得更好：
+
+```
+我们的  content/history/    14 天
+官方的  .qqbot/msg-history/  8 天
+```
+
+`pipeline/collect.js` 每条消息落盘，比官方那份更全。
+旧插件的 `msg-archive` 是为「官方只留 7 天」这种情况写的，我们不需要。
+
+### 四、heartbeat-bridge：不做
+
+它是**第 1 代（box）的遗留物**。
+
+```
+第 1 代  box       <- R4 心跳 + bnnbotbox（已废弃）
+第 2 代  BNN Bot   <- dsh-bnnbot + dsh-bnn-custom（旧插件）
+第 3 代  现在      <- dsh-qqbot-bnn（当前）
+```
+
+它依赖的 `dsh-anti-ai-persona`（R4）未安装、未配置。
+第 3 代的主动能力已是全新的（proactive / life-stream / roam-scheduler / birthday-auto），
+和 R4 那套心跳机制没有任何关系。
+
+### 五、顺带修的架构问题
+
+**模块不能跨目录 import**。
+
+`Bot/modules/misc-roam/index.mjs` 写 `import ... from ../../lib/roam/`
+会解析到 `Bot/lib/roam` —— **那个目录不存在**。
+
+（`mem-memory` 的注释里已经记录了同一个坑，我这次又踩了一次。）
+
+修复：把所有 roam 能力挂到 `ctx.base.bilibili`。
+
+```js
+base.bilibili = {
+  config, parseBvid, state, watchManual, proactive, share, handleLink
+}
+```
+
+叫 `bilibili` 不叫 `roam` —— `base.kinds.roam` 是数据层（读写记录），
+这个是能力层（看视频/主动逛），同名会让调用方分不清。
+
+### 六、已修复的 bug
+
+| bug | 原因 |
+|---|---|
+| `inSleepWindow` 全返回 false | 配置写数组 `[0,8]`，函数要对象 `{start,end}` |
+| `roam-scheduler` 返回空 detail | 三元运算符优先级：字符串拼接先于比较 |
+| 配置字段名对不上 | 写了 `dailyCap`，`shouldRoam` 读 `dailyProactiveCap` |
+| `createRelationAccumulate` 未定义 | 加进对象字面量但没加 import |
+
+### 状态
+
+```
+模块    25 个
+任务     7 个（birthday-auto / relation-dims / proactive /
+              roam-scheduler / weekly-report / life-stream / play-checkin.gc）
+roam    13 个文件全部加载成功
+检测    83 项全过
+```
 ## 2.0.2 (2026-12-14) — 安装弹窗宽度 + 示例模块
 
 ### ① 安装弹窗右边被截断
@@ -49,7 +199,7 @@
 | `ctx.task` | `hello-mod-heartbeat`（每小时，写 `state.json` 计数） |
 | `ctx.prompt` | `hello-mod:hint` |
 
-打包好的在 `/storage/emulated/0/DSH/hello-mod.zip`，可以直接从面板装。
+打包好的在 `DSH/hello-mod.zip`（工作区根目录），可以直接从面板装。
 
 ### 实测
 

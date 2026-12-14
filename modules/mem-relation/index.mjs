@@ -10,6 +10,8 @@
  *   /关系榜        本群最亲近的几对
  */
 
+import { recomputeDims } from './dims.mjs';
+
 /** 亲密度分档（纯展示用） */
 const TIERS = [
   { min: 0.7, label: '很亲近' },
@@ -156,6 +158,79 @@ export default {
           .sort((a, b) => b.closeness - a.closeness)
           .slice(0, 10);
         return { ok: true, group_id: groupId, items };
+      },
+    });
+
+    /* ── 定时任务：关系三维补算 ──
+     *
+     * 为什么不在入站算：入站是热路径，每条消息都跑一遍。三维要遍历全表，
+     * 放进去会拖慢每条消息（旧插件实测过）。
+     *
+     * 节律 15 分钟：够快（用户感知不到延迟），又不至于频繁写盘。
+     */
+    ctx.task({
+      id: 'relation-dims',
+      label: '关系三维补算',
+      everyMs: 15 * 60 * 1000,
+      async run() {
+        const base = ctx.base;
+        const R = base && base.kinds && base.kinds.relations;
+        if (!R || typeof R.writeInteractions !== 'function') {
+          return { detail: '基础层没就绪，跳过' };
+        }
+        const deps = base.deps;
+
+        // ① 取走内存里攒的互动累计
+        const drained = (() => {
+          try { return base._relationAcc ? base._relationAcc.drain() : new Map(); }
+          catch { return new Map(); }
+        })();
+
+        // ② 全局情绪（用于算张力）
+        let valence = 0.5;
+        try {
+          const M = base.kinds && base.kinds.mood;
+          if (M && typeof M.readMoodAxes === 'function') {
+            const axes = M.readMoodAxes(deps);
+            if (axes && Number.isFinite(Number(axes.valence))) valence = Number(axes.valence);
+          }
+        } catch { /* 读不到按中性 */ }
+
+        const groups = (() => {
+          try {
+            const all = base.listGroups ? base.listGroups() : [];
+            return Array.isArray(all) ? all.map(String).filter(Boolean) : [];
+          } catch { return []; }
+        })();
+
+        let wrote = 0;
+        let rows = 0;
+        for (const gid of groups) {
+          try {
+            const table = (typeof R.readInteractions === 'function' ? R.readInteractions(deps, gid) : null) || {};
+
+            // ③ 合并新累计（累加，不覆盖）
+            const fresh = drained.get(gid);
+            if (fresh) {
+              for (const [key, cur] of fresh) {
+                const e = table[key] || {};
+                table[key] = {
+                  ...e,
+                  interactions: (Number(e.interactions) || 0) + cur.n,
+                  alternations: (Number(e.alternations) || 0) + cur.alt,
+                  lastAt: Math.max(Number(e.lastAt) || 0, cur.lastAt),
+                };
+              }
+            }
+            if (Object.keys(table).length === 0) continue;
+
+            // ④ 补算三维
+            const r = recomputeDims(table, { valence, now: Date.now() });
+            const w = await R.writeInteractions(deps, gid, r.table);
+            if (w && w.ok) { wrote += 1; rows += Object.keys(r.table).length; }
+          } catch { /* 单群失败不影响其它 */ }
+        }
+        return { detail: '补算 ' + wrote + ' 个群，' + rows + ' 对关系' };
       },
     });
 

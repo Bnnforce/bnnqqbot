@@ -1,0 +1,206 @@
+/**
+ * misc-roam — 上网逛逛（B站漫游）
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 能做什么
+ *
+ *   /看 <链接或 BV号>   手动看一个视频，她用自己的人格说一句感受
+ *   /漫游              看她最近看了什么
+ *
+ *   定时任务 roam-scheduler：每天最多主动逛 2 次（主人定的），
+ *   逛到了会发图文卡片 + 一句感受。
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 依赖
+ *
+ *   B站搜索和播放地址走独立插件 dsh-plugin-bilibili 的
+ *   bilibili_search / bilibili_video / bilibili_subtitles。
+ *
+ *   本模块只负责：判定该不该逛、调 watch 拿字幕和画面、
+ *   拼 prompt 让她自己决定看什么、控制发言配额。
+ *
+ *   **没有那个插件时，/看 仍然可用**（直链 BV 号能拿到元数据和字幕），
+ *   只是主动逛里的「搜索」那一步会失败 —— 降级为不逛。
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 配额（三层，缺一个就会刷屏）
+ *
+ *   ① 每群每天最多 2 次      主人定的
+ *   ② 两次之间至少 6 小时     配合 ① 就是早晚各一次
+ *   ③ 群必须最近 30 分钟有人说话  防凌晨对着空气说话
+ *
+ * @module dsh-bnnqqbot/modules/misc-roam
+ */
+
+// ⚠️ 模块装在 Bot/modules 下，**不能 import 插件的 lib/** ——
+// 相对路径 ../../lib 会解析到 Bot/lib（不存在）。
+// 所有能力从 ctx.base.bilibili 取（基础层统一暴露）。
+
+/** 任务节律：一小时看一次该不该逛（真正的判定在 shouldRoam 里）。 */
+const CHECK_MS = 60 * 60 * 1000;
+
+export default {
+  id: 'misc-roam',
+  name: '上网逛逛',
+  version: '1.0.0',
+
+  register(ctx) {
+    const base = ctx.base;
+    const depsOf = () => (base && base.deps ? base.deps : null);
+
+    /** 取配置（每次现读，支持热改文件）。 */
+    const cfgOf = () => base.bilibili.config();
+
+    /** 上海时区的 YYYY-MM-DD（不依赖插件内部函数）。 */
+    const dateKeyOf = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
+    /** 当前群号。 */
+    const groupOf = (c) => String(c?.groupId ?? c?.peerId ?? '');
+
+    /** 上海时区的 ymd。 */
+    const todayKey = () => dateKeyOf();
+
+    /* ── 命令：/看 ── */
+    ctx.command({
+      name: ['看', 'watch'],
+      description: '看一个B站视频：/看 BV号 或 /看 链接',
+      async run(c) {
+        const deps = depsOf();
+        if (!deps) return '基础层还没就绪，暂时用不了。';
+        const gid = groupOf(c);
+        if (!gid) return '/看 只能在群里用。';
+
+        const text = String(c?.text ?? '').replace(/^\/(看|watch)\s*/, '').trim();
+        if (!text) return '给个链接或 BV 号：/看 BV1xx411c7mD';
+
+        const parsed = base.bilibili.parseBvid(text);
+        if (!parsed) return '看不懂这个链接。支持 BV号 / av号 / b站视频链接 / b23.tv 短链。';
+
+        const cfg = cfgOf();
+        if (cfg.enabled !== true) return '「上网逛逛」现在是关着的。';
+
+        try {
+          const r = await base.bilibili.watchManual({
+            text,
+            gid,
+            cfg,
+            // 手动看时不需要卡片（用户自己发的链接，她已经知道是什么）
+            share: false,
+          });
+          if (!r || r.ok === false) {
+            const why = String(r?.reason ?? r?.detail ?? '未知原因');
+            return '这个看不了：' + why;
+          }
+          const line = String(r.herWord ?? r.line ?? '').trim();
+          if (!line) return '看完了，但没想出说什么。';
+          return line;
+        } catch (e) {
+          ctx.logger?.warn?.('看视频失败：' + (e instanceof Error ? e.message : String(e)));
+          return '看的时候出错了：' + (e instanceof Error ? e.message : String(e));
+        }
+      },
+    });
+
+    /* ── 命令：/漫游 ── */
+    ctx.command({
+      name: ['漫游', 'roam'],
+      description: '看她最近在B站看了什么',
+      async run(c) {
+        const deps = depsOf();
+        if (!deps) return '基础层还没就绪。';
+        const gid = groupOf(c);
+        if (!gid) return '/漫游 只能在群里用。';
+
+        try {
+          const s = base.bilibili.state(gid);
+          const seen = Array.isArray(s.seen) ? s.seen : [];
+          if (seen.length === 0) return '她还没看过什么。';
+          const cfg = cfgOf();
+          const today = todayKey();
+          const used = s.date === today ? Number(s.dailyProactive) || 0 : 0;
+          const lines = [];
+          lines.push('看过 ' + seen.length + ' 个视频');
+          if (s.lastWatched) {
+            lines.push('最近一个：' + s.lastWatched);
+            if (s.lastWatchedAt) {
+              const d = new Date(Number(s.lastWatchedAt));
+              lines.push('看的时间：' + d.toLocaleString('zh-CN', { timeZone: cfg.timezone }));
+            }
+          }
+          lines.push('今天主动逛了 ' + used + ' / ' + cfg.dailyProactiveCap + ' 次');
+          return lines.join(String.fromCharCode(10));
+        } catch (e) {
+          return '读取失败：' + (e instanceof Error ? e.message : String(e));
+        }
+      },
+    });
+
+    /* ── 定时任务：主动逛 ──
+     *
+     * 每小时判一次；真正决定逛不逛的是 shouldRoam（三层配额）。
+     * 逛的时候不直接发消息 —— 生成一段 prompt 交给群里的 agent，
+     * 由她自己决定搜什么、看什么、说什么（这样才像人，不是模板）。
+     */
+    ctx.task({
+      id: 'roam-scheduler',
+      label: '主动逛B站',
+      everyMs: CHECK_MS,
+      async run() {
+        const deps = depsOf();
+        if (!deps) return { detail: '基础层没就绪' };
+        const cfg = cfgOf();
+        if (cfg.enabled !== true) return { detail: '功能已关闭' };
+
+        // 只在醒着的时候判（省一次遍历）
+        const hour = new Date(Date.now() + 8 * 3600_000).getUTCHours();
+        const sw = cfg.sleepWindow || {};
+        if (hour >= Number(sw.start) && hour < Number(sw.end)) {
+          return { detail: '休息时段（' + sw.start + '-' + sw.end + ' 点）' };
+        }
+
+        const groups = (() => {
+          try {
+            const list = base.listActiveGroups ? base.listActiveGroups(6) : [];
+            return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
+          } catch { return []; }
+        })();
+        if (groups.length === 0) return { detail: '没有活跃群' };
+
+        let roamed = 0;
+        let skipped = 0;
+        const reasons = new Set();
+        for (const gid of groups) {
+          try {
+            const r = await base.bilibili.proactive({ gid, cfg });
+            if (r && r.roamed) {
+              // 有 prompt 就交给 agent 自己说
+              if (r.prompt && typeof base.sendProactive === 'function') {
+                await base.sendProactive({ scope: 'group', targetId: gid, text: r.prompt, tag: 'roam' });
+              }
+              roamed += 1;
+            } else {
+              skipped += 1;
+              if (r && r.reason) reasons.add(String(r.reason));
+            }
+          } catch (e) {
+            skipped += 1;
+            reasons.add('error');
+            ctx.logger?.warn?.('[漫游] ' + gid.slice(0, 8) + ' 失败：' + (e instanceof Error ? e.message : String(e)));
+          }
+        }
+        const why = reasons.size > 0 ? '（' + Array.from(reasons).slice(0, 3).join(',') + '）' : '';
+        // ⚠️ 注意括号：字符串拼接优先于三元，不加括号会变成
+        //    ('逛了 N 个群，跳过 M' + skipped) > 0 ? why : ''
+        return { detail: '逛了 ' + roamed + ' 个群，跳过 ' + skipped + (skipped > 0 ? why : '') };
+      },
+    });
+
+    /* ── 提示段 ── */
+    ctx.prompt({
+      name: 'misc-roam:hint',
+      text: '你有「上网逛逛」的能力：/看 <BV号或链接> 可以让你看一个B站视频并说说感受；/漫游 看你的足迹。'
+        + '你也会自己偶尔逛逛B站（每天最多两次），看到有意思的会分享到群里。'
+        + '被问到你最近看了什么，用 /漫游 或直说，不要编。',
+    });
+  },
+};
