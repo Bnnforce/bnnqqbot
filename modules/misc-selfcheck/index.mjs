@@ -106,7 +106,25 @@ export default {
           lines.push('⚠️ 权限：读不到');
         }
 
-        // ⑥ 场景
+        // ⑥ 发送链路（这一段最容易被忽略，但它是「能不能发出去」的根）
+        try {
+          const bot = (() => {
+            try { return globalThis[Symbol.for('dsh-bnnqqbot.bot.v1')] ?? null; } catch { return null; }
+          })();
+          if (!bot) {
+            lines.push('❌ 发送：bot 实例不存在（重启后插件没起？）');
+          } else {
+            const hb = Number(bot.lastHeartbeatAt) || 0;
+            const age = hb > 0 ? Math.round((Date.now() - hb) / 1000) : -1;
+            const fresh = age >= 0 && age < 120;
+            lines.push(icon(fresh) + ' 发送：bot 在线' + (age >= 0 ? '（心跳 ' + age + ' 秒前）' : '（无心跳记录）'));
+            if (!fresh && age > 120) lines.push('　⚠️ 心跳超过 2 分钟，可能已断线');
+          }
+        } catch {
+          lines.push('⚠️ 发送：检查失败');
+        }
+
+        // ⑦ 场景
         try {
           const list = ctx.base.scenario?.list?.() ?? [];
           lines.push(icon(list.length > 0) + ' 场景：' + (list.length ? list.join(' / ') : '无（主动发言会缺场景描写）'));

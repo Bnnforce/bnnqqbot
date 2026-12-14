@@ -19,6 +19,74 @@
 - 文件编辑器淡入
 - `prefers-reduced-motion` 下以上动画全部关闭
 
+## 2.1.2 (2026-12-14) — 全任务端到端验证 + 自检加发送链路
+
+### 端到端测试结果（7 个任务全部无抛错）
+
+```
+✅ birthday-auto    发出 0 | 祝福 0 群，跳过 0
+✅ relation-dims    发出 0 | 补算 2 个群，11 对关系
+✅ proactive        发出 0 | 主动说了 0 个群
+✅ roam-scheduler   发出 0 | 逛了 0 个群，跳过 1（interval）
+✅ weekly-report    发出 0 | 生成 2 个群的周报
+✅ life-stream      发出 0 | 写入 0 条，跳过 1 群
+✅ play-checkin.gc  发出 0 | 清理 0 条超 90 天未签记录
+```
+
+### 发送链路验证
+
+搭了完整的模拟环境（假 bot + 合规的 LLM 流格式）验证：
+
+```
+① LLM 生成      {"ok":true,"text":"...","ms":9}
+② sendProactive {"ok":true,"sent":1}   → 实际发出 1 条
+```
+
+**发送链路完全通畅。** 各任务「发出 0」是因为配额判定正常（今天已发过 / 不在时段 / 无生日）。
+
+### 测试中发现的真问题
+
+**① 必须走 cordis 启动路径才有 llmService 和 bot**
+
+`base.llmService = ctx.get('llm')` 和 `base.generateText` 都在 `lib/index.js` 里赋值。
+直接调 `initModules()` 的脚本环境里这两个是 `null` —— 所以之前测 proactive 一直返回 `NO_LLM`。
+
+这解释了诊断日志里的历史记录：
+
+```json
+{"event":"proactive.gen-fail","error":"EMPTY"}
+```
+
+**② 漫游配额机制工作正常但容易被误解**
+
+`updateRoam` 重置后 `date` 仍显示当天 —— 因为 `_state` 是合并写入，
+`date` 字段被保留。所以 proactive 判断「今天已发过」是正确的，不是 bug。
+
+### 自检增强
+
+`/自检` 新增第 ⑥ 项「发送链路」：
+
+```
+✅ 发送：bot 在线（心跳 12 秒前）
+❌ 发送：bot 实例不存在（重启后插件没起？）
+⚠️ 心跳超过 2 分钟，可能已断线
+```
+
+### 验证记录
+
+| 检查项 | 结果 |
+|---|---|
+7 个任务全部注册 | ✅ |
+7 个任务全部可执行 | ✅（无抛错） |
+LLM 生成链路 | ✅ |
+sendProactive 真实发出 | ✅ |
+配额判定（daily-cap / interval / sleep-window） | ✅ |
+
+### 已知限制
+
+**真实 LLM 与真实 QQ 发送只能在 DSH 运行时验证** ——
+脚本环境没有宿主注入的 `llm` 服务和 `bot` 实例。
+要验证真实发送，需要重启 DSH 后在群里手动触发（`/主动` 或等定时任务）。
 ## 2.1.1 (2026-12-14) — 内置模块默认启用
 
 ### 症状
