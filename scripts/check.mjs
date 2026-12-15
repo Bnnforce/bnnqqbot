@@ -3610,6 +3610,65 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 88. 人格 Tab：RPC 方法齐全、路径围栏有效、客户端有入口 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems70 = [];
+
+    // ① RPC 方法常量
+    const rpcSrc = readFileSync(j(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    for (const m of ['persona.list', 'persona.read', 'persona.write', 'persona.import', 'persona.select', 'persona.remove']) {
+      if (!rpcSrc.includes(m)) problems70.push('rpc.js 缺方法 ' + m);
+    }
+
+    // ② 服务端有处理分支
+    const svcSrc = readFileSync(j(ROOT, 'lib/ui/service.js'), 'utf8');
+    for (const k of ['BNN_METHODS.personaList', 'BNN_METHODS.personaRead', 'BNN_METHODS.personaWrite',
+      'BNN_METHODS.personaImport', 'BNN_METHODS.personaSelect', 'BNN_METHODS.personaRemove']) {
+      if (!svcSrc.includes(k)) problems70.push('service.js 缺 ' + k + ' 分支');
+    }
+
+    // ③ 路径围栏：越界必须拒（真跑）
+    const ui = await import(new URL('../lib/ui/persona.js', import.meta.url).href);
+    const fsx = await import('node:fs');
+    const osx = await import('node:os');
+    const pth = await import('node:path');
+    const ws = fsx.mkdtempSync(pth.join(osx.tmpdir(), 'bnn-persona-ui-'));
+    const root = pth.join(ws, 'Bot', '人格');
+    fsx.mkdirSync(pth.join(root, '角色卡'), { recursive: true });
+    fsx.mkdirSync(pth.join(root, '规则'), { recursive: true });
+    fsx.writeFileSync(pth.join(root, 'persona-config.json'), JSON.stringify({ version: 2, defaultPersona: 'A', rulesDir: '规则', personasDir: '角色卡' }));
+    fsx.writeFileSync(pth.join(root, '角色卡', 'A.md'), '# A');
+    fsx.writeFileSync(pth.join(root, '规则', '10-x.md'), '# R');
+    const bad1 = ui.readPersonaFile(ws, '角色卡', '../persona-config.json');
+    if (bad1.ok) problems70.push('路径穿越没被拒');
+    const bad2 = ui.readPersonaFile(ws, '..', 'x.md');
+    if (bad2.ok) problems70.push('非白名单目录没被拒');
+    const bad3 = ui.writePersonaFile(ws, '角色卡', 'x.txt', 'x');
+    if (bad3.ok) problems70.push('非 .md 文件名没被拒');
+    const okList = ui.listPersonas(ws);
+    if (!okList.personas.some((p) => p.name === 'A.md')) problems70.push('列不出角色卡');
+    // 导入冲突必须拦
+    const conf = ui.importPersonaFiles(ws, [{ dir: '角色卡', name: 'A.md', text: 'x' }], { overwrite: false });
+    if (conf.ok) problems70.push('同名导入没拦');
+    const okImp = ui.importPersonaFiles(ws, [{ dir: '角色卡', name: 'B.md', text: '# B' }], { overwrite: false });
+    if (!okImp.ok) problems70.push('正常导入失败');
+    fsx.rmSync(ws, { recursive: true, force: true });
+
+    // ④ 客户端有 Tab 入口与组件
+    const cliSrc = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    if (!cliSrc.includes('BnnPersonaSection')) problems70.push('client.js 没有 BnnPersonaSection');
+    if (!/\["persona", "人格"\]/.test(cliSrc)) problems70.push('client.js 没有「人格」Tab');
+    if (!/tab === "persona"/.test(cliSrc)) problems70.push('client.js 没有 persona 面板挂载');
+
+    if (problems70.length === 0) pass('persona-ui', '人格 Tab + 6 个 RPC + 路径围栏');
+    else fail('persona-ui', problems70.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('persona-ui', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
