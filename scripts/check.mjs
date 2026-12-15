@@ -3861,6 +3861,58 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 94. 工具返回值必须是 PTC 可序列化的无损 JSON ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems76 = [];
+    const regSrc = readFileSync(j(ROOT, 'lib/base/tools/register.js'), 'utf8');
+    if (!/toLosslessJson/.test(regSrc)) problems76.push('register.js 没有 toLosslessJson');
+    if (!/withLosslessOutput\(definition\)/.test(regSrc)) problems76.push('注册时没有包 withLosslessOutput');
+
+    const { toLosslessJson } = await import(new URL('../lib/base/tools/register.js', import.meta.url).href);
+    // 复刻 PTC 的校验规则
+    const ptcOk = (v, seen = new Set(), depth = 0) => {
+      if (v === null) return true;
+      const t = typeof v;
+      if (t === 'string' || t === 'boolean') return true;
+      if (t === 'number') return Number.isFinite(v) && !Object.is(v, -0);
+      if (t !== 'object') return false;
+      if (seen.has(v) || depth > 40) return false;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        if (Object.getPrototypeOf(v) !== Array.prototype) return false;
+        if (Object.keys(v).length !== v.length) return false;
+        return v.every((x) => ptcOk(x, seen, depth + 1));
+      }
+      if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return false;
+      return Object.values(v).every((x) => ptcOk(x, seen, depth + 1));
+    };
+    const cyc = { name: 'x' }; cyc.self = cyc;
+    const cases = {
+      Date: { d: new Date() },
+      undefined字段: { a: 1, b: undefined },
+      NaNInfinity: { n: NaN, i: Infinity, m: -Infinity },
+      数组空洞: { arr: [1, , 3] },
+      Buffer: { buf: Buffer.from('hi') },
+      Error实例: { e: new Error('boom') },
+      负零: { z: -0 },
+      MapSet: { m: new Map([[1, 2]]), s: new Set([1]) },
+      循环引用: cyc,
+    };
+    for (const [name, v] of Object.entries(cases)) {
+      const safe = toLosslessJson(v);
+      if (!ptcOk(safe)) problems76.push(name + ' 转换后仍不是无损 JSON');
+      // 必须真能 JSON 往返
+      try { JSON.parse(JSON.stringify(safe)); } catch { problems76.push(name + ' 无法 JSON 往返'); }
+    }
+    if (problems76.length === 0) pass('tool-lossless', Object.keys(cases).length + ' 类非法返回值全部可序列化');
+    else fail('tool-lossless', problems76.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('tool-lossless', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

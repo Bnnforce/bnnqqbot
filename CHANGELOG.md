@@ -1,3 +1,37 @@
+### 2.2.1 — run_code 报 "program completion must be lossless JSON" 的根因修复
+
+**现象**：群里/轨迹里出现
+`Error: code run failed (invalid-output): program completion must be lossless JSON`，
+模型反复重试同一段代码（换 mode 再试一次），最后还是失败、只能输出「。」。
+
+**根因**：PTC 运行时（`run_code` 的实现）对**程序返回值**做严格校验：
+只接受 null / 布尔 / 有限数 / 字符串 / 纯数组 / 纯对象；
+undefined、NaN、Infinity、-0、Date、Buffer、Map/Set、类实例、循环引用、
+稀疏数组、Symbol/函数值 **一律判非法**，整段程序直接失败。
+
+而工具返回值里恰恰常见这些：
+- `{ at: Date.now() }` 存成 `Date` 对象；
+- 某些字段是 `undefined`（对象里带一个没赋值的 key）；
+- `result.meta.duration` 可能是 NaN；
+- 内部对象的实例（Error / 附件引用）被顺手返回。
+
+模型经常写 `return r` 或 `JSON.stringify(r)` 把整个工具结果返回给程序 ——
+只要有一个非法值，整段就崩。
+
+**修（工具出口统一兜底，不是逐个工具打补丁）**
+- `register.js` 新增 `toLosslessJson()` + `withLosslessOutput()`：
+  注册每个工具时包一层 `execute`，返回值先压成无损 JSON。
+  - Date → ISO 字符串；Buffer → `<Buffer N bytes>`；
+  - undefined/函数/Symbol → 丢弃该 key；
+  - NaN/±Infinity → 字符串；-0 → 0；
+  - 稀疏数组按下标遍历补 null（`map` 会跳过空洞，仍是稀疏数组）；
+  - 深度 >8 退化成字符串；循环引用在深度限制内自然断开。
+- 只包 `execute`，不动 `render`/`presentResult` —— 那两个给人看，PTC 不校验。
+- `bili_watch` 返回值额外收敛成稳定字段（`bvid/title/author/duration/images/hint`
+  全部保证是 string/number，`shared` 只保留 ok/form/reason 三个标量）。
+
+**顺带**：上一轮那个 `userRender is not a function` 也是同一条链路上的问题（render 位置错），已在 2.1.8 修掉；本次是它之后的第二个断点。
+
 ### 2.2.0 — 一键触发所有主动能力（强制模式）
 
 **新增 `/主动`（一键主动）**
