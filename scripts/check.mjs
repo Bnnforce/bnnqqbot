@@ -3557,6 +3557,59 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 87. 生活流 / 主动 / 调度：六个实测 bug 的回归断言 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems69 = [];
+
+    // ① nar-life 必须按日期过滤 today.jsonl（用 readLife 是死锁根源）
+    const lifeSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    if (/const r = K\.readLife\(deps, gid, 200\);/.test(lifeSrc)) {
+      problems69.push('nar-life readTodayRows 仍走 readLife（无日期过滤 → DAILY_MAX 死锁）');
+    }
+    if (!/ymdOf\(new Date\(x\.at\)\) === todayKey/.test(lifeSrc)) {
+      problems69.push('nar-life 没有按 at 过滤今天的行');
+    }
+
+    // ② 内置 life 任务必须传 dayKey（不是 date）
+    const jobsSrc = readFileSync(j(ROOT, 'lib/base/pipeline/jobs.js'), 'utf8');
+    const lifeJob = jobsSrc.slice(jobsSrc.indexOf("id: 'life'"), jobsSrc.indexOf("id: 'mood_refresh'"));
+    if (/\bdate: day\b/.test(lifeJob)) problems69.push('内置 life 任务仍传 date 而非 dayKey');
+    if (!/dayKey: day/.test(lifeJob)) problems69.push('内置 life 任务没传 dayKey');
+    if (!/readDayHours/.test(lifeJob)) problems69.push('内置 life 任务没有按小时去重');
+
+    // ③ 主动说话不能借用 roam.dailyProactive 配额
+    const proSrc = readFileSync(j(ROOT, 'modules/misc-proactive/index.mjs'), 'utf8');
+    if (/Number\(roam\.dailyProactive \|\| 0\) > 0/.test(proSrc)) {
+      problems69.push('主动说话仍用 roam.dailyProactive 当配额（会被逛B站吃光）');
+    }
+    if (!/proactiveUsedToday|markProactiveUsed/.test(proSrc)) {
+      problems69.push('主动说话没有自己的配额账');
+    }
+
+    // ④ 情绪轴必须有回归任务
+    if (!/id: 'mood_refresh'/.test(jobsSrc)) problems69.push('没有 mood_refresh 任务（情绪轴会永久冻结）');
+
+    // ⑤ 调度器必须有启动补跑
+    const schSrc = readFileSync(j(ROOT, 'lib/base/scheduler.js'), 'utf8');
+    if (!/补跑/.test(schSrc)) problems69.push('scheduler.start 没有超期补跑');
+    if (!/overdue/.test(schSrc)) problems69.push('scheduler.start 没算超期任务');
+
+    // ⑥ 面板改周期必须重建 timer
+    const conf = schSrc.slice(schSrc.indexOf('configure(id'), schSrc.indexOf('remove(id)'));
+    if (!/clearInterval\(t\); timers\.delete\(d\.id\);/.test(conf)) {
+      problems69.push('scheduler.configure 改周期不重建 timer');
+    }
+    if (!/setInterval\(\(\) =>/.test(conf)) problems69.push('scheduler.configure 没有重建 setInterval');
+
+    if (problems69.length === 0) pass('life-proactive', '生活流过滤 + 配额分离 + 情绪回归 + 补跑 + 改周期');
+    else fail('life-proactive', problems69.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-proactive', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

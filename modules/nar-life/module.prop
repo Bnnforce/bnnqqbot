@@ -1,6 +1,6 @@
 id=nar-life
 name=生活流
-version=1.0.0
+version=1.0.1
 apiVersion=1
 description=读她今天做了什么（命令 /生活流，工具 read_her_life）
 author=Bnnforce

@@ -1,3 +1,35 @@
+### 2.1.7 — 生活流 / 主动说话 / 定时任务全链路修复
+
+审查发现（全部实测确认）：
+
+**① 生活流从 12-14 起彻底停写（死锁）**
+- nar-life 的 readTodayRows 用 readLife 读 today.jsonl，而它**既丢 at 也没日期过滤**；
+- today.jsonl 跨天前一直留着昨天的行 → 判定「今天已写 3 条」撞上 DAILY_MAX 直接跳过；
+- 轮转只发生在 appendLifeRow 里，永远走不到 → 永久停写。
+- 修：直接读原始 today.jsonl 并按 at 过滤出今天的行。
+
+**② 内置 life 任务日期键传错、且不去重**
+- 传的是 `date:` 而 appendLifeRow 读的是 `row.dayKey` → 每次运行都当成跨天，把 today.jsonl 改名覆盖到 archive/<同一天>.jsonl（越跑越丢数据）；同一小时还会重复堆行。
+- 修：传 dayKey，按「今天已有小时」去重。
+
+**③ 主动说话被 B 站漫游吃光额度**
+- misc-proactive 用 roam.dailyProactive 做每日配额，而那是「主动逛 B站」的计数器（bumpProactive 每逛一次 +1）。
+- 早上逛一次 B 站 ⇒ 当天「主动说话」直接判为已用完 → 一直「主动说了 0 个群」。
+- 修：主动说话自己记账 state/proactive.json（按 gid+日期），只把 lastProactiveAt 写回 roam。
+
+**④ 情绪轴从 12-10 起冻结**
+- 新插件的语义漂移管线没接回来，state/mood-axes.json 五天没更新；生活流/心情文案/关系三维读的都是死数据。
+- 修：新增内置任务 mood_refresh（每小时）：时间驱动指数回归中性 + 跨天体力类恢复（纯函数、幂等、不编情绪）。
+
+**⑤ 定时任务重启后长期不跑**
+- setInterval 重启后要重新等满一整个周期；长周期任务（日记/群史 24h、生活流 6h）遇上一天多次重启就永远轮不到 —— 实测 12-14 之后这些任务全部停摆。
+- 修：scheduler.start() 对「已超期」任务在启动 10s 后补跑一轮。
+
+**⑥ 面板改周期不生效**
+- scheduler.configure 只在 disabled 时 clearInterval；改 everyMs 时老 timer 仍按旧周期跑，面板显示新周期、实际是旧的。
+- 修：开关/周期变更一律重建 timer。
+
+**⑦ 数据清理**：Bot/modules/_state.json 里 test-mod/hello-mod（磁盘已不存在）、pending: hello-mod 清掉，补上 misc-roam；调度器 state 里 test-a/test-b/hello-mod-heartbeat 三个孤儿任务状态清掉。
 ### 2.1.6 补丁（同日）— 上下文注入在新会话仍然生效（完整链路修复）
 
 - 实测 17:12 新建的 QQ 会话仍带三条注入：`runtime-context`（三个 section：android-linux-lifecycle / working-directory:current / subagent:identity）、`skill-catalog`、`time-context`。

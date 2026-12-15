@@ -58,7 +58,7 @@ function todaySample(ctx, gid, maxLines = 30) {
 export default {
   id: 'misc-proactive',
   name: '主动性',
-  version: '1.0.0',
+  version: '1.0.1',
 
   register(ctx) {
     /** 用模型生成一句主动发言；不可用时返回空串 */
@@ -142,6 +142,36 @@ export default {
       return text;
     }
 
+    /**
+     * 主动说话自己的配额账（按 gid + 日期）。
+     *
+     * 和 roam.dailyProactive 分开：那个是「主动逛 B站」的额度，
+     * 共用一个计数器会互相吃额度。
+     *
+     * @param {string} gid
+     * @param {string} today YYYY-MM-DD
+     * @returns {boolean} 今天是否已经主动说过
+     */
+    function proactiveUsedToday(gid, today) {
+      try {
+        const f = ctx.base.deps.paths.state + '/proactive.json';
+        const j = JSON.parse(readFileSync(f, 'utf8'));
+        const rec = j && j[gid];
+        return Boolean(rec && String(rec.date || '') === today);
+      } catch { return false; }
+    }
+
+    /** 记一次主动说话（原子写，失败不影响发送结果）。 */
+    function markProactiveUsed(gid, today) {
+      try {
+        const f = ctx.base.deps.paths.state + '/proactive.json';
+        let j = {};
+        try { j = JSON.parse(readFileSync(f, 'utf8')) || {}; } catch { j = {}; }
+        j[gid] = { date: today, at: Date.now() };
+        ctx.base.io.write.writeJsonAtomic(f, j);
+      } catch { /* 记账失败不影响已发消息 */ }
+    }
+
     /** 挑最近活跃的群（按历史文件修改时间判断，比 roam 字段可靠） */
     function activeGroups() {
       if (typeof ctx.base.listActiveGroups === 'function') {
@@ -171,9 +201,14 @@ export default {
         let sent = 0;
         for (const gid of groups) {
           try {
-            const roam = ctx.base.roamOf ? ctx.base.roamOf(gid) : null;
             // ② 每个群每天最多 1 次（手动触发跳过）
-            if (!manual && roam && String(roam.date || '') === today && Number(roam.dailyProactive || 0) > 0) continue;
+            //
+            // ⚠️ 不能读 roam.dailyProactive：那是「主动逛 B 站」的配额字段，
+            //    roam-scheduler 每逛一次就 +1。两个功能共用一个计数器时，
+            //    早上逛过一次 B 站就把「主动说话」当天的额度吃光 ——
+            //    实测 proactive 一直「主动说了 0 个群」就是这么来的。
+            //    这里改成自己记账（state/proactive.json，按 gid+日期）。
+            if (!manual && proactiveUsedToday(gid, today)) continue;
 
             // ③ 说一句：必须由模型基于今天的群聊生成。
             //    生成失败就不发 —— 不发比发一句没用的话好。
@@ -185,14 +220,11 @@ export default {
             const r = await ctx.base.sendProactive({ scope: 'group', targetId: gid, text, tag: 'proactive' });
             if (!r || r.ok !== true) continue;
 
-            // ④ 记账
+            // ④ 记账（自己的账，不碰 roam 的额度）
+            markProactiveUsed(gid, today);
             if (ctx.base.updateRoam) {
-              await ctx.base.updateRoam(gid, (cur) => ({
-                ...cur,
-                date: today,
-                dailyProactive: String(cur.date || '') === today ? Number(cur.dailyProactive || 0) + 1 : 1,
-                lastProactiveAt: Date.now(),
-              }));
+              // 只更新「最后一次主动说话时间」这个跨模块可读的事实，不动 dailyProactive
+              await ctx.base.updateRoam(gid, (cur) => ({ ...cur, lastProactiveAt: Date.now() }));
             }
             sent += 1;
           } catch { /* 单个群失败不影响其它 */ }

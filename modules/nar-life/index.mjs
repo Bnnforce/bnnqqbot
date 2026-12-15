@@ -229,11 +229,25 @@ function readTodayRows(ctx, gid) {
   try {
     const K = kindApiOf(ctx, KIND);
     const deps = depsOf(ctx);
-    if (!K || !deps || typeof K.readLife !== 'function') return [];
-    const r = K.readLife(deps, gid, 200);
-    if (!r || r.found !== true || !Array.isArray(r.items)) return [];
-    // readLife 的 items 只有 hour/activity/detail，没有 at —— 用条数和 activity 够判断
-    return r.items.map((x) => ({ at: 0, activity: String(x.activity || '') }));
+    if (!K || !deps) return [];
+    // ⚠️ 必须读**原始 today.jsonl**，不能走 readLife：
+    //   readLife 只返回 hour/activity/detail（丢掉 at），也没有任何日期过滤。
+    //   而 today.jsonl 在跨天之前一直留着**昨天**的行 —— 用 readLife 判定时
+    //   会把这些昨天行当成今天已写的 3 条，撞上 DAILY_MAX 直接跳过；
+    //   轮转只发生在 appendLifeRow 里，永远到不了 ⇒ 生活流从那天起彻底停写。
+    //   这里直接按 at 过滤出「今天」的行，跨天后自然为 0，写入时再由
+    //   appendLifeRow 完成归档轮转。
+    const todayKey = ymdOf(new Date());
+    const dir = typeof K.lifeDir === 'function' ? K.lifeDir(deps, gid) : '';
+    if (!dir) return [];
+    const core = ctx && ctx.base;
+    if (!core || !core.io || !core.io.read || typeof core.io.read.readJsonl !== 'function') return [];
+    const parsed = core.io.read.readJsonl(dir + '/today.jsonl');
+    const rows = Array.isArray(parsed?.items) ? parsed.items : [];
+    return rows
+      .filter((x) => x && typeof x === 'object')
+      .map((x) => ({ at: Number(x.at) || 0, activity: String(x.activity || '') }))
+      .filter((x) => x.at > 0 && ymdOf(new Date(x.at)) === todayKey);
   } catch { return []; }
 }
 
