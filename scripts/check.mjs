@@ -15,6 +15,11 @@ import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
+// ⚠️ 必须在任何业务模块 import 之前设置：diag.js 在模块加载时就确定了日志路径。
+// 行为断言会真的调用 newcomer/mood 引擎，它们内部会 diag() ——
+// 不隔离的话测试数据（g-test、peer:"" 之类）会直接写进生产日志。
+process.env.BNN_DIAG_TEST = '1';
+
 /** 校验器可执行文件：Android 上 process.execPath 是 linker64，不能直接用。 */
 const NODE_BIN = process.env.NODE_BIN
   ?? (process.platform === 'android' ? 'node' : process.execPath);
@@ -4159,6 +4164,113 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     else fail('feature-parity', problems81.slice(0, 2).join(' | '));
   } catch (error) {
     fail('feature-parity', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  }
+}
+
+/* ── 100. 插件主体：依赖声明必须完整且不重复打包宿主包 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems82 = [];
+    const pkg = JSON.parse(readFileSync(j(ROOT, 'package.json'), 'utf8'));
+
+    // ① 扫描源码里所有外部 import
+    const external = new Set();
+    for (const section of ['lib', 'modules']) {
+      const walkSrc = (d) => {
+        for (const f of readdirSync(d)) {
+          const p = j(d, f);
+          const st = statSync(p);
+          if (st.isDirectory()) { walkSrc(p); continue; }
+          if (!/\.(js|mjs)$/.test(f) || f.endsWith('.map')) continue;
+          const src = readFileSync(p, 'utf8');
+          // 只认真正的 import/export 语句（行首），避免匹配到模板字符串里的 "from '...'"
+          for (const m of src.matchAll(/^\s*(?:import|export)[^;\n]*?from\s+'([^']+)'/gm)) {
+            const spec = m[1];
+            if (spec.startsWith('node:') || spec.startsWith('.')) continue;
+            const name = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+            external.add(name);
+          }
+          // 动态 import('pkg')
+          for (const m of src.matchAll(/import\(\s*'([^'.][^']*)'\s*\)/g)) {
+            const spec = m[1];
+            if (spec.startsWith('node:')) continue;
+            const name = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+            external.add(name);
+          }
+        }
+      };
+      walkSrc(j(ROOT, section));
+    }
+
+    const deps = pkg.dependencies || {};
+    const peers = pkg.peerDependencies || {};
+    const declared = new Set([...Object.keys(deps), ...Object.keys(peers)]);
+
+    // ② 每个外部 import 都要有声明（deps 或 peers），否则宿主装不上就崩
+    for (const name of external) {
+      if (!declared.has(name)) problems82.push('未声明依赖：' + name);
+    }
+
+    // ③ @deepseek-ai/* 必须是 peer 而不是 dependency（宿主提供，重复打包会版本冲突）
+    for (const name of Object.keys(deps)) {
+      if (name.startsWith('@deepseek-ai/')) problems82.push(name + ' 应声明为 peerDependencies（宿主提供）');
+    }
+
+    // ④ dependencies 里不许有「声明了但代码里没用」的包
+    for (const name of Object.keys(deps)) {
+      if (!external.has(name)) problems82.push(name + ' 已声明但代码未使用');
+    }
+
+    // ⑤ 必须有 dsh manifest 和 bundle.patch
+    if (!pkg.dsh || !pkg.dsh.bundle || !pkg.dsh.bundle.patch) problems82.push('缺少 dsh.bundle.patch');
+    if (!pkg.dsh.engines || !pkg.dsh.engines.dsh) problems82.push('缺少 dsh.engines.dsh');
+    // ⑥ main 指向的文件必须存在
+    if (!existsSync(j(ROOT, pkg.main || ''))) problems82.push('main 指向的文件不存在：' + pkg.main);
+    // ⑦ files 白名单必须覆盖 main 所在目录
+    const files = pkg.files || [];
+    if (!files.some((f) => (pkg.main || '').startsWith('./' + f) || (pkg.main || '').startsWith(f))) {
+      problems82.push('files 白名单没包含 main 所在目录');
+    }
+
+    // ⑧ 测试隔离：diag 必须支持 BNN_DIAG_TEST，check.mjs 必须设置它，
+    //    否则行为断言会把假数据（g-test 之类）写进生产日志。
+    const diagSrc = readFileSync(j(ROOT, 'lib/transport/diag.js'), 'utf8');
+    if (!/BNN_DIAG_TEST/.test(diagSrc)) problems82.push('diag.js 不支持测试隔离（BNN_DIAG_TEST）');
+    const chkSrc = readFileSync(j(ROOT, 'scripts/check.mjs'), 'utf8');
+    if (!/process\.env\.BNN_DIAG_TEST\s*=\s*'1'/.test(chkSrc)) problems82.push('check.mjs 没设置测试隔离');
+
+    if (problems82.length === 0) {
+      pass('plugin-manifest', external.size + ' 个外部依赖全部正确声明（宿主包走 peer）+ 测试隔离');
+    } else {
+      fail('plugin-manifest', problems82.slice(0, 3).join(' | '));
+    }
+  } catch (error) {
+    fail('plugin-manifest', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 101. 端到端链路（真实驱动 inbound/prompt/mood/config 链路）── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const run = spawnSync(NODE_BIN, [j(ROOT, 'scripts/e2e-check.mjs')], {
+      stdio: 'pipe',
+      env: { ...process.env, BNN_DIAG_TEST: '1' },
+      timeout: 120000,
+    });
+    const out = String(run.stdout || '') + String(run.stderr || '');
+    const m = /结果: (\d+) 通过 \/ (\d+) 失败/.exec(out);
+    if (run.status !== 0 || !m) {
+      const line = out.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('e2e', '端到端失败：' + (line || out.slice(-120)));
+    } else if (Number(m[2]) > 0) {
+      fail('e2e', Number(m[2]) + ' 项失败');
+    } else {
+      pass('e2e', '端到端 ' + m[1] + ' 项全通过（turn-meta/情感/配置/工具/新人）');
+    }
+  } catch (error) {
+    fail('e2e', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
   }
 }
 

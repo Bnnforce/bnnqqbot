@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -19,11 +19,15 @@
     "@tencent-connect/qqbot-connector": "1.2.0",
     "@tencent-connect/qqbot-nodejs": "^1.1.0",
     "js-yaml": "^4.1.0",
-    "qrcode": "^1.5.4",
     "yaml": "2.8.1"
   },
   "peerDependencies": {
-    "@tencent-connect/qqbot-connector": "*"
+    "@tencent-connect/qqbot-connector": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/schemastery": "*",
+    "@deepseek-ai/dsh-agent-presets": "*"
   },
   "dsh": {
     "manifestVersion": 1,
@@ -84,5 +88,25 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@tencent-connect/qqbot-connector": {
+      "optional": false
+    },
+    "@deepseek-ai/dsh-agent-presets": {
+      "optional": true
+    }
   }
 }

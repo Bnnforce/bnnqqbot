@@ -1,3 +1,42 @@
+### 2.3.1 — 依赖声明修正 + 测试隔离 + 端到端自检
+
+**① 依赖声明不完整（真实安装问题）**
+在干净目录 npm install tarball 后 import 直接失败：
+`Cannot find package "@deepseek-ai/schemastery"`。
+源码里 import 了 4 个 `@deepseek-ai/*` 宿主内核包（dsh-llm / dsh-session / dsh-tools /
+schemastery）和 dsh-agent-presets，但 package.json 一个都没声明。
+
+- 全部补进 `peerDependencies`（宿主提供，插件不该重复打包——重复打包会版本冲突）
+- 加 `peerDependenciesMeta.optional`，从 tarball 安装时不报 missing peer
+- 删除未使用的 `qrcode` 依赖（代码里零引用）
+- 新增 `plugin-manifest` 断言：扫源码所有 import，逐个核对声明；
+  `@deepseek-ai/*` 出现在 dependency 里直接判失败
+
+**② 测试污染生产日志**
+自检的行为断言会真的调用 newcomer/mood 引擎，它们内部 diag() 直接写进了
+`~/.dsh/qqbot-bnn-diag.log` —— 生产日志里混进 `"group":"g-test"`、`"peer":""`
+这类假记录，排查真问题时会误导。
+
+- `diag.js` 支持 `BNN_DIAG_TEST=1` → 写临时文件
+- `check.mjs` 在**任何业务模块 import 之前**设置该变量（diag 路径是模块加载时确定的）
+- 已清理历史污染（342 → 318 行，备份保留）
+- 断言覆盖：diag 支持隔离 + check.mjs 真的设置
+
+**③ 新增端到端自检 scripts/e2e-check.mjs（17 项）**
+真实驱动链路（不是静态扫描）：
+- turn-meta：来源/发送者/@/时间 四项齐
+- 情感：读 → 漂移 → 写 → 读回（arousal 0.503 → 0.428，samples 增长，测后还原）
+- 情绪提示：能生成 + 含「不要说出去」约束
+- 配置：默认值正确 + 非法值拒绝（3/3）
+- 工具：37/37 完整可用
+- 新人欢迎：首次放行 + 1 秒内批闸拦截
+
+**④ 安装方式实测**
+在私有目录从 tarball 干净安装：37 个包 2 秒装完，依赖齐全，
+插件在真实 host 环境下能 import 并实例化 Config（38 个默认键）。
+
+注：在共享存储（外部存储根目录）下安装会因 `EACCES: symlink` 失败——那是 Android FUSE 不支持符号链接，
+不是包的问题，装到应用私有目录即可。
 ### 2.3.0 — 工业化改造：情感系统补齐 + 配置管理修复 + UI 动画 + 质量加固
 
 这一版是「把插件做到工业化水准」的系统性改造，共 16 个文件 +1384/−119，自检项 90 → 98。
