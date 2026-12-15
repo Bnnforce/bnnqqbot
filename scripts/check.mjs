@@ -3453,6 +3453,50 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 85. 上下文注入过滤：三段链路缺一不可（宿主 required / per-agent suppress / pre-step 剔除） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems67 = [];
+
+    // ① per-agent suppress：抑制器必须挂在 agent scope 上，并带开关
+    const instSrc = readFileSync(j(ROOT, 'lib/prompt/install.js'), 'utf8');
+    if (!/disposers\.push\(service\.suppressRuntimeContext\(\)\)/.test(instSrc)) {
+      problems67.push('install.js 没在 agent scope 调用 suppressRuntimeContext');
+    }
+    if (!/entry\.suppressRuntimeContext !== false/.test(instSrc)) {
+      problems67.push('install.js 没读 suppressRuntimeContext 开关');
+    }
+    const smSrc = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/suppressRuntimeContext:\s*this\.config\.suppressRuntimeContext !== false/.test(smSrc)) {
+      problems67.push('session-manager 没把开关传给 installQQPrompt');
+    }
+
+    // ② 不再在插件 apply 早期全局调用（那时 systemPrompt 可能还没就绪）
+    const idxSrc = readFileSync(j(ROOT, 'lib/index.js'), 'utf8');
+    if (/sp\.suppressRuntimeContext\(\)/.test(idxSrc)) {
+      problems67.push('lib/index.js 仍在 apply 早期全局调 suppressRuntimeContext（时机不可靠）');
+    }
+
+    // ③ pre-step 剔除 skill-catalog / time-context / runtime-context，且只针对 QQ agent
+    const bootSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/agent\/pre-step/.test(bootSrc)) problems67.push('bootstrap.js 没注册 agent/pre-step');
+    for (const kind of ['runtime-context', 'time-context', 'skill-catalog']) {
+      if (!bootSrc.includes(`'${kind}'`)) problems67.push('bootstrap.js 剔除名单缺 ' + kind);
+    }
+    if (!/ownsAgent\(/.test(bootSrc)) problems67.push('bootstrap.js 没按 agent 归属判定（会误伤客户端会话）');
+
+    // ④ config 必须有开关，默认开
+    const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
+    if (!/suppressRuntimeContext:/.test(cfgSrc)) problems67.push('config.js 缺 suppressRuntimeContext');
+
+    if (problems67.length === 0) pass('ctx-suppress', 'per-agent suppress + pre-step 剔除 + 不误伤客户端');
+    else fail('ctx-suppress', problems67.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('ctx-suppress', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
