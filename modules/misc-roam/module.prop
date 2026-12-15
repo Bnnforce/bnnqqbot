@@ -1,6 +1,6 @@
 id=misc-roam
 name=上网逛逛
-version=1.0.1
+version=1.0.2
 apiVersion=1
 description=主动逛 B站：/看 看指定视频，/漫游 看她的足迹；每天最多主动逛 2 次
 author=Bnnforce

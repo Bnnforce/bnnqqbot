@@ -3949,6 +3949,33 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 96. B站 登录：SESSDATA 优先读私有文件（环境变量可能是脏的） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems78 = [];
+    const apiSrc = readFileSync(j(ROOT, 'lib/roam/bili-api.mjs'), 'utf8');
+    // ① 必须支持文件读取
+    if (!/sessdataFromFile/.test(apiSrc)) problems78.push('没有从文件读 SESSDATA');
+    if (!/qqbot-bilibili\.json/.test(apiSrc)) problems78.push('没有约定的 SESSDATA 文件名');
+    // ② 文件必须优先于环境变量（踩过：.env 里过期短值把正确值盖掉）
+    const fn = apiSrc.slice(apiSrc.indexOf('function sessdata()'), apiSrc.indexOf('function sessdata()') + 500);
+    const fileIdx = fn.indexOf('sessdataFromFile()');
+    const envIdx = fn.indexOf('process.env.BILIBILI_SESSDATA');
+    if (!(fileIdx >= 0 && envIdx >= 0 && fileIdx < envIdx)) {
+      problems78.push('sessdata() 里文件没有优先于环境变量');
+    }
+    // ③ 不许把 SESSDATA 写进日志
+    if (/diag\([^)]*sessdata/i.test(apiSrc) || /console\.log\([^)]*sessdata/i.test(apiSrc)) {
+      problems78.push('SESSDATA 可能被写进日志');
+    }
+    if (problems78.length === 0) pass('bili-login', 'SESSDATA 文件优先 + 不外泄');
+    else fail('bili-login', problems78.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('bili-login', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

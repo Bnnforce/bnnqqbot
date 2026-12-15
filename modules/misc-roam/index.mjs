@@ -273,6 +273,45 @@ export default {
       },
     });
 
+    /* ── 命令：/bili登录 —— 配置 B站 SESSDATA（仅主人） ── */
+    ctx.command({
+      name: ['bili登录', 'bili-login'],
+      description: '查看或设置 B站 SESSDATA（字幕需要登录；仅主人）',
+      async run(c) {
+        const who = String(c?.senderId ?? '');
+        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        const arg = String(c?.args ?? '').trim();
+        const fs = await import('node:fs');
+        const os = await import('node:os');
+        const path = await import('node:path');
+        const file = path.join(os.homedir(), '.dsh', 'qqbot-bilibili.json');
+        if (!arg) {
+          let has = false, len = 0, at = '';
+          try {
+            const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+            has = Boolean(j?.sessdata);
+            len = String(j.sessdata || '').length;
+            at = String(j.updatedAt || '');
+          } catch { /* 没配过 */ }
+          return has
+            ? 'B站 登录：已配置（' + len + ' 字符，' + at.slice(0, 10) + ' 更新）\n改法：/bili登录 <SESSDATA>'
+            : 'B站 登录：未配置。没有它只能看画面和标题，看不到字幕。\n配法：/bili登录 <SESSDATA>';
+        }
+        // 基本校验：SESSDATA 形如 xxx%2C时间戳%2C签名，长度通常 150+
+        if (arg.length < 60 || !arg.includes('%2C')) {
+          return '这不像 SESSDATA（通常 150 字符以上且含 %2C）。\n获取：浏览器登录 b站 → F12 → Application → Cookies → bilibili.com → SESSDATA';
+        }
+        try {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, JSON.stringify({ sessdata: arg, updatedAt: new Date().toISOString() }, null, 2) + '\n', { mode: 0o600 });
+          fs.chmodSync(file, 0o600);
+          return '已保存（' + arg.length + ' 字符）。下一条 /看 就会带字幕。';
+        } catch (e) {
+          return '保存失败：' + (e instanceof Error ? e.message : String(e));
+        }
+      },
+    });
+
     /* ── 提示段 ── */
     ctx.prompt({
       name: 'misc-roam:hint',
