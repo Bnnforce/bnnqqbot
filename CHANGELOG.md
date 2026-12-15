@@ -1,4 +1,15 @@
-### 2.1.6 补丁（同日）— 运行时上下文注入没生效（新会话仍收到 runtime-context / skill-catalog / time-context）
+### 2.1.6 补丁（同日）— 上下文注入在新会话仍然生效（完整链路修复）
+
+- 实测 17:12 新建的 QQ 会话仍带三条注入：`runtime-context`（三个 section：android-linux-lifecycle / working-directory:current / subagent:identity）、`skill-catalog`、`time-context`。
+- 根因三条：
+  1. 插件 apply 早期调全局 `suppressRuntimeContext()` 时 `systemPrompt` 服务未就绪，抑制器没装上（inject 只有 `agents`）。
+  2. 即使装上，那三段宿主注册为 `required: true`，suppress 按设计只压可选段。
+  3. `skill-catalog` 是 `dsh-tool-skill` 在 pre-step 注入的独立 user/message，不受 suppress 控制。
+- 修法（三层，缺一不可）：
+  1. `lib/prompt/install.js`：在**每个 QQ agent 自己的 scope** 调 `service.suppressRuntimeContext()`；`session-manager` 传 `suppressRuntimeContext` 开关。删掉 `lib/index.js` 里不可靠的全局早期调用。
+  2. `lib/gateway/bootstrap.js`：注册 `agent/pre-step`（global + prepend），按 `manager.findByAgent(agent)` 只对 QQ 会话剔除 `runtime-context` / `time-context` / `skill-catalog`，不碰 DSH 客户端自己的会话。
+  3. 宿主补丁 `patch-suppress-context.mjs --apply`：三处 `required: true` → `false`（DSH 应用升级会被覆盖，升级后要重跑）。
+- 生效需要重启 DSH 引擎。
 
 - **根因**：`lib/index.js` 在插件 apply 早期调全局 `systemPrompt.suppressRuntimeContext()`，但 bnnqqbot 的 `inject` 只有 `['agents']` —— 那时 `systemPrompt` 服务可能还没就绪，`ctx.get('systemPrompt')` 为 undefined，抑制器根本没装上。
 - **修**：改到每个 QQ agent 自己的作用域里装：`prompt/install.js` 的 `installQQPrompt(agentCtx, { suppressRuntimeContext })` 调 `service.suppressRuntimeContext()`，`session-manager` 传 `config.suppressRuntimeContext !== false`。只影响 QQ 会话，不干扰 DSH 客户端自己的对话。
