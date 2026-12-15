@@ -1,3 +1,19 @@
+## 2.1.6 (2026-12-15) — 会话删除后可自动重建 + 系统提示不再泄漏 + 群聊确定性预筛
+
+### 修
+
+- **删掉 DSH 客户端里的 QQ 会话后机器人不再回复**：监听宿主 `session/disposed` / `agent/disposed`，同步摘掉会话记录；`getOrCreate` / `wake` 会校验记录对应的 agent/session 是否还活着，失效记录丢弃后按原 prefs 重新探测/新建（不再拿 detached session 去 followup 抛 `cannot append outside a SessionStore`）。
+- **系统提示被原样发到群里**：`misc-roam`（定时漫游）与 `mem-birthday` 不再用 `sendProactive` 发提示词，改为 `base.promptAgent` 把提示作为内部 schedule 回合交给 agent，由它生成真正要说的话。新增 `SessionManager.promptAgent`。
+- **与她无关的群消息也会被回复**：群聊门控改为确定性预筛（@ / 现群人格名与别名 `persona-aliases.json` / 机器人昵称 / 引用机器人 / 5 分钟追问窗），未命中的消息不进入 agent；`requireMention` 不再能单独放开全群聊天（`replyGate: all` 才全量放开）。`followup-window` 接上 `addressedBy`，叫名字也能开追问窗。
+- **补回 `bili_watch` 工具**（`lib/base/tools/bili-watch.js`）：与 `/看` 共用 `lib/roam` 的看视频能力，画面经 `deferContext` 注入，`share:true` 发官方图文卡片。
+- **图文卡片 msg_type=8**：新增 `transport/card-out.js`，官方 `bot.send` 显式传 `msg_type:8 + card.tuwen`；失败降级 markdown。
+- **`/看` 修正**：用 `args` 解析参数，支持 BV/av/链接/短链、「卡片」后缀、「同一个/之前那个」指代；看完用 `promptAgent` 让她自己说。
+- 人格规则同步：`10-群聊规则.md` 去掉「只按语义相似度粗筛」的错误描述；`30-工具能力.md` 补 `bili_watch`。
+
+### 配置
+
+- 线上恢复 `access`（group/c2c/command 均为 open）与 `requireMention: true`。
+
 ## 1.8.10 (2026-12-14) — 文件行左右对称 + 面板过渡动画补齐
 
 ### 症状

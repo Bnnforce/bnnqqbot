@@ -70,8 +70,19 @@ export default {
         const gid = groupOf(c);
         if (!gid) return '/看 只能在群里用。';
 
-        const text = String(c?.text ?? '').replace(/^\/(看|watch)\s*/, '').trim();
+        let text = String(c?.args ?? c?.text ?? '').replace(/^\/(看|watch)\s*/, '').trim();
         if (!text) return '给个链接或 BV 号：/看 BV1xx411c7mD';
+
+        // 尾部「卡片」= 发图文卡片
+        const wantCard = /卡片\s*$/.test(text);
+        if (wantCard) text = text.replace(/\s*卡片\s*$/, '').trim();
+
+        // 指代：同一个/这个/刚才那个/last → 该群最近看过的
+        if (/^(同一个|这个|那个|刚才那个|刚那个|上一条|上一个|last|same)$/i.test(text)) {
+          const last = base.bilibili.lastWatched?.(gid) || '';
+          if (!last) return '我还没看过什么呢，先给我一个 BV 号吧';
+          text = last;
+        }
 
         const parsed = base.bilibili.parseBvid(text);
         if (!parsed) return '看不懂这个链接。支持 BV号 / av号 / b站视频链接 / b23.tv 短链。';
@@ -81,19 +92,59 @@ export default {
 
         try {
           const r = await base.bilibili.watchManual({
-            text,
             gid,
+            bvid: text,
             cfg,
-            // 手动看时不需要卡片（用户自己发的链接，她已经知道是什么）
-            share: false,
+            explicit: true,
           });
           if (!r || r.ok === false) {
             const why = String(r?.reason ?? r?.detail ?? '未知原因');
-            return '这个看不了：' + why;
+            const failText = {
+              'circuit-open': 'B站那边有点问题，先缓缓',
+              'risk-control': 'B站拦了，过会儿再看',
+              'not-found': '这个视频好像没了',
+              forbidden: '这个视频看不了',
+              network: '网有点问题，等下再试',
+            }[r?.reason] || '这个看不了';
+            return failText;
           }
-          const line = String(r.herWord ?? r.line ?? '').trim();
-          if (!line) return '看完了，但没想出说什么。';
-          return line;
+          if (r.skip) {
+            const skipText = {
+              'too-long': '这个太长了，看不完',
+              'too-short': '这个太短了，没啥可说的',
+              'low-quality': '看着像营销号，不想看',
+            }[r.reason] || '这个不想看';
+            return skipText;
+          }
+
+          // 发卡片：官方 msg_type=8，用命令 ctx 的 bot/replyTarget
+          if (wantCard) {
+            try {
+              const built = base.bilibili.buildCard(r.meta, { text: '' });
+              if (built.ok) {
+                const shared = await base.bilibili.sendCard(null, {
+                  bot: c?.bot,
+                  target: c?.replyTarget,
+                  config: base.config,
+                }, built.card);
+                if (!shared?.ok) {
+                  return '卡片发不出去，我直接说吧：' + String(r.meta?.title || '').slice(0, 30);
+                }
+              }
+            } catch (e) {
+              ctx.logger?.warn?.('[看] 卡片发送失败：' + (e instanceof Error ? e.message : String(e)));
+              return '卡片发不出去，我直接说吧：' + String(r.meta?.title || '').slice(0, 30);
+            }
+          }
+
+          // 让她带着人格说一句：提示注入 agent（不是把提示发到群）
+          const prompt = String(r.prompt || '').trim();
+          if (prompt && typeof base.promptAgent === 'function') {
+            const p = await base.promptAgent({ scope: 'group', targetId: gid, text: prompt, tag: wantCard ? 'watch-card' : 'watch' });
+            if (p && p.ok) return { kind: 'noop' };
+            ctx.logger?.warn?.('[看] 提示注入失败：' + (p?.error || 'unknown'));
+          }
+          return '看完了，但没想出说什么。';
         } catch (e) {
           ctx.logger?.warn?.('看视频失败：' + (e instanceof Error ? e.message : String(e)));
           return '看的时候出错了：' + (e instanceof Error ? e.message : String(e));
@@ -173,9 +224,20 @@ export default {
           try {
             const r = await base.bilibili.proactive({ gid, cfg });
             if (r && r.roamed) {
-              // 有 prompt 就交给 agent 自己说
-              if (r.prompt && typeof base.sendProactive === 'function') {
-                await base.sendProactive({ scope: 'group', targetId: gid, text: r.prompt, tag: 'roam' });
+              // 提示词只能交给 agent（promptAgent → 她自己说人话），绝不能原样发到群 ——
+              // sendProactive 是「把这段文字直接发到 QQ」，系统提示会以群消息形式泄漏给群友。
+              if (r.prompt && typeof base.promptAgent === 'function') {
+                const p = await base.promptAgent({ scope: 'group', targetId: gid, text: r.prompt, tag: 'roam' });
+                if (!p || p.ok !== true) {
+                  skipped += 1;
+                  reasons.add('prompt-fail');
+                  ctx.logger?.warn?.('[漫游] ' + gid.slice(0, 8) + ' 提示注入失败：' + (p?.error || 'unknown'));
+                  continue;
+                }
+              } else {
+                skipped += 1;
+                reasons.add('no-prompt-agent');
+                continue;
               }
               roamed += 1;
             } else {

@@ -28,7 +28,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 ```bash
 # 从本地 tgz
-dsh plugin --profile web add ./dsh-bnnqqbot-2.1.5.tgz
+dsh plugin --profile web add ./dsh-bnnqqbot-2.1.6.tgz
 
 # 或从 npm（已发布）
 dsh plugin --profile web add dsh-bnnqqbot
@@ -104,11 +104,17 @@ dsh plugin --profile web add dsh-bnnqqbot
 **积分**：所有玩法共用同一本账（`Bot/用户数据/content/points/<openid>.json`），
 换模块积分不丢。
 
+### B站看视频（bili_watch）
+
+模型工具 `bili_watch`（参数 `bvid` / `mode` / `share`）与 `/看` 命令共用同一套看视频能力：元数据、字幕、画面雪碧图。`share:true` 会发官方图文卡片（msg_type=8），失败自动降级为 markdown。
+
+**回复判定**：群聊消息先经过确定性预筛（@ / 当前人格名与别名 / 机器人昵称 / 引用机器人 / 追问窗口），未命中的群聊不会触发 agent；`replyGate: smart` 时再由模型判断是否沉默（`[[NOREPLY]]`）。
+
 ## 配置项（面板可改）
 
 | 项 | 默认 | 说明 |
 |---|---|---|
-| `requireMention` | true | 群里是否只回 @ 的消息 |
+| `requireMention` | true | 群里是否只回 @ / 叫名字 / 追问窗口内的消息（回复判定硬门控；全量放开用 `replyGate: all`） |
 | `replyFormat` | text | 对话格式：text 纯文本 / markdown 卡片 |
 | `mentionReply` | true | 被 @ 时是否 @ 回去 |
 | `messageSplit` | true | 长回复是否自动分条 |

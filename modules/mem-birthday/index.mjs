@@ -205,8 +205,8 @@ export default {
       everyMs: CHECK_MS,
       async run() {
         const base = ctx.base;
-        if (!base || typeof base.sendProactive !== 'function') {
-          return { detail: '缺少发送接口' };
+        if (!base || typeof base.promptAgent !== 'function') {
+          return { detail: '缺少提示注入接口' };
         }
         const ymd = shanghaiNow();
         if (ymd.h < ANNOUNCE_HOUR) return { detail: '未到提醒时段（' + ANNOUNCE_HOUR + ' 点后）' };
@@ -235,7 +235,8 @@ export default {
             const selfToday = names.length > others.length;
             const prompt = birthdayPrompt(ymd, others, selfToday, selfName);
 
-            const r = await base.sendProactive({ scope: 'group', targetId: gid, text: prompt, tag: 'birthday' });
+            // 提示词交给 agent 生成祝福，不能把提示原样发到 QQ
+            const r = await base.promptAgent({ scope: 'group', targetId: gid, text: prompt, tag: 'birthday' });
             if (r && r.ok) {
               try {
                 state[gid] = ymd.dateKey;
