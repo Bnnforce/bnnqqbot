@@ -3669,6 +3669,37 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 89. 路径推导：Bot 根解析必须幂等，子目录也要能截回去 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems71 = [];
+    const u = await import(new URL('../lib/shared/utils.js', import.meta.url).href);
+    const cases = [
+      ['/ws', '/ws/Bot'],
+      ['/ws/', '/ws/Bot'],
+      ['/ws/Bot', '/ws/Bot'],
+      ['/ws/Bot/', '/ws/Bot'],
+      ['/ws/Bot/用户数据', '/ws/Bot'],
+      ['/ws/Bot/dshqqbot', '/ws/Bot'],
+      ['/', '/Bot'],
+    ];
+    for (const [input, want] of cases) {
+      const got = u.resolveBotRoot(input);
+      if (got !== want) problems71.push('resolveBotRoot(' + input + ') = ' + got + '，期望 ' + want);
+    }
+    // 代码里不许再手拼 Bot 子目录
+    for (const f of ['lib/base/index.js', 'lib/data/index.js', 'lib/session/session-manager.js', 'lib/modules/index.js']) {
+      const src = readFileSync(j(ROOT, f), 'utf8');
+      if (/join\(\s*['"]Bot['"]\s*,/.test(src)) problems71.push(f + ' 手拼了 Bot 目录');
+    }
+    if (problems71.length === 0) pass('paths-derive', 'Bot 根幂等 + 子目录可截回 + 无手拼');
+    else fail('paths-derive', problems71.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('paths-derive', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

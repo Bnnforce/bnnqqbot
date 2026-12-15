@@ -9,6 +9,21 @@
 > 基于 [腾讯官方 dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)（MIT）的**模块化分支**：
 > QQ 通道 + 模块系统。核心只提供基础设施，玩法与功能以模块扩展。
 
+## 面板
+
+DSH 设置 → **Bnn 机器人** 是一个单页控制台，顶部 Tab：
+
+| Tab | 内容 |
+|---|---|
+| 总览 | 运行状态、数据根、路径一致性、自检、诊断 |
+| 模块 | 启停 / 热挂载 / 安装 / 移除 / 详情 |
+| **人格** | 人格根与规则目录的**真实路径**、角色卡与规则列表、在线读写 .md、导入单文件或整包 zip、切换默认/群级人格 |
+| 记忆 | 群记忆、小传、黑话、生日、关系、存档、日志 |
+| 任务 | 定时任务清单、手动执行、改开关与周期 |
+| 玩法 | 群内玩法命令速查 |
+| 日志 | 诊断事件 |
+| 连接 | 官方绑定与连接设置 |
+
 ## 为什么有这个仓库
 
 官方版是干净、活跃、MIT 的 QQ 通道，但没有扩展机制；
@@ -28,7 +43,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 ```bash
 # 从本地 tgz
-dsh plugin --profile web add ./dsh-bnnqqbot-2.1.6.tgz
+dsh plugin --profile web add ./dsh-bnnqqbot-2.1.7.tgz
 
 # 或从 npm（已发布）
 dsh plugin --profile web add dsh-bnnqqbot
