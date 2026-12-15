@@ -233,25 +233,122 @@ export default {
       },
     });
 
-    /** /主动 —— 手动触发一次（调试用，仅主人） */
+    /**
+     * 主动能力清单。
+     *
+     * 「一键触发所有主动」按这张表跑：每项有 id（调度器里的任务名）、
+     * 中文标签、以及**是否支持强制**（force 能绕过哪些软门）。
+     *
+     * 只列「会主动对外说话/做事」的任务；纯维护类（存储巡检、记忆清理、
+     * 关系补算、签到清理）不在这里 —— 那些跑一次没有可感知的产出，
+     * 主人说「一键触发所有主动」时不该看到一堆"扫描了 N 个文件"。
+     */
+    const PROACTIVE_JOBS = [
+      { id: 'proactive', label: '主动说话', force: true },
+      { id: 'roam-scheduler', label: '主动逛B站', force: true },
+      { id: 'birthday-auto', label: '生日祝福', force: true },
+      { id: 'life-stream', label: '生活流（她此刻在做什么）', force: true },
+      { id: 'diary', label: '群日记', force: false },
+      { id: 'chronicle', label: '群史', force: false },
+      { id: 'weekly-report', label: '周报', force: false },
+    ];
+
+    /** 维护类任务：跑一次没有对外产出，但主人说「全部」时也要能一键跑。 */
+    const MAINTENANCE_JOBS = [
+      { id: 'relation-dims', label: '关系三维补算', force: false },
+      { id: 'mood_refresh', label: '情绪回归', force: false },
+      { id: 'life', label: '生活流（群聊统计）', force: false },
+      { id: 'memory_gc', label: '记忆清理', force: false },
+      { id: 'storage_scan', label: '存储巡检', force: false },
+      { id: 'play-checkin.gc', label: '签到清理', force: false },
+    ];
+
+    /**
+     * 一键触发所有主动任务。
+     *
+     * @param {{force?:boolean, ignoreSleepWindow?:boolean, groupId?:string}} opts
+     * @returns {Promise<{ok:boolean, lines:string[], error?:string}>}
+     */
+    async function fireAll(opts) {
+      const jobs = opts.includeMaintenance ? PROACTIVE_JOBS.concat(MAINTENANCE_JOBS) : PROACTIVE_JOBS;
+      const sched = ctx.base.scheduler;
+      if (!sched || typeof sched.runWith !== 'function') {
+        return { ok: false, error: '调度器不支持 runWith', lines: [] };
+      }
+      const lines = [];
+      let anyOk = false;
+      for (const job of jobs) {
+        const extra = {
+          manual: true,
+          ...(opts.force && job.force ? { force: true } : {}),
+          ...(opts.ignoreSleepWindow ? { ignoreSleepWindow: true } : {}),
+          ...(opts.groupId ? { groupId: opts.groupId } : {}),
+        };
+        try {
+          const r = await sched.runWith(job.id, extra);
+          const failed = !r || r.ok === false;
+          if (!failed) anyOk = true;
+          const detail = failed
+            ? ('✗ ' + (r?.error || r?.reason || '未知原因'))
+            : ('✓ ' + String(r?.detail || '已执行').slice(0, 60));
+          lines.push(job.label + '：' + detail);
+        } catch (e) {
+          lines.push(job.label + '：✗ ' + (e instanceof Error ? e.message : String(e)).slice(0, 60));
+        }
+      }
+      return { ok: anyOk, lines };
+    }
+
+    /** /主动 —— 一键触发所有主动（仅主人） */
     ctx.command({
-      name: '主动',
-      description: '手动触发一次主动发言（仅主人）',
-      async run({ senderId, groupId }) {
-        // 注意：命令 ctx 里的字段叫 senderId（不是 userId），
-        // 而且 base 不在 ctx 上 —— 走闭包的 ctx.base。
-        const who = String(senderId ?? '');
-        // 统一走基础层策略（和 mem-persona / mem-birthday 一致）
+      name: ['主动', '一键主动', '主动起来'],
+      description: '一键触发所有主动能力：说话、逛B站、生日祝福、生活流、日记、群史、周报（仅主人）',
+      async run(args) {
+        const c = args || {};
+        const who = String(c.senderId ?? '');
         if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
 
-        // 走 scheduler.runWith 传 manual —— runNow 没法传参数，
-        // 会导致「手动触发也被每日配额挡住」。
-        const sched = ctx.base.scheduler;
-        if (!sched || typeof sched.runWith !== 'function') return '触发失败：调度器不支持 runWith。';
-        const r = await sched.runWith('proactive', { manual: true, groupId: String(groupId ?? '') });
-        if (!r) return '触发失败：调度器没返回结果。';
-        if (r.ok === false) return '触发失败：' + (r.error || r.reason || '未知原因');
-        return '已触发。结果：' + String(r.detail || '（无输出）');
+        const text = String(c.args ?? '');
+        // 参数：
+        //   强制 / force  → 跳过每日配额、最小间隔、群活跃门
+        //   连睡 / sleep  → 连睡眠窗口也跳过（凌晨真发消息）
+        //   这里 / 本群   → 只对当前群
+        const force = /强制|force/i.test(text);
+        const includeMaintenance = /全部|所有|all/i.test(text);
+        const ignoreSleepWindow = /连睡|无视时段|sleep/i.test(text);
+        const onlyGroup = /这里|本群|当前群/.test(text) ? String(c.groupId ?? '') : '';
+
+        const hint = [
+          '正在触发' + (force ? '（强制：跳过配额与间隔）' : '') + '…',
+        ];
+        const r = await fireAll({ force, ignoreSleepWindow, groupId: onlyGroup, includeMaintenance });
+        if (r.error) return '触发失败：' + r.error;
+        return hint.concat(r.lines).join(String.fromCharCode(10));
+      },
+    });
+
+    /** 工具版：让模型也能一键触发（仅主人） */
+    ctx.tool({
+      name: 'fire_proactive',
+      description: '一键触发所有主动能力（主动说话 / 逛B站 / 生日祝福 / 生活流 / 日记 / 群史 / 周报）。仅主人可用。',
+      parameters: {
+        force: { type: 'boolean', description: '强制模式：跳过每日配额、最小间隔、群活跃门' },
+        ignore_sleep_window: { type: 'boolean', description: '连睡眠窗口也跳过（凌晨强制发消息时才用）' },
+        group_id: { type: 'string', description: '只对这个群触发' },
+        include_maintenance: { type: 'boolean', description: '连维护类任务（记忆清理/存储巡检等）也一起跑' },
+        requested_by: { type: 'string', required: true, description: '发起人 openid（必须是主人）' },
+      },
+      async run(a) {
+        const who = String(a?.requested_by ?? '');
+        if (!ctx.base.policy?.isOwner?.(who)) return { ok: false, error: '只有主人能触发主动' };
+        const r = await fireAll({
+          force: a?.force === true,
+          ignoreSleepWindow: a?.ignore_sleep_window === true,
+          groupId: String(a?.group_id ?? ''),
+          includeMaintenance: a?.include_maintenance === true,
+        });
+        if (r.error) return { ok: false, error: r.error };
+        return { ok: r.ok, lines: r.lines };
       },
     });
 

@@ -3796,6 +3796,71 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 93. 一键触发所有主动：任务清单必须真实存在 + force 链路可通 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems75 = [];
+    const proSrc = readFileSync(j(ROOT, 'modules/misc-proactive/index.mjs'), 'utf8');
+
+    // ① 命令与工具都在
+    if (!/name: \['主动', '一键主动', '主动起来'\]/.test(proSrc)) problems75.push('/主动 命令缺失');
+    if (!/name: 'fire_proactive'/.test(proSrc)) problems75.push('fire_proactive 工具缺失');
+    if (!/ctx\.base\.policy\?\.isOwner/.test(proSrc)) problems75.push('/主动 没有主人门禁');
+
+    // ② 清单里的 id 必须真的注册在某个模块/内置任务里
+    const allIds = new Set();
+    const scanDir = (d) => {
+      for (const f of readdirSync(d)) {
+        const full = j(d, f);
+        let st; try { st = statSync(full); } catch { continue; }
+        if (st.isDirectory()) { if (f !== 'node_modules') scanDir(full); continue; }
+        if (!/\.(js|mjs)$/.test(f)) continue;
+        const src = readFileSync(full, 'utf8');
+        for (const m of src.matchAll(/id:\s*'([a-z][a-z0-9._-]*)'/g)) allIds.add(m[1]);
+      }
+    };
+    scanDir(j(ROOT, 'lib/base/pipeline'));
+    scanDir(j(ROOT, 'modules'));
+    for (const m of proSrc.matchAll(/\{ id: '([^']+)', label:/g)) {
+      if (!allIds.has(m[1])) problems75.push('清单里的任务不存在：' + m[1]);
+    }
+
+    // ③ force 必须真的传到 shouldRoam
+    const coreSrc = readFileSync(j(ROOT, 'lib/roam/core.mjs'), 'utf8');
+    if (!/input\?\.force === true/.test(coreSrc)) problems75.push('core.shouldRoam 不支持 force');
+    const roamSrc = readFileSync(j(ROOT, 'lib/roam/index.mjs'), 'utf8');
+    if (!/force: input\?\.force === true/.test(roamSrc)) problems75.push('proactiveRoam 没把 force 传进 shouldRoam');
+    const roamMod = readFileSync(j(ROOT, 'modules/misc-roam/index.mjs'), 'utf8');
+    if (!/async run\(opts = \{\}\)/.test(roamMod)) problems75.push('roam-scheduler 不接受参数（force 传不进去）');
+
+    // ④ force 行为：真跑 shouldRoam
+    const { shouldRoam } = await import(new URL('../lib/roam/core.mjs', import.meta.url).href);
+    const cfg = { enabled: true, timezone: 'Asia/Shanghai', dailyProactiveCap: 2, roamIntervalMs: 6 * 3600e3, sleepWindow: { start: 0, end: 8 }, requireActiveGroup: true, activeLookbackMs: 30 * 60e3 };
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const usedUp = { date: today, dailyProactive: 2, lastProactiveAt: Date.now() - 1000 };
+    const noon = Date.now();
+    if (shouldRoam(usedUp, cfg, noon, { activeAgeMs: 60 * 60e3 }).yes) problems75.push('配额用完时正常模式不该逛');
+    if (!shouldRoam(usedUp, cfg, noon, { activeAgeMs: 60 * 60e3, force: true }).yes) problems75.push('force 没能跳过配额/间隔/活跃门');
+    // 睡眠窗口行为：构造一个「北京时间凌晨 3 点」的时间戳
+    const beijing3am = (() => {
+      const d = new Date();
+      d.setUTCHours(19, 0, 0, 0); // 19:00Z = 03:00 北京（次日）
+      return d.getTime();
+    })();
+    const sleepNormal = shouldRoam({}, cfg, beijing3am, { force: true });
+    if (sleepNormal.yes) problems75.push('force 不该无视睡眠窗口（应由 ignoreSleepWindow 单独控制）');
+    if (sleepNormal.reason !== 'sleep-window') problems75.push('睡眠窗口判定不对：' + sleepNormal.reason);
+    const sleepIgnored = shouldRoam({}, cfg, beijing3am, { force: true, ignoreSleepWindow: true });
+    if (!sleepIgnored.yes) problems75.push('ignoreSleepWindow 没能跳过睡眠窗口');
+
+    if (problems75.length === 0) pass('fire-proactive', '一键主动清单真实 + force 全链路可通');
+    else fail('fire-proactive', problems75.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('fire-proactive', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

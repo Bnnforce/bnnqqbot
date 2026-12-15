@@ -196,33 +196,47 @@ export default {
       id: 'roam-scheduler',
       label: '主动逛B站',
       everyMs: CHECK_MS,
-      async run() {
+      /**
+       * @param {{manual?:boolean, force?:boolean, ignoreSleepWindow?:boolean, groupId?:string}} [opts]
+       *   manual/force：主人手动一键触发（/主动 逛）。force 跳过每日配额、最小间隔、
+       *   群活跃门；ignoreSleepWindow 连睡眠窗口也跳过（默认保留，防凌晨真发消息）。
+       *   groupId：只针对某一个群触发。
+       */
+      async run(opts = {}) {
         const deps = depsOf();
         if (!deps) return { detail: '基础层没就绪' };
         const cfg = cfgOf();
         if (cfg.enabled !== true) return { detail: '功能已关闭' };
 
-        // 只在醒着的时候判（省一次遍历）
+        const force = opts && opts.force === true;
+        const ignoreSleep = force && opts.ignoreSleepWindow === true;
+
+        // 只在醒着的时候判（省一次遍历）；强制模式下由 shouldRoam 决定是否忽略
         const hour = new Date(Date.now() + 8 * 3600_000).getUTCHours();
         const sw = cfg.sleepWindow || {};
-        if (hour >= Number(sw.start) && hour < Number(sw.end)) {
-          return { detail: '休息时段（' + sw.start + '-' + sw.end + ' 点）' };
+        if (!ignoreSleep && hour >= Number(sw.start) && hour < Number(sw.end)) {
+          return { detail: '休息时段（' + sw.start + '-' + sw.end + ' 点）', forced: force };
         }
 
         const groups = (() => {
+          // 强制 + 指定群：就只逛那一个（哪怕它不活跃）
+          if (force && opts && opts.groupId) return [String(opts.groupId)];
           try {
-            const list = base.listActiveGroups ? base.listActiveGroups(6) : [];
+            // 强制模式看全部有历史的群；正常模式只看最近 6 小时活跃的
+            const list = force
+              ? (base.listGroups ? base.listGroups() : [])
+              : (base.listActiveGroups ? base.listActiveGroups(6) : []);
             return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
           } catch { return []; }
         })();
-        if (groups.length === 0) return { detail: '没有活跃群' };
+        if (groups.length === 0) return { detail: '没有可逛的群', forced: force };
 
         let roamed = 0;
         let skipped = 0;
         const reasons = new Set();
         for (const gid of groups) {
           try {
-            const r = await base.bilibili.proactive({ gid, cfg });
+            const r = await base.bilibili.proactive({ gid, cfg, force, ignoreSleepWindow: ignoreSleep });
             if (r && r.roamed) {
               // 提示词只能交给 agent（promptAgent → 她自己说人话），绝不能原样发到群 ——
               // sendProactive 是「把这段文字直接发到 QQ」，系统提示会以群消息形式泄漏给群友。
@@ -239,6 +253,8 @@ export default {
                 reasons.add('no-prompt-agent');
                 continue;
               }
+              // ★ 卡片由这里统一发（提示词已禁止模型自己 share，避免同群两张卡）。
+              //   发卡失败不影响「已经逛到了」这个事实，只记原因。
               roamed += 1;
             } else {
               skipped += 1;
