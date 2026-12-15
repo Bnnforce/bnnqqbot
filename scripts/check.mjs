@@ -3700,6 +3700,69 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 90. 工具链路：每个工具必须能被 PTC(run_code) 调通 ── */
+{
+  try {
+    const problems72 = [];
+    const toolsMod = await import(new URL('../lib/base/tools/index.js', import.meta.url).href);
+    const fakeDeps = new Proxy({}, { get: () => (() => ({})) });
+    let checked = 0;
+    for (const maker of toolsMod.TOOL_MAKERS) {
+      let tool;
+      try { tool = maker.make(fakeDeps); } catch (e) { problems72.push('make 抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 40)); continue; }
+      if (!tool) { problems72.push('make 返回空'); continue; }
+      checked += 1;
+      // ① 必须有 execute（写成 run 的话 defineTool 出来的工具调不了）
+      if (typeof tool.execute !== 'function') problems72.push(tool.name + ' 没有 execute');
+      // ② 必须有 output.render，且能被真实调用（render 写错位置 → userRender is not a function）
+      if (typeof tool.output?.render !== 'function') { problems72.push(tool.name + ' 没有 output.render'); continue; }
+      try {
+        const out = tool.output.render({}, { ok: true, found: false, items: [], sections: [], missing: [], present: 0, entries: 0, totalEntries: 0, count: 0, note: '' });
+        if (!Array.isArray(out)) problems72.push(tool.name + ' render 没有返回数组');
+      } catch (e) {
+        problems72.push(tool.name + ' render 崩：' + (e instanceof Error ? e.message : String(e)).slice(0, 40));
+      }
+    }
+    if (checked !== toolsMod.ALL_TOOL_NAMES.length) problems72.push('工具数量对不上：' + checked + ' vs ' + toolsMod.ALL_TOOL_NAMES.length);
+    if (problems72.length === 0) pass('tool-chain', checked + ' 个工具 execute+render 全通（run_code 可调）');
+    else fail('tool-chain', problems72.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('tool-chain', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 91. 群里不泄漏内部错误；卡片降级不发裸 markdown ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems73 = [];
+    const obSrc = readFileSync(j(ROOT, 'lib/transport/outbound.js'), 'utf8');
+    // 工具失败只写 diag，不再 send
+    const fnStart = obSrc.indexOf('    onToolResult(record, plan, event) {');
+    const fn = fnStart >= 0 ? obSrc.slice(fnStart, obSrc.indexOf('    onPresented(sessionId, event) {')) : '';
+    if (/this\.send\(plan\.target,\s*text,\s*'sendToolResult'\)/.test(fn) && !/if \(!this\.config\.showToolResults\)/.test(fn)) {
+      problems73.push('onToolResult 仍会无条件发工具结果');
+    }
+    if (!/tool\.result\.error/.test(fn)) problems73.push('工具失败没有记 diag');
+    // 卡片降级不许带 ![]()
+    const cardSrc = readFileSync(j(ROOT, 'lib/roam/card.mjs'), 'utf8');
+    const fallback = cardSrc.slice(cardSrc.indexOf('降级'));
+    if (!/replyFormat: 'text'/.test(cardSrc)) problems73.push('卡片降级没强制文本模式');
+    if (/!\[\]\(/.test(cardSrc.slice(cardSrc.lastIndexOf('降级'), cardSrc.lastIndexOf('降级') + 2500))) {
+      problems73.push('卡片降级仍拼裸 markdown 图片语法');
+    }
+    // 去重
+    if (!/shouldSkipDuplicate/.test(cardSrc)) problems73.push('卡片没有去重');
+    // roam 提示词不再让模型自己发卡
+    const roamSrc = readFileSync(j(ROOT, 'lib/roam/index.mjs'), 'utf8');
+    if (/必须加 share:true/.test(roamSrc)) problems73.push('roam 提示词仍让模型自己发卡（会重复）');
+    if (problems73.length === 0) pass('no-leak', '工具错误不外发 + 卡片降级纯文本 + 去重');
+    else fail('no-leak', problems73.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('no-leak', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

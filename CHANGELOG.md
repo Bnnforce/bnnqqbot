@@ -1,3 +1,28 @@
+### 2.1.8 — 工具链路断裂（run_code 调任何工具都失败）+ 群内错误泄漏 + 卡片重复/裸 markdown
+
+**① 20 个工具的 render 写错位置 → 经 run_code 调用必然失败（根因）**
+- `defineTool` 要求 `render` 在 `output: { schema, render(args, value) }` 里；20 个工具把它写成了 `output` 外的兄弟属性，`options.output.render === undefined`。
+- 宿主包出来的 `render` 一调用就抛 `userRender is not a function`，PTC 运行时判定输出非法 → `CODE_RUN_FAILED`。
+- 群里看到的「❌ 工具 run_code 执行失败 / CodeRunFailedError」就是这个。
+- 修：18 个文件 20 个工具全部把 render 移进 output，并统一签名 `render(_args, value)`。
+- 另修 `official-api.js` 三个工具（qqbot_group_info / recall / mute）写成 `run` 而不是 `execute` —— defineTool 出来的工具根本没有 execute，同样调不通。
+
+**② 工具失败原样发到群里**
+- `onToolResult` 原来「错误无条件发送」，群里出现异常栈和内部工具名。
+- 修：失败只写 diag（`tool.result.error`），成功仍受 `showToolResults` 开关控制；失败由 agent 用人格语气说。
+
+**③ 卡片降级发裸 markdown**
+- 降级路径拼 `![](cover)` 再走 sendOutgoing，而 `replyFormat` 默认 text（msgType=0）→ QQ 把 `![图片](url)` 当字面文本显示。
+- 修：降级改成纯文本三行（标题/描述/链接），并强制 `replyFormat: 'text'`，不再拼 markdown 语法。
+
+**④ 同群连发两张卡片**
+- roam 提示词让模型自己 `share:true` 发卡，模块层的分享路径也会发 —— 两条路都在发。
+- 修：提示词禁止模型自己发卡（改由系统统一发）；`sendCard` 按「群 + bvid」30 分钟去重。
+
+**⑤ 规则补「工具失败怎么说」**：不贴错误原文、失败最多重试 2 次、不要为了绕过去改用通用执行器。
+
+`run_code` **保持开放**（不禁用）：它本身没问题，问题在被它调用的工具是坏的。
+
 ### 2.1.7 — 生活流 / 主动说话 / 定时任务全链路修复
 
 审查发现（全部实测确认）：
