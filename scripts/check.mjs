@@ -3481,12 +3481,26 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     // ③ pre-step 剔除 skill-catalog / time-context / runtime-context，且只针对 QQ agent
     const bootSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
     if (!/agent\/pre-step/.test(bootSrc)) problems67.push('bootstrap.js 没注册 agent/pre-step');
-    for (const kind of ['runtime-context', 'time-context', 'skill-catalog']) {
-      if (!bootSrc.includes(`'${kind}'`)) problems67.push('bootstrap.js 剔除名单缺 ' + kind);
-    }
+    if (!/dropInternalContexts\(/.test(bootSrc)) problems67.push('bootstrap.js 没调用 dropInternalContexts');
     if (!/ownsAgent\(/.test(bootSrc)) problems67.push('bootstrap.js 没按 agent 归属判定（会误伤客户端会话）');
 
-    // ④ config 必须有开关，默认开
+    // ④ 过滤器行为：只剔三种内部注入、只对归本插件的 agent、其它原样返回
+    const filterSrc = readFileSync(j(ROOT, 'lib/gateway/prestep-filter.js'), 'utf8');
+    for (const kind of ['runtime-context', 'time-context', 'skill-catalog']) {
+      if (!filterSrc.includes(kind)) problems67.push('prestep-filter.js 缺 ' + kind);
+    }
+    const { dropInternalContexts } = await import(new URL('../lib/gateway/prestep-filter.js', import.meta.url).href);
+    const mk = (kind) => ({ source: { kind } });
+    const sample = { kind: 'enter', messages: [mk('user'), mk('runtime-context'), mk('skill-catalog'), mk('time-context')] };
+    const owned = dropInternalContexts(sample, true);
+    if (owned.dropped !== 3) problems67.push('过滤器应剔除 3 条，实际 ' + owned.dropped);
+    if (owned.decision.messages.length !== 1) problems67.push('过滤器剔除后应只剩 1 条');
+    const notOwned = dropInternalContexts(sample, false);
+    if (notOwned.dropped !== 0 || notOwned.decision !== sample) problems67.push('非 QQ agent 不该被改');
+    const cleaned = dropInternalContexts({ kind: 'enter', messages: [mk('user')] }, true);
+    if (cleaned.dropped !== 0) problems67.push('没有注入时不该改动');
+
+    // ⑤ config 必须有开关，默认开
     const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
     if (!/suppressRuntimeContext:/.test(cfgSrc)) problems67.push('config.js 缺 suppressRuntimeContext');
 
