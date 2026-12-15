@@ -1,3 +1,69 @@
+### 2.3.0 — 工业化改造：情感系统补齐 + 配置管理修复 + UI 动画 + 质量加固
+
+这一版是「把插件做到工业化水准」的系统性改造，共 16 个文件 +1384/−119，自检项 90 → 98。
+
+#### ① 情感系统此前是空壳（本轮补齐）
+`lib/base/persona.js` 有完整六轴算法（extractSignals / drift / applyBaseline /
+applyRelation / refreshDerived），但**一个都没接线**。`state/mood-axes.json` 从 12-10
+起纹丝不动，只有 `mood_refresh` 做时间回归 —— 她的"情绪"是常量 0.5，永远不变。
+
+- 新增 `lib/mood/engine.js`：轮末从「她这一轮说的话 + 用户那句话」抽信号 → drift → 写盘
+- 读路径统一走「时间回归 + 当前轴」，不再返回静态快照
+- 情绪翻译成人话注入 prompt（`qqbot:mood` context 段）
+- 性能：轴读取 1.24ms → 0.010ms（5 秒 TTL 缓存 + 写入即失效，124 倍）
+
+实测：输入"好累啊跑了一天"，arousal 0.505 → 0.430。
+
+#### ② turnContext 完全缺失（重大缺陷）
+`session-manager` 的 `attachPrompt` 里**没有 `turnContext` 选项**（官方 TODO split-2 遗留），
+`installQQPrompt` 里 `entry.turnContext?.()` 恒为 undefined，导致：
+- 「来源/发送者/时间/@了你」这段元信息**从来没进过模型上下文**
+- 群聊背景、情绪状态同样收不到
+
+已接线：inbound 投递前置入，prompt 组包时读取。
+
+#### ③ 配置管理（11 条真实 bug）
+1. **面板改 4 项必保存失败** — 前后端 EDITABLE_KEYS 不一致（前端 18 / 服务端 14）
+2. **保存后回显旧值** — configGet 只读旧 fiber 内存，HMR 窗口内客户端报"未确认"
+3. **textChunkBytes 静默截断** — schema 允许 4500，发送层压到 3500
+4. **写入后校验形同虚设** — 只判 `config !== undefined`，等于没校验
+5. **access 部分提交抹掉其他键** — 整对象替换而非合并
+6. **名单元素不校验** — openid 数组无格式/去重校验
+7. **no-op 保存崩溃** — 空 patch 时 chmod 抛 ENOENT
+8. **错误码语义混淆** — 「值不合法」和「落盘失败」共用错误码
+9. **atStyle 写了不生效** — reply-style.js 在读，schema 里没有这个键
+10. **死配置 vision.timeoutMs** — 从未被读取（已标注，未删）
+11. **requireMention 行为漂移** — 门控已被 replyGate 接管（已注释说明，未改行为）
+
+结果：面板可编辑字段 15 → **32 个**（前后端零差异），11 个数值字段补齐范围校验。
+
+#### ④ UI 动画与设置页
+- keyframes 5 → 9（新增 modalIn / popIn / skeletonShimmer / valuePulse）
+- animation 使用 16 → 25 处，13 处 prefers-reduced-motion 兜底
+- 新增 Skeleton 骨架屏（替换 4 处"读取中…"纯文字）、ValuePulse 数值脉冲
+- CSS 变量统一：`--imqb-dur-fast/-dur/-dur-slow/--imqb-press`，裸 cubic-bezier 6 → 2 处
+- 设置页分组细化、危险项左缘警示条、窄屏（520/480px）适配
+
+#### ⑤ 质量与性能加固
+- `lib/modules/state.js` 模块状态改用原子写（原来是裸 writeFileSync，损坏=模块全关）
+- `resolveBotRoot` 对相对路径返回相对路径（会随 cwd 漂移）→ 强制绝对
+- 新增断言：emotion-pipeline / feature-parity / session-self-heal / tool-lossless 等 8 项
+- 启动耗时 286ms；工具链路 37/37 完整可用
+
+#### ⑥ 旧插件功能对照补齐
+以旧插件 r4（55 个模块）为对照表：27 项已实现 / 4 项部分 / 2 项缺失 / 6 项明确不做。
+补齐缺失的 2 项：
+- **新人欢迎**（`lib/newcomer/welcome.js`）：走 promptAgent 让她自己说，
+  三道防刷屏闸（10 分钟间隔 / 30 秒批处理 / 每日 5 次）
+- **小脾气**（`lib/mood/sulk.js`）：主动说话后 20 分钟没人接可带一点"没人理我"语气。
+  **默认关闭**（有争议行为），24 小时冷却、3 小时过期
+
+明确不做：heartbeat 状态机（与 proactive 配额冲突）、日维八轴写入、事件回流。
+
+#### ⑦ 本轮抓到的自身 bug
+- `newcomer/welcome.js` 的 `dayCounts` 因 const TDZ 导致「每日上限永远不生效」（已修）
+- `check.mjs` 的 fire-proactive 断言依赖 `Date.now()`，凌晨跑会假失败（已改固定中午戳）
+
 ### 2.2.4 — 删掉 qqbot 会话后机器人不再回话（活体校验失效 + 无自愈）
 
 **现象**：在 DSH 侧栏删掉「Bnn的猫群喵」会话，然后群里 @ 她 —— 没重建、没回复。

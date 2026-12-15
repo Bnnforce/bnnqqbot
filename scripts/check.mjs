@@ -9,7 +9,8 @@
  *
  *   node scripts/check.mjs
  */
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -3837,9 +3838,17 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     // ④ force 行为：真跑 shouldRoam
     const { shouldRoam } = await import(new URL('../lib/roam/core.mjs', import.meta.url).href);
     const cfg = { enabled: true, timezone: 'Asia/Shanghai', dailyProactiveCap: 2, roamIntervalMs: 6 * 3600e3, sleepWindow: { start: 0, end: 8 }, requireActiveGroup: true, activeLookbackMs: 30 * 60e3 };
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    const usedUp = { date: today, dailyProactive: 2, lastProactiveAt: Date.now() - 1000 };
-    const noon = Date.now();
+    // ⚠️ 必须用**固定**的「北京时间中午 12 点」时间戳，不能用 Date.now()：
+    //    测试在凌晨跑时 Date.now() 落在睡眠窗口（0-8 点）里，
+    //    force 本来就该被 sleep-window 拦住 → 断言假失败。
+    //    这条曾经真的在 06:58 误报过一次。
+    const noon = (() => {
+      const d = new Date();
+      d.setUTCHours(4, 0, 0, 0); // 04:00Z = 12:00 北京
+      return d.getTime();
+    })();
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(noon));
+    const usedUp = { date: today, dailyProactive: 2, lastProactiveAt: noon - 1000 };
     if (shouldRoam(usedUp, cfg, noon, { activeAgeMs: 60 * 60e3 }).yes) problems75.push('配额用完时正常模式不该逛');
     if (!shouldRoam(usedUp, cfg, noon, { activeAgeMs: 60 * 60e3, force: true }).yes) problems75.push('force 没能跳过配额/间隔/活跃门');
     // 睡眠窗口行为：构造一个「北京时间凌晨 3 点」的时间戳
@@ -4011,6 +4020,145 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     else fail('session-self-heal', problems79.slice(0, 2).join(' | '));
   } catch (error) {
     fail('session-self-heal', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 98. 情感管线：六轴必须真的会变 + 必须注入上下文 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems80 = [];
+
+    // ① 引擎文件存在且导出齐全
+    let en;
+    try { en = await import(new URL('../lib/mood/engine.js', import.meta.url).href); }
+    catch (e) { problems80.push('mood/engine.js 加载失败：' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); }
+    if (en) {
+      for (const fn of ['effectiveAxes', 'recordTurnMood', 'recordInteraction', 'moodPromptText']) {
+        if (typeof en[fn] !== 'function') problems80.push('mood/engine 缺 ' + fn);
+      }
+    }
+
+    // ② 关键接线：persona.js 的纯函数必须真的有人调（曾经一个都没接）
+    const obSrc = readFileSync(j(ROOT, 'lib/transport/outbound.js'), 'utf8');
+    if (!/flushTurnMood/.test(obSrc)) problems80.push('outbound 没在轮末落情绪（flushTurnMood 缺失）');
+    if (!/noteHerText/.test(obSrc)) problems80.push('outbound 没采集她的话');
+    const bsSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/setMoodEngine/.test(bsSrc)) problems80.push('bootstrap 没注入情感引擎');
+
+    // ③ 情绪必须进 prompt（否则算出来白算）
+    const insSrc = readFileSync(j(ROOT, 'lib/prompt/install.js'), 'utf8');
+    if (!/MOOD_CONTEXT_NAME/.test(insSrc)) problems80.push('prompt 没注入情绪段');
+    const smSrc = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/turnContext:\s*\(\)\s*=>/.test(smSrc)) problems80.push('session-manager 的 turnContext 没接线（元信息/背景/情绪全丢）');
+    if (!/moodText/.test(smSrc)) problems80.push('turnContext 里没有 moodText');
+    const ibSrc = readFileSync(j(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/setTurnContext/.test(ibSrc)) problems80.push('inbound 没置入本轮上下文');
+
+    // ④ 行为验证：给"累"的信号，arousal 必须真的下降
+    if (en) {
+      const regMod = await import(new URL('../lib/base/registry.js', import.meta.url).href);
+      const fxRoot = mkdtempSync(join(tmpdir(), 'bnn-mood-'));
+      try {
+        // 造一个最小注册表：version 必须是 1，且 states.moodAxes 要有登记项
+        writeFileSync(join(fxRoot, '_registry.json'), JSON.stringify({
+          version: 1,
+          root: fxRoot,
+          updatedAt: new Date().toISOString(),
+          states: { moodAxes: { label: '情感轴', path: 'state/mood-axes.json', writer: 'plugin' } },
+        }, null, 2));
+        const reg2 = regMod.loadRegistry({ registry: join(fxRoot, '_registry.json') }).registry;
+        if (!reg2) problems80.push('测试注册表构造失败');
+        const deps2 = { dataRoot: fxRoot, registry: reg2, paths: { userData: fxRoot } };
+        const before = en.effectiveAxes(deps2).axes;
+        const r1 = en.recordTurnMood(deps2, {
+          herText: '好累啊……跑了一天，整个人都没劲了，不想说话',
+          userText: '你是不是很累',
+          now: Date.now() + 120000,
+        });
+        if (!r1 || r1.ok === false) problems80.push('recordTurnMood 执行失败：' + String(r1 && r1.error).slice(0, 60));
+        else {
+          const after = en.effectiveAxes(deps2, Date.now() + 120000).axes;
+          const a0 = Number(before.arousal);
+          const a1 = Number(after.arousal);
+          if (!(a1 < a0)) problems80.push('"累"信号没有让 arousal 下降（' + a0 + ' -> ' + a1 + '）');
+          // 提示文案必须能生成
+          const mp = en.moodPromptText(deps2, Date.now() + 120000);
+          if (!mp || typeof mp.text !== 'string') problems80.push('moodPromptText 返回异常');
+        }
+      } finally {
+        rmSync(fxRoot, { recursive: true, force: true });
+      }
+    }
+
+    if (problems80.length === 0) pass('emotion-pipeline', '六轴随对话漂移 + 注入上下文');
+    else fail('emotion-pipeline', problems80.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('emotion-pipeline', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 99. 旧插件功能对照：缺失项必须补上或明确标注不做 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems81 = [];
+
+    // ① 新人欢迎（旧插件 newcomer）：必须真的会发话，不能只记台账
+    const ncSrc = readFileSync(j(ROOT, 'lib/newcomer/welcome.js'), 'utf8');
+    if (!/handleMemberJoin/.test(ncSrc)) problems81.push('缺新人欢迎实现');
+    if (!/promptAgent/.test(ncSrc)) problems81.push('新人欢迎没走 promptAgent（只是记台账）');
+    // 必须有防刷屏闸
+    if (!/MIN_GAP_MS|interval/.test(ncSrc)) problems81.push('新人欢迎没有最小间隔闸');
+    if (!/batch|BATCH_WINDOW_MS/.test(ncSrc)) problems81.push('新人欢迎没有批处理闸');
+    if (!/DAILY_CAP|daily/.test(ncSrc)) problems81.push('新人欢迎没有每日上限');
+    // 必须真的接到 member_join 上
+    const idxSrc = readFileSync(j(ROOT, 'lib/index.js'), 'utf8');
+    if (!/newcomer/.test(idxSrc)) problems81.push('新人欢迎没接进 member_join');
+
+    // ② 小脾气（旧插件 sulk）：必须默认关闭 + 有冷却
+    const sulkSrc = readFileSync(j(ROOT, 'lib/mood/sulk.js'), 'utf8');
+    if (!/sulkEnabled !== true/.test(sulkSrc)) problems81.push('小脾气没有默认关闭');
+    if (!/SULK_COOLDOWN_MS|cooldown/.test(sulkSrc)) problems81.push('小脾气没有冷却');
+    if (!/NEGLECT_WINDOW_MS/.test(sulkSrc)) problems81.push('小脾气没有"被冷落"判定窗口');
+
+    // ③ 行为验证：新人欢迎的闸真的会拦
+    const nc = await import(new URL('../lib/newcomer/welcome.js', import.meta.url).href);
+    nc.resetNewcomerState();
+    const now = Date.now();
+    const g1 = nc.shouldWelcome('g-test', now);
+    if (!g1.yes) problems81.push('首次入群应该允许欢迎，实际：' + g1.reason);
+    // 模拟已欢迎过（借 handleMemberJoin 的占位不可行，这里直接验证纯函数在间隔内拒绝）
+    const nc2 = await import(new URL('../lib/newcomer/welcome.js', import.meta.url).href);
+    await nc2.handleMemberJoin({ groupId: 'g-test', memberId: 'm1', promptAgent: async () => ({ ok: true }), now });
+    const g2 = nc2.shouldWelcome('g-test', now + 1000);
+    if (g2.yes) problems81.push('刚欢迎过 1 秒内不该再欢迎（批闸失效）');
+    // 每日上限必须真的生效（这里曾因 dayCounts 的 TDZ 静默失效过）
+    const gAfter = nc2.shouldWelcome('g-test', now + 11 * 60 * 1000);
+    if (!gAfter.yes) problems81.push('过了最小间隔应该可以再欢迎，实际：' + gAfter.reason);
+    // 连打 6 次把日额度耗尽，第 7 次必须被 daily-cap 拒绝
+    let fired = 0;
+    for (let k = 0; k < 7; k++) {
+      const t = now + (20 + k * 20) * 60 * 1000;
+      const g = nc2.shouldWelcome('g-test', t);
+      if (!g.yes && g.reason === 'daily-cap') { fired = k + 1; break; }
+      await nc2.handleMemberJoin({ groupId: 'g-test', memberId: 'm' + k, promptAgent: async () => ({ ok: true }), now: t });
+    }
+    if (fired === 0) problems81.push('每日上限没有生效（连打 7 次都没被 daily-cap 拦住）');
+    nc2.resetNewcomerState();
+
+    // ④ 小脾气：默认关闭时必须不返回文本
+    const sulk = await import(new URL('../lib/mood/sulk.js', import.meta.url).href);
+    sulk.resetSulkState();
+    const r0 = sulk.consumeSulk({ dataRoot: '', config: {} }, { groupId: 'g1', now: Date.now() });
+    if (String(r0.text) !== '') problems81.push('小脾气默认应该关闭');
+    if (r0.reason !== 'disabled') problems81.push('小脾气关闭原因不对：' + r0.reason);
+    sulk.resetSulkState();
+
+    if (problems81.length === 0) pass('feature-parity', '新人欢迎 + 小脾气已补齐（含防刷屏/默认关闭）');
+    else fail('feature-parity', problems81.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('feature-parity', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
   }
 }
 
