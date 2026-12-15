@@ -3511,6 +3511,52 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 86. 会话标题：数据根不叠 Bot、官方群名优先、存量会话每轮对一次 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems68 = [];
+
+    const smSrc = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    // ① 数据根：不能再拼 '/Bot/用户数据'（cwd 已经是 Bot 根）
+    if (/\+\s*'\/Bot\/用户数据'/.test(smSrc)) problems68.push('dataRootOf 仍硬拼 Bot 子目录（会得到 Bot/Bot/用户数据）');
+    if (!/resolveBotRoot\(/.test(smSrc)) problems68.push('dataRootOf 没走 resolveBotRoot');
+    if (!/cfg\.dataRoot/.test(smSrc)) problems68.push('dataRootOf 不认 config.dataRoot');
+
+    // ② 存量会话每条消息都要对标题（不然老会话永远停在旧标题/LLM 标题）
+    const existingBlock = smSrc.slice(smSrc.indexOf('if (existing) {'), smSrc.indexOf('// singleflight'));
+    if (!/syncSessionTitleAsync/.test(existingBlock)) problems68.push('existing 分支没有同步标题');
+
+    // ③ 标题记忆 key 不能是空串（否则用户手改保护形同虚设）
+    if (/sessionKey:\s*String\(agent\.ctx\?\.sessionKey/.test(smSrc)) problems68.push('sessionKey 用了 agent.ctx.sessionKey（通常为空）');
+
+    // ④ 官方群名缓存参与解析，且优先于推断
+    const gaSrc = readFileSync(j(ROOT, 'lib/base/group-alias.js'), 'utf8');
+    if (!/OFFICIAL_REL/.test(gaSrc)) problems68.push('group-alias 没有官方群名缓存');
+    if (!/cacheOfficialName/.test(gaSrc)) problems68.push('group-alias 不回写官方群名');
+
+    // ⑤ 真跑解析：缓存 → official；别名 → alias
+    const fsx = await import('node:fs');
+    const osx = await import('node:os');
+    const pth = await import('node:path');
+    const { resolveGroupTitle, cacheOfficialName, setAlias } = await import(new URL('../lib/base/group-alias.js', import.meta.url).href);
+    const dr = fsx.mkdtempSync(pth.join(osx.tmpdir(), 'bnn-title-'));
+    const gid = '688E3805510AD91D9276932A301A9747';
+    if (resolveGroupTitle({ dataRoot: dr, groupId: gid }).source !== 'fallback') problems68.push('空缓存时应为 fallback');
+    cacheOfficialName(dr, gid, 'Bnn的猫群喵');
+    const cached = resolveGroupTitle({ dataRoot: dr, groupId: gid });
+    if (cached.source !== 'official' || cached.title !== 'Bnn的猫群喵') problems68.push('官方缓存优先级不对');
+    setAlias(dr, gid, '别名优先');
+    if (resolveGroupTitle({ dataRoot: dr, groupId: gid }).title !== '别名优先') problems68.push('别名没有优先于官方名');
+    fsx.rmSync(dr, { recursive: true, force: true });
+
+    if (problems68.length === 0) pass('session-title', '数据根正确 + 官方群名优先 + 存量会话每轮同步');
+    else fail('session-title', problems68.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('session-title', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
