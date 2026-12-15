@@ -1,3 +1,30 @@
+### 2.2.4 — 删掉 qqbot 会话后机器人不再回话（活体校验失效 + 无自愈）
+
+**现象**：在 DSH 侧栏删掉「Bnn的猫群喵」会话，然后群里 @ 她 —— 没重建、没回复。
+diag 里是：
+```
+inbound.fail stage=followup
+  error: session "session-550fb6fc-..." cannot append outside a SessionStore
+```
+
+**根因：活体校验那一层从来没生效过**
+- `SessionManager.isRecordAlive()` 里查 session store 用的是 `this.ctx?.get?.('sessions')`，
+  但插件的 `inject` 只声明了 `['agents']` —— 没注入的服务 `ctx.get()` 返回 `undefined`，
+  整层校验被 `try/catch` 静默跳过，`isRecordAlive` **恒为 true**。
+- 于是删掉会话后：插件表里还留着死记录 → 下条消息 `followup` 到已 detach 的 SessionStore
+  → 抛 `cannot append outside a SessionStore` → 消息直接丢弃，机器人永久不回话。
+- 之前加的 `session/disposed` / `agent/disposed` 监听也没兜住：
+  session-delete 的 `detach()` 触发 `emitDisposed` 时，我们这个监听器对不上（时机/作用域问题）。
+
+**修（三层，缺一不可）**
+1. `inject` 加 `'sessions'`；`isRecordAlive` / `isRecordStillLiveAsync` 优先用 `ctx.sessions`，
+   查不到才退回 `ctx.get()`。会话不在 store 里 → 直接判死。
+2. 入站层加**显式自愈**：`followup` 抛「outside a SessionStore」这类死会话错误时，
+   丢掉记录 → 重新 `getOrCreate` → 重投一次（只对死会话错误重试一次，其它异常照旧抛）。
+   这样即使某些宿主的 disposed 事件兜不住，用户也能在下一条消息自动恢复。
+3. `SessionManager.dropStaleRecordByRecord()`：按对象身份丢记录。
+
+新增 `session-self-heal` 断言：inject 含 sessions、isRecordAlive 真查 store、入站有重建重试。
 ### 2.2.3 — B站 字幕终于能用（SESSDATA 持久化 + 优先于环境变量）
 
 **字幕为什么之前一直拿不到（两层）**

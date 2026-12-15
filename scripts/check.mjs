@@ -3976,6 +3976,44 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 97. 删会话后必须自愈：sessions 活体校验不能失效 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems79 = [];
+
+    // ① 插件必须注入 sessions（否则 ctx.get('sessions') 恒 undefined，
+    //    活体校验被静默跳过 —— 这是"删了会话就不再回话"的根因）
+    const idxSrc = readFileSync(j(ROOT, 'lib/index.js'), 'utf8');
+    if (!/export const inject = \[[^\]]*'sessions'/.test(idxSrc)) {
+      problems79.push('插件 inject 没有 sessions');
+    }
+
+    // ② isRecordAlive 必须真的查 session store，且不能只有 try/catch 吞掉
+    const smSrc = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    // 注意：'isRecordAlive(record)' 在文件里有多处调用，必须定位**方法定义**
+    const aliveStart = smSrc.indexOf('    isRecordAlive(record) {');
+    const aliveEnd = smSrc.indexOf('\n    }', aliveStart);
+    const alive = aliveStart >= 0 ? smSrc.slice(aliveStart, aliveEnd + 6) : '';
+    if (!/sessions\.get\(record\.sessionId\)/.test(alive)) problems79.push('isRecordAlive 没查 session store');
+    if (!/=== null\) return false|=== null \|\|/.test(alive) && !/s === undefined \|\| s === null/.test(alive)) {
+      problems79.push('isRecordAlive 查到会话不存在时没有返回 false');
+    }
+    if (!/ctx\?\.sessions \?\?/.test(alive)) problems79.push('isRecordAlive 只用了 ctx.get（未注入时会失效）');
+
+    // ③ 入站层必须有死会话自愈重试
+    const ibSrc = readFileSync(j(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/outside a SessionStore/.test(ibSrc)) problems79.push('inbound 没有识别死会话错误');
+    if (!/inbound\.rebuild/.test(ibSrc)) problems79.push('inbound 没有重建重试');
+    if (!/dropStaleRecordByRecord/.test(smSrc)) problems79.push('manager 没有 dropStaleRecordByRecord');
+
+    if (problems79.length === 0) pass('session-self-heal', 'sessions 注入 + 活体校验 + 死会话重建');
+    else fail('session-self-heal', problems79.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('session-self-heal', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
