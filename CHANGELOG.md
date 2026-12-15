@@ -1,3 +1,8 @@
+### 2.1.6 补丁（同日）— 删除旧版裸 UUID 会话后不再按裸 UUID 重建
+
+- qqbot `SessionManager`：`candidateIsLegacy` / `resolveCreateId` 把任何不带 `session-` 前缀的 id 视为旧 id，新建一律铸造 `session-<uuid>`（否则删除旧会话后按裸 UUID 重建，DSH 删除接口拒绝）。
+- 同步放宽 `@dsh-android/dsh-session-delete` 的 `SESSION_ID_PATTERN`，接受 `session-<uuid>` 与旧版裸 UUID（严格 UUID 形态，仍拒绝路径注入）。
+
 ## 2.1.6 (2026-12-15) — 会话删除后可自动重建 + 系统提示不再泄漏 + 群聊确定性预筛
 
 ### 修
