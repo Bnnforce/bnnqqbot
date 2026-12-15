@@ -1,3 +1,9 @@
+### 2.1.6 补丁（同日）— 运行时上下文注入没生效（新会话仍收到 runtime-context / skill-catalog / time-context）
+
+- **根因**：`lib/index.js` 在插件 apply 早期调全局 `systemPrompt.suppressRuntimeContext()`，但 bnnqqbot 的 `inject` 只有 `['agents']` —— 那时 `systemPrompt` 服务可能还没就绪，`ctx.get('systemPrompt')` 为 undefined，抑制器根本没装上。
+- **修**：改到每个 QQ agent 自己的作用域里装：`prompt/install.js` 的 `installQQPrompt(agentCtx, { suppressRuntimeContext })` 调 `service.suppressRuntimeContext()`，`session-manager` 传 `config.suppressRuntimeContext !== false`。只影响 QQ 会话，不干扰 DSH 客户端自己的对话。
+- 删掉 `lib/index.js` 里不可靠的全局早期调用。
+
 ### 2.1.6 补丁（同日）— 删除旧版裸 UUID 会话后不再按裸 UUID 重建
 
 - qqbot `SessionManager`：`candidateIsLegacy` / `resolveCreateId` 把任何不带 `session-` 前缀的 id 视为旧 id，新建一律铸造 `session-<uuid>`（否则删除旧会话后按裸 UUID 重建，DSH 删除接口拒绝）。
