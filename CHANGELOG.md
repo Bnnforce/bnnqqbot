@@ -1,3 +1,30 @@
+### 2.2.2 — 主动逛 B站时字幕/画面全部拿不到的根因（6 处函数调用漏 deps 参数）
+
+**现象**：`/主动 强制` 触发后，`bili_watch` 连看 3 个视频全是「No content」，
+只能输出「。」；roam-diag 里全是 `[字幕] xxx 失败: BILIBILI_LOGIN_REQUIRED`
+和 `[画面] ... download-failed`。
+
+**根因①：6 处函数调用漏传 deps（功能静默全灭）**
+`bili-api.mjs` 里这些函数签名是 `(deps, param, cfg)`，但调用方只传了 1～2 个参数：
+- `getWbiKeys(cfg)` → 少 deps → wbi 签名拿不到 → 字幕接口全部 -101
+- `fetchSubtitleTracks(param, cfg)` → 少 deps
+- `fetchSubtitleText({...}, cfg)`（watch.mjs，2 处）→ 少 deps
+- `fetchFrames({...}, cfg)`（watch.mjs）→ 少 deps → 雪碧图通道直接不工作
+- `fetchImageBytes(url)`（videoshot.mjs）→ 少 deps
+因为 `deps` 只用于 diag / 超时配置，漏传**不报错**，只是权限校验和日志全走空 —— 一直没人发现。
+
+**根因②：字幕接口确实需要 B站 登录**
+`/x/player/wbi/v2` 在无 cookie 时返回 code -101；没配 `BILIBILI_SESSDATA` 就拿不到任何字幕轨。
+这不是 bug 是平台策略，但原来的提示词让模型「换一个视频再试」—— 换哪个都一样，白转 3 轮。
+
+**修**
+1. 6 处调用全部补上 `deps`；新增 `roam-signature` 断言，静态扫「带 deps 的函数有没有漏传」。
+2. `watch.mjs` 透传 `subsReason`（login-required / no-track / error）。
+3. `bili_watch` 在 `subsReason === "login-required"` 时明确告诉模型：「字幕需要 B站 登录，
+   只拿到标题和简介；如实说一句，**不要换别的视频重试，换哪个都一样**」。
+4. 画面通道修好后实测可下载（486KB 雪碧图），所以即使没登录也能看到画面。
+
+**要开字幕**：在引擎启动环境里设 `BILIBILI_SESSDATA=<你的 SESSDATA>`（只从环境变量读，不写盘、不进日志）。
 ### 2.2.1 — run_code 报 "program completion must be lossless JSON" 的根因修复
 
 **现象**：群里/轨迹里出现

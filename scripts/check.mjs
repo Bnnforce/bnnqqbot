@@ -3913,6 +3913,42 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 95. roam 链路：带 deps 的函数调用不能漏参数（否则功能静默全灭） ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems77 = [];
+    const apiSrc = readFileSync(j(ROOT, 'lib/roam/bili-api.mjs'), 'utf8');
+    const needDeps = [...apiSrc.matchAll(/export async function (\w+)\(deps/g)].map((m) => m[1]);
+    if (needDeps.length === 0) problems77.push('没解析到需要 deps 的函数（正则失效？）');
+    for (const name of needDeps) {
+      for (const f of readdirSync(j(ROOT, 'lib/roam'))) {
+        if (!f.endsWith('.mjs')) continue;
+        const src = readFileSync(j(ROOT, 'lib/roam', f), 'utf8');
+        const re = new RegExp('\\b' + name + '\\(([^)]{0,40})', 'g');
+        let m;
+        while ((m = re.exec(src)) !== null) {
+          const arg = m[1];
+          if (/^\s*deps\b/.test(arg)) continue;
+          // 排除函数定义行
+          const before = src.slice(Math.max(0, m.index - 30), m.index);
+          if (before.includes('function')) continue;
+          problems77.push(f + ' 里 ' + name + '(' + arg.slice(0, 24) + ') 少了 deps 参数');
+        }
+      }
+    }
+    // 字幕失败原因必须透传（否则模型会盲目换视频重试）
+    const watchSrc = readFileSync(j(ROOT, 'lib/roam/watch.mjs'), 'utf8');
+    if (!/subsReason/.test(watchSrc)) problems77.push('watch.mjs 没有透传 subsReason');
+    const bwSrc = readFileSync(j(ROOT, 'lib/base/tools/bili-watch.js'), 'utf8');
+    if (!/login-required/.test(bwSrc)) problems77.push('bili_watch 没告知「字幕需登录」');
+    if (problems77.length === 0) pass('roam-signature', needDeps.length + ' 个带 deps 函数调用参数齐全');
+    else fail('roam-signature', problems77.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('roam-signature', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
