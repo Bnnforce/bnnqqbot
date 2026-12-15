@@ -247,7 +247,11 @@ function readTodayRows(ctx, gid) {
     return rows
       .filter((x) => x && typeof x === 'object')
       .map((x) => ({ at: Number(x.at) || 0, activity: String(x.activity || '') }))
-      .filter((x) => x.at > 0 && ymdOf(new Date(x.at)) === todayKey);
+      .filter((x) => x.at > 0 && ymdOf(new Date(x.at)) === todayKey)
+      // ⚠️ 'chat' 是内置 life 任务写的「群聊条数统计」，不是她自己做的事。
+      //    不计入本模块的「每天 3 条她自己的生活」配额，否则群里聊得多时
+      //    光统计行就把额度占满，她一天一条自己的活动都写不进去。
+      .filter((x) => x.activity !== 'chat');
   } catch { return []; }
 }
 

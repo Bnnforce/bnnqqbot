@@ -3763,6 +3763,39 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 92. 调度器记账并发安全 + 生活流不把 chat 统计算进配额 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems74 = [];
+    // ① 源码层：记账必须读-改-写，不能开始读整份、结束写整份
+    const schSrc = readFileSync(j(ROOT, 'lib/base/scheduler.js'), 'utf8');
+    if (!/patchState/.test(schSrc)) problems74.push('scheduler 没有 patchState（会有丢更新）');
+    if (!/stateLock/.test(schSrc)) problems74.push('scheduler 记账没有串行化');
+    // ② 行为层：真跑 3 个并发任务，记账不能互相覆盖
+    const fsx = await import('node:fs');
+    const osx = await import('node:os');
+    const pth = await import('node:path');
+    const root = fsx.mkdtempSync(pth.join(osx.tmpdir(), 'bnn-sched-race-'));
+    const schedMod = await import(new URL('../lib/base/scheduler.js', import.meta.url).href);
+    const s = schedMod.createScheduler({ dataRoot: root, logger: { info() {}, warn() {}, debug() {} } });
+    for (const id of ['a', 'b', 'c']) {
+      s.add({ id, label: id, everyMs: 3600000, run: async () => { await new Promise((r) => setTimeout(r, 30)); return { detail: id + ' done' }; } });
+    }
+    await Promise.all([s.runNow('a'), s.runNow('b'), s.runNow('c')]);
+    const st = JSON.parse(fsx.readFileSync(pth.join(root, 'state/tasks.json'), 'utf8'));
+    for (const id of ['a', 'b', 'c']) if (!st[id] || !st[id].lastRunAt) problems74.push('并发后丢了 ' + id + ' 的记账');
+    fsx.rmSync(root, { recursive: true, force: true });
+    // ③ nar-life 不能把 'chat' 统计行算进自己的每日配额
+    const nlSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    if (!/activity !== 'chat'/.test(nlSrc)) problems74.push('nar-life 把 chat 统计算进配额（会写不进自己的生活）');
+    if (problems74.length === 0) pass('sched-account', '并发记账不丢 + 生活流配额只算自己');
+    else fail('sched-account', problems74.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('sched-account', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
