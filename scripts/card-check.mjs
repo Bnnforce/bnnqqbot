@@ -54,6 +54,10 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('tuwen content 含 title/description/url/pic_url',
      ['title', 'description', 'url', 'pic_url'].every((k) => k in (p.extra?.card?.content || {})));
   ok('tuwen 封面走压缩（@480w_270h）', /@\d+w_\d+h/.test(p.extra?.card?.content?.pic_url || ''));
+  // ⚠️ 绝不能带 audio_url（哪怕空字符串）—— QQ 会报
+  //    "请求参数 card.content.audio_url 无效" 拒掉整个 tuwen，
+  //    然后降级 ark（无封面、无角标）。这是 2.3.11 之前的真实事故。
+  ok('tuwen 不含 audio_url 字段', !('audio_url' in (p.extra?.card?.content || {})));
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
   console.log('\n③ 去重');

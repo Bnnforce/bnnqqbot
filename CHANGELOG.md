@@ -1,3 +1,25 @@
+### 2.3.12 — tuwen 真正通了：元凶是多余的 `audio_url: ""`
+
+**diag 终于说出了真相**（2.3.11 修好 diag 调用后的第一条有用日志）：
+
+```
+card.send.fail  form=tuwen  error=API Error: 请求参数 card.content.audio_url 无效
+card.send.fail  form=tuwen  retry=proactive  error=同上
+card.send.ok    form=ark    msgType=3  template=23   ← 回退到 ark
+```
+
+**根因**：`toTuwen()` 里多写了一个 `audio_url: ''`。
+QQ 对空字符串直接判「无效」→ 整个 tuwen 被拒 → 回退 ark（无封面、无角标）。
+
+而 `/卡片测试` 里成功的那条 tuwen **压根没这个字段** ——
+所以它一直能发，只有真卡片路径发不了。这也解释了「测试能过、实际不行」。
+
+**修复**：删掉 `audio_url`。tuwen 载荷现在就四个字段：
+`title` / `description` / `url` / `pic_url`。
+
+**新增断言**：`tuwen 不含 audio_url 字段` —— 防止以后再被加回来。
+
+**验证**：`card-check.mjs` 21 项全过，自检 **103 项全通过**。
 ### 2.3.11 — 卡片发成了 ark 而非 tuwen：诊断污染 + tuwen 主动重试
 
 **现象**：群里出现的卡片是「标题 / 描述 / 查看视频」的文字列表，**没有封面图**、
