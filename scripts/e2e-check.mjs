@@ -55,6 +55,37 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
   const restored = readMoodAxes(deps);
   ok('测试后数据已还原', Math.abs(Number(restored.axes.arousal) - beforeArousal) < 0.01);
 
+  // ── ③.5 真实出站路径：流式 buffer → turn/end 必须触发漂移 ──
+  //
+  // ⚠️ 这一段是回归防护：曾经 noteHerText 只加在非流式分支，
+  //    而真实群聊走的是流式（buffer → flush → 提前 return），
+  //    结果线上 diag 有 inbound.turnctx 但永远没有 mood.drift，
+  //    情绪轴 samples 一直停在 133 不动。
+  console.log('\n③.5 真实出站路径（流式 buffer → turn/end）');
+  {
+    const mod = await import(NEW + '/lib/transport/outbound.js');
+    const { readMoodAxes, writeMoodAxes } = await import(NEW + '/lib/base/kinds/mood.js');
+    const snap2 = readMoodAxes(deps);
+    en.resetMoodState();
+    const logger2 = { debug() {}, info() {}, warn() {}, error() {} };
+    const sender2 = { sendMarkdown: async () => ({ ok: true }), openStream: () => ({ update() {}, close() {} }) };
+    const sid = 'e2e-stream';
+    const peer = '688E3805510AD91D9276932A301A9747';
+    const mgr = {
+      findBySessionId: (id) => (id === sid ? { sessionId: sid, replyTarget: { scope: 'group', targetId: peer, msgId: 'm1' } } : undefined),
+    };
+    const h = mod.createOutboundHandler(mgr, sender2, { showToolResults: false, proactiveDelivery: { externalTurns: 'c2c' } }, logger2, undefined, undefined, undefined);
+    h.setMoodEngine(en, deps);
+    h.routeSessionEvent({ header: { id: sid } }, { type: 'turn/start', data: { turn: 1 } });
+    h.routeStreamFrame(sid, { attemptId: 'a1', kind: 'text-delta', text: '好累啊，跑了一整天，整个人都软了' });
+    h.routeSessionEvent({ header: { id: sid } }, { type: 'turn/end', data: { turn: 1 } });
+    await new Promise((r) => setTimeout(r, 800));
+    const after2 = readMoodAxes(deps);
+    ok('流式路径真的漂移了', after2.samples > snap2.samples, snap2.samples + ' -> ' + after2.samples);
+    writeMoodAxes(deps, { ...snap2.axes, samples: snap2.samples, updatedAt: snap2.updatedAt });
+    en.resetMoodState();
+  }
+
   // ── ④ 配置往返 ──
   console.log('\n④ 配置校验与默认值');
   const idx = await import(NEW + '/lib/index.js');

@@ -4047,7 +4047,13 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     // ② 关键接线：persona.js 的纯函数必须真的有人调（曾经一个都没接）
     const obSrc = readFileSync(j(ROOT, 'lib/transport/outbound.js'), 'utf8');
     if (!/flushTurnMood/.test(obSrc)) problems80.push('outbound 没在轮末落情绪（flushTurnMood 缺失）');
-    if (!/noteHerText/.test(obSrc)) problems80.push('outbound 没采集她的话');
+    // ⚠️ 三条产出她文本的路径都必须记：非流式 onMessage / 流式 buffer flush / 轮末 finishTurn。
+    //    只记其中一条会导致"某些会话情感永不漂移"——实测真实群消息走流式分支，
+    //    diag 有 inbound.turnctx 却始终没有 mood.drift。
+    const noteCalls = (obSrc.match(/this\.noteHerText\(/g) || []).length;
+    if (noteCalls < 3) {
+      problems80.push('noteHerText 只调了 ' + noteCalls + ' 处（应为 3：非流式/流式buffer/轮末flush）');
+    }
     const bsSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
     if (!/setMoodEngine/.test(bsSrc)) problems80.push('bootstrap 没注入情感引擎');
 

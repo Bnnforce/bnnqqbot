@@ -1,3 +1,29 @@
+### 2.3.2 — 情感漂移在真实群聊里从不触发（三个 bug）
+
+真实群消息进来后，diag 有 `inbound.turnctx`（说明元信息注入已生效），
+但**永远没有 `mood.drift`**，情绪轴 `samples` 一直停在 133 不动。逐个排查出三个 bug：
+
+**① `noteHerText` 漏了流式路径（致命）**
+`onMessage` 里流式分支（buffer 有内容 → flush → **提前 return**）没有记下她说的话，
+只有后面的非流式分支记了。而真实群聊几乎都走流式 ——
+结果 `turnHerText` 恒为空，`flushTurnMood` 在 `if (!herText) return` 直接退出。
+
+- `onMessage` 的 buffer.flush 分支补上 `noteHerText`
+- `finishTurn` 里 buffer 直接 flush 的分支也补上（文本可能留到轮末才 flush）
+- 断言改为「`noteHerText` 必须调满 3 处」，少一处就失败
+
+**② 防抖 key 在 peerId 为空时串台**
+`const key = peer || '_'` —— 拿不到 peerId 的所有会话共用一个 key，
+1 分钟内只有第一个能漂移，其余全被 `debounce` 吞掉。
+改为 `anon:<sessionId>:<时间片>`，不同来源互不影响。
+`recordTurnMood` 新增 `sessionId` 参数。
+
+**③ 模块级 Map 跨测试残留**
+`lastDriftAt` 是模块级 Map，上一条用例写进去后，下一条直接被 debounce 拦掉，
+表现成「功能没生效」的假失败。新增 `resetMoodState()` 供测试清空。
+
+**验收**：e2e 新增「真实出站路径」测试（流式 buffer → turn/end），
+断言 samples 真的增长。e2e 17 → 18 项，自检保持 100/100。
 ### 2.3.1 — 依赖声明修正 + 测试隔离 + 端到端自检
 
 **① 依赖声明不完整（真实安装问题）**
