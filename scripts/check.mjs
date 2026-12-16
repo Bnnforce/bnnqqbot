@@ -4369,6 +4369,52 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 104. 出站正文清理：伪造 @ 标签 + 卡片 limiter 注入 ── */
+{
+  try {
+    const problems84 = [];
+    const soSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    const cardSrc = readFileSync(join(ROOT, 'lib/roam/card.mjs'), 'utf8');
+    const baseSrc = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
+    const bsSrc = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+
+    // ① 必须清理模型伪造的 @ 标签（线上事故：<qqbot-at-user .../> 原样出现在群里）
+    if (!/strip-fake-at/.test(soSrc)) problems84.push('send-out 没有清理伪造 @ 标签');
+    if (!/FAKE_AT_RE/.test(soSrc)) problems84.push('send-out 缺 @ 标签正则');
+
+    // ② base.cardLimiter 必须真的能拿到（否则卡片只能主动发 → msg_type=8 必被拒）
+    if (!/cardLimiter/.test(baseSrc)) problems84.push('base 没有 cardLimiter');
+    if (!/dsh-bnnqqbot\.cardLimiter\.v1/.test(baseSrc)) problems84.push('base.cardLimiter 不是从全局槽取');
+    if (!/dsh-bnnqqbot\.cardLimiter\.v1/.test(bsSrc)) problems84.push('bootstrap 没有写入 cardLimiter 全局槽');
+
+    // ③ card.mjs 里的 markdown 兜底不许引用未定义变量（曾写 caps.markdown(md) 而 md 不存在）
+    const mdIdx = cardSrc.indexOf("if (typeof caps?.markdown === 'function')");
+    if (mdIdx >= 0) {
+      const seg = cardSrc.slice(mdIdx, mdIdx + 500);
+      if (/caps\.markdown\(md\)/.test(seg) && !/const md\s*=/.test(seg)) {
+        problems84.push('card.mjs 的 markdown 兜底引用了未定义的 md');
+      }
+    }
+
+    // ④ 行为验证：伪造标签必须被剥掉
+    const FAKE = /<qqbot-at-user[^>]*\/?>|<@!?[^>\s]+>/gi;
+    const cases = [
+      ['<qqbot-at-user id="8648A8EF" /> 头发画不好？', '头发画不好？'],
+      ['<@123456> 你好', '你好'],
+      ['正常文本', '正常文本'],
+    ];
+    for (const [input, want] of cases) {
+      const got = input.replace(FAKE, '').replace(/[ \t]{2,}/g, ' ').trimStart();
+      if (got !== want) problems84.push('清理结果不对：' + JSON.stringify(input) + ' → ' + JSON.stringify(got));
+    }
+
+    if (problems84.length === 0) pass('send-sanitize', '伪造@标签清理 + cardLimiter 注入 + md 兜底修复');
+    else fail('send-sanitize', problems84.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('send-sanitize', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

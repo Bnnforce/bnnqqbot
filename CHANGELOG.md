@@ -1,3 +1,54 @@
+### 2.3.5 — 卡片发不出 + 群里出现原始 @ 标签乱码
+
+**线上现象（10:46）**：
+- 群里只看到文字，**B 站卡片一次都没出现**
+- 一条消息里出现 `<qqbot-at-user id="8648A8EF..." /> 头发画不好？` —— 原始标签原样显示
+- 模型把视频简介整段复读（4 条消息 524 字节）
+
+**根因（三个独立 bug）**
+
+**① `base.cardLimiter` 从来没被赋值（卡片必挂）**
+`bili_watch` / roam 发卡时传 `limiter: deps.getLimiter?.()`，而
+`base.cardLimiter` 这个字段**在 base 里根本不存在** → 永远 undefined。
+
+`sendCardMessage` 拿不到 limiter 就不会调 `resolveReplyTarget` →
+没有被动回复锚点（`msg_id`/`event_id`）→ 卡片只能以**主动消息**发 →
+QQ 的主动图文卡窗口极窄 → `msg_type=8` 必被拒 → 降级成纯文本。
+diag 佐证：`tag:"roam-card-md"`、`anchored:false`。
+
+修：bootstrap 把同一个 `ReplyLimiter` 放进全局槽
+`Symbol.for("dsh-bnnqqbot.cardLimiter.v1")`，base 用 getter 惰性读取。
+用全局槽而不是直接赋值，是因为 bootstrap 执行时 `currentBase()` 可能还是 null。
+
+**② 模型伪造 @ 标签泄漏到群里**
+模型模仿输入格式，自己拼了 `<qqbot-at-user id="..." />` 当正文。
+QQ 不解析这个标签（它只在我们主动拼 mentionPrefix 时才有意义），整串原样显示。
+
+修：`send-out` 出站前剥离 `<qqbot-at-user .../>`、`<@xxx>`、`<@!xxx>`。
+为什么放在出站而不是只改提示词 —— 提示词管不住幻觉，出站是最后一道闸；
+真实 mentionPrefix 是 `applyMention` 后拼的，清理 `body0` 不会误伤。
+diag 新增 `send-out.strip-fake-at` 记录剥离长度。
+
+**③ `card.mjs` 的 markdown 兜底引用未定义变量**
+`caps.markdown(md)` 里的 `md` 从来没定义过 → 运行到必抛 `ReferenceError`
+→ 被 catch 吞掉 → 这条兜底路径从来没生效过。
+修：用 title/description/url 构造 `md`。
+
+**卡片发送规则（评估结论）**
+| 场景 | 是否发卡 | 机制 |
+|---|---|---|
+| 主动逛 B 站（`proactiveShareMode=always`） | 发 | 提示词要求 agent 调 `bili_watch` 带 `share:true` |
+| 主动逛（`sometimes`） | 她决定 | 同上，`share` 由模型判断 |
+| 主动逛（`never`） | 不发 | 提示词明说不用发卡 |
+| 用户 `/看 BV号 卡片` | 发 | 命令层 `wantCard` → `sendCard` |
+| 用户 `/看 BV号`（无「卡片」） | 不发 | 只说话 |
+| 同群同视频 30 分钟内 | 只发一次 | `card.mjs` 的 `gid\|bvid` 去重 |
+
+**为什么不让模块层统一发卡**（早前的设计）：模块拿到 roamed 结果时**还没看视频**，
+拿不到标题/封面/BV 号，卡片构造不出来。真正有元数据的只有 `bili_watch` 执行的那一刻。
+
+**验证**：新增 `send-sanitize` 断言（伪造标签清理 + limiter 注入 + md 兜底），
+`card-send` 17 项继续全过。自检 102 → **103 项全通过**。
 ### 2.3.4 — B站卡片发不出来（提示词与实现互相矛盾）
 
 **现象**：群里她主动逛 B 站后只发了文字，**卡片一次都没出现过**。
