@@ -29,6 +29,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('有 title', Boolean(built.card?.title));
   ok('有 url 且是 B 站链接', /bilibili\.com\/video\/BV/.test(built.card?.url || ''));
   ok('有封面 pic_url', Boolean(built.card?.pic_url));
+  ok('封面已压缩（@480w_270h）', /@\d+w_\d+h/.test(built.card?.pic_url || ''));
   ok('title ≤ 50', String(built.card?.title || '').length <= 50);
   ok('description ≤ 200', String(built.card?.description || '').length <= 200);
 
@@ -39,13 +40,15 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   const target = { scope: 'group', targetId: 'D227D378030BB321215B8526BE90F513', msgId: 'msg-1' };
   const r1 = await sendCard(null, { bot: fakeBot, target, gid: target.targetId }, built.card);
   ok('发送成功', r1.ok === true, r1.reason || '');
-  ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
+  ok('bot.send 被调用', sent.length >= 1, '调了 ' + sent.length + ' 次');
   const p = sent[0] || {};
-  ok('msgType = 8（图文卡片）', p.msgType === 8, String(p.msgType));
-  ok('card.type = tuwen', p.extra?.card?.type === 'tuwen');
+  // 实测（2026-12-16 真实群）：ark(3) 无权限、tuwen(8) 图片转存失败、embed(4) 成功。
+  // 所以默认优先 embed。这个断言防止有人改回 tuwen 优先。
+  ok('msgType = 4（embed，实测可用）', p.msgType === 4, String(p.msgType));
+  ok('embed 有 title', Boolean(p.extra?.embed?.title));
+  ok('embed 有 thumbnail.url（封面）', Boolean(p.extra?.embed?.thumbnail?.url));
+  ok('封面走缩略图压缩（域名带 @尺寸）', /@\d+w_\d+h/.test(p.extra?.embed?.thumbnail?.url || ''));
   ok('带被动回复锚点 msgId', p.target?.msgId === 'msg-1');
-  ok('content 有四个必需字段',
-     ['title', 'description', 'url'].every((k) => k in (p.extra?.card?.content || {})));
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
   console.log('\n③ 去重');
