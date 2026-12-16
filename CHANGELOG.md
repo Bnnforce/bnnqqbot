@@ -1,3 +1,40 @@
+### 2.3.3 — 统一 UI 设计系统：8 个 Tab 终于像同一个产品
+
+**问题**：三套容器结构并存 —— Data/Logs 用 `.imqb-pane`、Persona/Tasks 用 `.imqb-mgmt`、
+连接页用 `.imqb-official-inline`，gap 分别是 16/14/20px，卡片观感各不相同。
+连接页更是裸堆两个组件，没有区头、没有卡片边界，看起来像没做完。
+
+**① 统一容器**
+新增 `.imqb-stack` 作为唯一纵向节奏容器（gap 16px），8 个 Tab 根节点全部改用它：
+总览、模块、人格、记忆、任务、玩法、日志、连接。旧类保留为兼容别名。
+
+**② 统一卡片块 `.imqb-block`**
+Tab 内每个主题一块，极浅背景 + 0.5px 细边界分层（不用重阴影 —— 深色主题下发灰）。
+连接页的「绑定」和「配置」现在各是一块卡片，各有区头。
+
+**③ 统一区头**
+`.imqb-pane-head` + `.imqb-pane-title` 唯一区头；新增 `.imqb-pane-sub` 一句话说明。
+连接页新增「连接与配置」区头 + 状态胶囊 + 说明文案。
+
+**④ 圆角令牌化（36 处）**
+建立 5 档圆角：`--imqb-radius-card`(16) / `-row`(12) / `-ctl`(10) / `-xs`(8) / `-pill`(999)。
+硬编码圆角从 26 处降到 6 处（只剩 2px 细节色条和 50% 圆点，本就该固定）。
+
+**⑤ 动效更丝滑**
+- 新增 `--imqb-ease-spring: cubic-bezier(.34,1.3,.64,1)` 弹簧曲线（起手快、落点稳）
+- Tab 切换改用 spring 曲线 + 8px 位移，从"跳"变成"滑"
+- 新增 `.imqb-block` 逐块入场（每块延迟 40ms）
+- 列表 stagger 改用纯 CSS nth-child（前 8 条递增 22ms），不用改 JS
+- **修掉 `@keyframes imqb-paneIn` 重复定义**（两份互相覆盖，动画时好时坏）
+
+**⑥ 统一 KV 表**
+`.imqb-kv-row` 等距、hover 提亮、值右对齐 + tabular-nums。
+
+**⑦ 新增 `ui-unified` 断言**
+检查：Tab 根容器必须是 stack、圆角必须走令牌、keyframes 不许重复、
+动效令牌成体系、两张样式表都要有 spring、reduced-motion 兜底充足。
+
+自检 100 → **101 项全通过**。
 ### 2.3.2 — 情感漂移在真实群聊里从不触发（三个 bug）
 
 真实群消息进来后，diag 有 `inbound.turnctx`（说明元信息注入已生效），

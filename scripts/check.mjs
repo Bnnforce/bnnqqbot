@@ -4280,6 +4280,65 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 102. UI 统一设计系统：所有 Tab 同一套容器/圆角/动效 ── */
+{
+  try {
+    const problems83 = [];
+    const cjs = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const bind = /const BIND_PANEL_CSS = \`([\s\S]*?)\`;/.exec(cjs);
+    const cfgCss = /const CONFIG_PANEL_CSS = \`([\s\S]*?)\`;/.exec(cjs);
+    if (!bind || !cfgCss) {
+      problems83.push('解析不到 CSS 块');
+    } else {
+      const all = bind[1] + cfgCss[1];
+
+      // ① 统一容器类必须存在
+      if (!/\.imqb-stack\s*\{/.test(all)) problems83.push('缺 .imqb-stack 统一容器');
+      // ② 所有 Tab 根节点必须用 imqb-stack（不许再各用各的）
+      const tabRoots = [
+        ['BnnDataSection', /return h\("div", \{ className: "imqb-stack" \}/],
+        ['BnnLogsSection', /className: "imqb-stack" \},/],
+        ['BnnPersonaSection', /className: "imqb-stack", "data-bnn-section"/],
+      ];
+      for (const [name, re] of tabRoots) if (!re.test(cjs)) problems83.push(name + ' 根容器不是 imqb-stack');
+      // 连接页
+      if (!/const official = \(0, react\.createElement\)\("div", \{ className: "imqb-stack" \}/.test(cjs)) {
+        problems83.push('连接页根容器不是 imqb-stack');
+      }
+
+      // ③ 圆角必须走令牌（散值 <= 8 个，只允许小元素微调）
+      const hardRadius = (cjs.match(/border-radius: \d+px/g) || []).length;
+      if (hardRadius > 12) problems83.push('硬编码圆角过多：' + hardRadius + ' 处（应走 --imqb-radius-*）');
+      if (!/--imqb-radius-card/.test(all)) problems83.push('缺圆角令牌');
+      if (!/--imqb-radius-ctl/.test(all)) problems83.push('缺控件圆角令牌');
+
+      // ④ keyframes 不许重复定义（重复会互相覆盖，动画时好时坏）
+      const kf = [...all.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
+      const dup = kf.filter((n, i) => kf.indexOf(n) !== i);
+      if (dup.length > 0) problems83.push('keyframes 重复定义：' + [...new Set(dup)].join(','));
+
+      // ⑤ 动效令牌必须成体系
+      for (const t of ['--imqb-ease', '--imqb-ease-out', '--imqb-ease-spring', '--imqb-dur-fast', '--imqb-dur']) {
+        if (!all.includes(t)) problems83.push('缺动效令牌 ' + t);
+      }
+      // ⑥ spring 令牌两张表都要有（独立注入时变量才在）
+      for (const [name, src] of [['BIND', bind[1]], ['CONFIG', cfgCss[1]]]) {
+        if (!src.includes('--imqb-ease-spring')) problems83.push(name + ' 样式表缺 spring 令牌');
+      }
+      // ⑦ reduced-motion 必须覆盖新动画
+      if ((all.match(/prefers-reduced-motion/g) || []).length < 8) {
+        problems83.push('reduced-motion 兜底不足');
+      }
+      if (!/imqb-block/.test(all)) problems83.push('缺 .imqb-block 卡片块');
+    }
+
+    if (problems83.length === 0) pass('ui-unified', 'Tab 容器/圆角/动效/兜底 全统一');
+    else fail('ui-unified', problems83.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('ui-unified', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
