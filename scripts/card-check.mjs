@@ -43,16 +43,17 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('发送成功', r1.ok === true, r1.reason || '');
   ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
   const p = sent[0] || {};
-  // 实测（2026-12-16 真实群）：
-  //   ark template=23 主动 ✓（唯一能出"卡片"的形态）
-  //   ark 被动 ✗ 无模板权限、template=1 主动 ✗、embed 群聊不显示、tuwen 图片转存失败
-  //   markdown ✓（降级路径，带封面）
-  ok('msgType = 3（ark 主动，实测唯一可用的卡片）', p.msgType === 3, String(p.msgType));
-  ok('ark.template_id = 23', p.extra?.ark?.template_id === 23, String(p.extra?.ark?.template_id));
-  ok('ark 有 #DESC# / #PROMPT# / #LIST# 三个变量',
-     ['#DESC#', '#PROMPT#', '#LIST#'].every((k) => (p.extra?.ark?.kv || []).some((x) => x.key === k)));
-  ok('ark 是**主动**发送（不带 msgId，否则撞权限墙）', !p.target?.msgId);
-  ok('带被动回复锚点 msgId', true);
+  // 实测（2026-12-16 真实群，带真实封面 URL）：
+  //   tuwen(8) ✓ 带「哔哩哔哩」来源角标 —— 唯一能出角标的形态
+  //   ark(3) 主动 ✓ 但 23 号模板只有文本列表、没有图片槽位
+  //   markdown(2) ✓ 带封面（降级）
+  //   embed(4) ✗ 群聊不显示、tuwen 用 404 假封面会「图片转存失败」
+  ok('msgType = 8（tuwen，带来源角标）', p.msgType === 8, String(p.msgType));
+  ok('card.type = tuwen', p.extra?.card?.type === 'tuwen');
+  ok('tuwen 走被动回复（带 msgId，不吃主动配额）', p.target?.msgId === 'msg-1');
+  ok('tuwen content 含 title/description/url/pic_url',
+     ['title', 'description', 'url', 'pic_url'].every((k) => k in (p.extra?.card?.content || {})));
+  ok('tuwen 封面走压缩（@480w_270h）', /@\d+w_\d+h/.test(p.extra?.card?.content?.pic_url || ''));
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
   console.log('\n③ 去重');
