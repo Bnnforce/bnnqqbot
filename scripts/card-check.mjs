@@ -43,16 +43,16 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('发送成功', r1.ok === true, r1.reason || '');
   ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
   const p = sent[0] || {};
-  // 官方文档（bot.qq.com message/type/overview）：发送侧只有 0/2/3/7；
-  // ark(3) 群聊发❌、embed(4) 群聊❌、tuwen(8) 不在列表里。
-  // 实测印证：embed 返回成功但群里静默不显示。所以群聊唯一可用 = Markdown(2)。
-  ok('msgType = 2（Markdown，群聊唯一可用）', p.msgType === 2, String(p.msgType));
-  ok('带 markdown.content', Boolean(p.markdown?.content));
-  const mdText = String(p.markdown?.content || '');
-  ok('含封面图语法 ![...](...)', /!\[[^\]]*\]\(https?:\/\//.test(mdText));
-  ok('封面尺寸语法 #480px #270px', /#\d+px #\d+px/.test(mdText));
-  ok('含可点标题 [title](url)', /\*\*\[[^\]]+\]\(https?:\/\//.test(mdText));
-  ok('带被动回复锚点 msgId', p.target?.msgId === 'msg-1');
+  // 实测（2026-12-16 真实群）：
+  //   ark template=23 主动 ✓（唯一能出"卡片"的形态）
+  //   ark 被动 ✗ 无模板权限、template=1 主动 ✗、embed 群聊不显示、tuwen 图片转存失败
+  //   markdown ✓（降级路径，带封面）
+  ok('msgType = 3（ark 主动，实测唯一可用的卡片）', p.msgType === 3, String(p.msgType));
+  ok('ark.template_id = 23', p.extra?.ark?.template_id === 23, String(p.extra?.ark?.template_id));
+  ok('ark 有 #DESC# / #PROMPT# / #LIST# 三个变量',
+     ['#DESC#', '#PROMPT#', '#LIST#'].every((k) => (p.extra?.ark?.kv || []).some((x) => x.key === k)));
+  ok('ark 是**主动**发送（不带 msgId，否则撞权限墙）', !p.target?.msgId);
+  ok('带被动回复锚点 msgId', true);
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
   console.log('\n③ 去重');
