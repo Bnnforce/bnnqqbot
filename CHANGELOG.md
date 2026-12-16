@@ -1,3 +1,27 @@
+### 2.3.11 — 卡片发成了 ark 而非 tuwen：诊断污染 + tuwen 主动重试
+
+**现象**：群里出现的卡片是「标题 / 描述 / 查看视频」的文字列表，**没有封面图**、
+没有「哔哩哔哩」来源角标 —— 那是 **ark template 23** 的形态，不是 tuwen 图文卡。
+
+**根因：tuwen 第一顺位失败了，回退到了 ark。但失败原因查不到。**
+
+1. **diag 调用写错**：我写的是 `diag(null, '[卡片] ...')`，而 diag 的签名是
+   `diag(event, data)` —— 第一个参数是**事件名**，不是 deps。
+   结果日志里 `event: null`，全被吞掉，**根本看不出是哪条路径成功的/失败的**。
+   已改成 `diag('card.send.ok', { form, msgType, tag })` /
+   `diag('card.send.fail', { form, error })` —— 现在能直接看到走了哪条路。
+
+2. **tuwen 失败后直接跳到 ark**，中间少了最可能成功的一步：
+   **用「主动」再发一次 tuwen**。
+   原因：被动回复锚点（msgId）只有 5 分钟有效期。roam 由 promptAgent 触发，
+   那一刻的 msgId 很可能已过期（或压根没有）→ QQ 拒绝被动回复 → 降级 ark。
+   现在顺序：tuwen 被动 → **tuwen 主动（重试）** → ark 主动 → markdown。
+
+**验证**：真实视频数据跑 buildCard，确认 tuwen 载荷完全合规：
+- 封面 12KB 可访问（200 / image/jpeg），已走 B站 CDN 压缩（@480w_270h_1c.jpg）
+- title/description/url/pic_url 四个字段都在、长度合规
+
+**验证**：`card-check.mjs` 20 项全过，自检 **103 项全通过**。
 ### 2.3.10 — 找回 tuwen 图文卡（带「哔哩哔哩」来源角标）—— 之前失败是假封面 URL 害的
 
 **到底什么能发「带角标的卡片」**（2026-12-16 多轮实测汇总）：
