@@ -4339,6 +4339,36 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
+/* ── 103. B站卡片发送链路（真实 buildCard → sendCard → bot.send）── */
+{
+  try {
+    const run = spawnSync(NODE_BIN, [join(ROOT, 'scripts/card-check.mjs')], {
+      stdio: 'pipe',
+      env: { ...process.env, BNN_DIAG_TEST: '1' },
+      timeout: 60000,
+    });
+    const out = String(run.stdout || '') + String(run.stderr || '');
+    const m = /结果: (\d+) 通过 \/ (\d+) 失败/.exec(out);
+    if (run.status !== 0 || !m || Number(m[2]) > 0) {
+      const line = out.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('card-send', '卡片链路失败：' + (line || out.slice(-120)));
+    } else {
+      // 额外静态检查：roam 提示词必须真的让模型传 share:true
+      const roamSrc = readFileSync(join(ROOT, 'lib/roam/index.mjs'), 'utf8');
+      const probs = [];
+      if (!/并加 share:true/.test(roamSrc)) probs.push('roam 提示词没有要求 share:true（卡片发不出来）');
+      // 只看 L.push('...') 的**实际提示词字符串**，忽略解释性注释
+      const pushLines = [...roamSrc.matchAll(/L\.push\('([^']*)'\)/g)].map((m) => m[1]).join('\n');
+      if (/不要加 share 参数/.test(pushLines)) probs.push('roam 提示词仍禁止 share（与发卡矛盾）');
+      if (/不要自己假装发卡片/.test(pushLines)) probs.push('硬约束与 share 指令矛盾');
+      if (probs.length > 0) fail('card-send', probs[0]);
+      else pass('card-send', m[1] + ' 项全通过 + 提示词正确引导 share');
+    }
+  } catch (error) {
+    fail('card-send', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
