@@ -85,7 +85,7 @@ const TAG_CN = {
 export default {
   id: 'nar-life',
   name: '生活模拟',
-  version: '2.0.0',
+  version: '2.0.1',
 
   register(ctx) {
     const base = ctx.base || {};
@@ -316,20 +316,32 @@ export default {
       },
     });
 
-    /* ── 任务：life-heartbeat（生活事件驱动冒泡，每 10 分钟检查） ── */
+    /* ── 任务：life-heartbeat（每 10 分钟：先推进生活，再检查冒泡窗） ──
+     *
+     * 为什么这里也推进生活：生活流计划里允许 30 分钟的短活动块，
+     * 只靠每小时一次的 life-stream 会整段漏掉 —— 注入会停在上一件事，
+     * 生活流也少一条。10 分钟一次的推进能把短块也接住（纯读写，无 LLM）。
+     * 同事件由 state.lastTick 去重，life-stream 仍保留（每小时兜底 + 首次建计划）。
+     */
     ctx.task({
       id: 'life-heartbeat',
       label: '生活心跳',
       everyMs: 10 * 60_000,
       async run(opts = {}) {
         if (!lifeSim) return { ok: false, error: '生活模拟未就绪' };
+        let tickDetail = '';
+        try {
+          const t = await lifeSim.runTick({});
+          tickDetail = String(t?.detail || '');
+        } catch { tickDetail = ''; }
         const r = await lifeSim.heartbeat({
           manual: opts?.manual === true,
           force: opts?.force === true,
           ignoreSleepWindow: opts?.ignoreSleepWindow === true,
           groupId: String(opts?.groupId ?? ''),
         });
-        return { ok: r.ok !== false, detail: String(r.detail || ''), ...(r.sent ? { sent: r.sent } : {}) };
+        const detail = [String(r.detail || ''), tickDetail].filter(Boolean).join('｜');
+        return { ok: r.ok !== false, detail, ...(r.sent ? { sent: r.sent } : {}) };
       },
     });
 

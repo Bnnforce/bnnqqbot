@@ -4856,8 +4856,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/name: 'fire_proactive'/.test(modSrc)) problems90.push('fire_proactive 缺失');
     if (!/id: 'life-stream'/.test(modSrc)) problems90.push('life-stream 任务缺失');
     if (!/id: 'life-heartbeat'/.test(modSrc)) problems90.push('life-heartbeat 任务缺失');
-    if (!/version: '2\.0\.0'/.test(modSrc)) problems90.push('模块版本不是 2.0.0');
-    if (!/version=2\.0\.0/.test(prop)) problems90.push('module.prop 版本不是 2.0.0');
+    {
+      const taskSeg = modSrc.slice(modSrc.indexOf('ctx.task'));
+      const seg = taskSeg.slice(taskSeg.indexOf("id: 'life-heartbeat'"));
+      if (!/lifeSim\.runTick/.test(seg.slice(0, 1200))) problems90.push('life-heartbeat 没先推进生活（30 分钟短块会整段漏掉）');
+    }
+    if (!/version: '2\.0\.1'/.test(modSrc)) problems90.push('模块版本不是 2.0.1');
+    if (!/version=2\.0\.1/.test(prop)) problems90.push('module.prop 版本不是 2.0.1');
     if (!/id=nar-life/.test(prop)) problems90.push('module.prop id 不是 nar-life');
 
     // ② 旧件已归档、不再加载

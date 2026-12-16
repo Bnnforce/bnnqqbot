@@ -1,6 +1,6 @@
 id=nar-life
 name=生活模拟
-version=2.0.0
+version=2.0.1
 apiVersion=1
 description=生活模拟：生活设定/每日计划/生活流/心跳冒泡/被动注入/情绪八维（含原主动说话）
 author=Bnnforce
