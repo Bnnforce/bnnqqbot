@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "2.3.6",
+  "version": "2.3.12",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -63,7 +63,8 @@
     "audit": "node scripts/audit-official.mjs",
     "version": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
-    "prepack": "node scripts/version.mjs"
+    "prepack": "node scripts/version.mjs",
+    "release": "node scripts/release.mjs"
   },
   "repository": {
     "type": "git",

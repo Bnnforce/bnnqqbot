@@ -29,6 +29,8 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('有 title', Boolean(built.card?.title));
   ok('有 url 且是 B 站链接', /bilibili\.com\/video\/BV/.test(built.card?.url || ''));
   ok('有封面 pic_url', Boolean(built.card?.pic_url));
+  ok('封面已压缩（@480w_270h）', /@\d+w_\d+h/.test(built.card?.pic_url || ''));
+  ok('封面是 https', /^https:\/\//.test(built.card?.pic_url || ''));
   ok('title ≤ 50', String(built.card?.title || '').length <= 50);
   ok('description ≤ 200', String(built.card?.description || '').length <= 200);
 
@@ -41,11 +43,21 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('发送成功', r1.ok === true, r1.reason || '');
   ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
   const p = sent[0] || {};
-  ok('msgType = 8（图文卡片）', p.msgType === 8, String(p.msgType));
+  // 实测（2026-12-16 真实群，带真实封面 URL）：
+  //   tuwen(8) ✓ 带「哔哩哔哩」来源角标 —— 唯一能出角标的形态
+  //   ark(3) 主动 ✓ 但 23 号模板只有文本列表、没有图片槽位
+  //   markdown(2) ✓ 带封面（降级）
+  //   embed(4) ✗ 群聊不显示、tuwen 用 404 假封面会「图片转存失败」
+  ok('msgType = 8（tuwen，带来源角标）', p.msgType === 8, String(p.msgType));
   ok('card.type = tuwen', p.extra?.card?.type === 'tuwen');
-  ok('带被动回复锚点 msgId', p.target?.msgId === 'msg-1');
-  ok('content 有四个必需字段',
-     ['title', 'description', 'url'].every((k) => k in (p.extra?.card?.content || {})));
+  ok('tuwen 走被动回复（带 msgId，不吃主动配额）', p.target?.msgId === 'msg-1');
+  ok('tuwen content 含 title/description/url/pic_url',
+     ['title', 'description', 'url', 'pic_url'].every((k) => k in (p.extra?.card?.content || {})));
+  ok('tuwen 封面走压缩（@480w_270h）', /@\d+w_\d+h/.test(p.extra?.card?.content?.pic_url || ''));
+  // ⚠️ 绝不能带 audio_url（哪怕空字符串）—— QQ 会报
+  //    "请求参数 card.content.audio_url 无效" 拒掉整个 tuwen，
+  //    然后降级 ark（无封面、无角标）。这是 2.3.11 之前的真实事故。
+  ok('tuwen 不含 audio_url 字段', !('audio_url' in (p.extra?.card?.content || {})));
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
   console.log('\n③ 去重');

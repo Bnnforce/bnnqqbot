@@ -293,23 +293,47 @@ export default {
         const limiter = ctx.base.cardLimiter ?? null;
         // 不手动解析锚点：bot.send 内部会处理；带上 msgId 就够
         const sendTarget = target;
-        const pic = 'https://i0.hdslb.com/bfs/archive/e40c3fdf3e7c1e35c4c1e0c7a8e3b0e6e0b0e0e0.jpg';
+        // ⚠️ 必须用**真实可访问**的图片：之前用了个 404 的假 URL，
+        //    群里 markdown 图片显示"加载失败"（误导成 markdown 不支持图片）。
+        //    这里用真实 B站 封面（已验证 200，且走 CDN 压缩）。
+        const pic = 'https://i2.hdslb.com/bfs/archive/83f2dcb5e74574979fe104c3ff02c4d1e375735e.jpg@480w_270h_1c.jpg';
         const url = 'https://www.bilibili.com/video/BV1kw41177se';
         const cases = [
           ['ark-news', 3, { ark: { template_id: 1, kv: [{ key: '#TITLE#', value: 'ARK 新闻卡片' }, { key: '#DESC#', value: '测试 ark 能否发出' }, { key: '#PIC#', value: pic }, { key: '#URL#', value: url }] } }],
-          ['ark-23', 3, { ark: { template_id: 23, kv: [{ key: '#TITLE#', value: 'ARK 23 卡片' }, { key: '#DESC#', value: '测试 ark23' }, { key: '#PIC#', value: pic }, { key: '#URL#', value: url }] } }],
+          // 23 号模板「链接+文本列表」：kv 只有 #DESC# / #PROMPT# / #LIST#(obj 数组)
+          // - 之前传 #TITLE#/#PIC# 是错的（那些不属于 23 号模板）
+          ['ark-23', 3, { ark: { template_id: 23, kv: [
+            { key: '#DESC#', value: 'B站视频推荐' },
+            { key: '#PROMPT#', value: '点击查看' },
+            { key: '#LIST#', obj: [{ obj_kv: [{ key: 'desc', value: '【崩坏3】动画短片' }, { key: 'link', value: url }] }] },
+          ] } }],
+          // ★★ 关键：官方文档说「主动消息 ARK 默认开放可用；被动消息 ARK 需申请」。
+          //    上面的用例都带 msgId（被动）→ 报"无 ark 模板权限"。
+          //    这里试「主动」发送（不带 msgId），看能不能绕过。
+          ['ark-news-主动', 3, { ark: { template_id: 1, kv: [{ key: '#TITLE#', value: 'ARK 主动卡片' }, { key: '#DESC#', value: '主动消息 ARK 测试' }, { key: '#URL#', value: url }] } }, true],
+          ['ark-23-主动', 3, { ark: { template_id: 23, kv: [{ key: '#TITLE#', value: 'ARK23 主动' }, { key: '#DESC#', value: '主动测试' }, { key: '#URL#', value: url }] } }, true],
           ['embed', 4, { embed: { title: 'EMBED 卡片', prompt: '测试 embed', thumbnail: { url: pic }, fields: [{ name: '来源', value: 'B站' }] } }],
           ['tuwen8', 8, { card: { type: 'tuwen', content: { title: 'TUWEN msg8', description: '测试图文卡8', url, pic_url: pic } } }],
           ['markdown', 2, { markdown: { content: '### MARKDOWN 测试\n[点这里](' + url + ')' } }],
+          // ★ 关键：markdown 里带外链图片。QQ 的 markdown 图片要求特殊，
+          //   外链可能不显示，得先转存或上传拿 file_info。
+          ['md-图-带尺寸', 2, { markdown: { content: '![封面 #480px #270px](' + pic + ')\n**[标题](' + url + ')**' } }],
+          ['md-图-无尺寸', 2, { markdown: { content: '![](' + pic + ')\n**[标题](' + url + ')**' } }],
+          ['md-图-纯URL', 2, { markdown: { content: '**[标题](' + url + ')**\n' + pic } }],
         ];
         const results = [];
-        for (const [name, msgType, extra] of cases) {
+        for (const [name, msgType, extra, proactive] of cases) {
           try {
-            await bot.send({ target: sendTarget, msgType, extra });
-            results.push('✓ ' + name + ' (msg_type=' + msgType + ')');
+            // proactive=true：不带 msgId（主动消息）；否则走被动回复带 msgId
+            // 官方文档：主动消息 ARK **默认开放**；被动消息 ARK 需申请权限。
+            const t = proactive
+              ? { scope: sendTarget.scope, targetId: sendTarget.targetId }
+              : sendTarget;
+            await bot.send({ target: t, msgType, extra });
+            results.push('✓ ' + name + ' (msg_type=' + msgType + (proactive ? ' 主动' : ' 被动') + ')');
           } catch (e) {
             const msg = String(e?.message || e).slice(0, 90);
-            results.push('✗ ' + name + ' (msg_type=' + msgType + '): ' + msg);
+            results.push('✗ ' + name + ' (msg_type=' + msgType + (proactive ? ' 主动' : ' 被动') + '): ' + msg);
           }
           await new Promise((r) => setTimeout(r, 600));
         }

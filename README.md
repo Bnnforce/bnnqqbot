@@ -372,4 +372,19 @@ node scripts/pack.mjs       # 验证能打包
 | [准则-事件与接入](docs/准则-事件与接入.md) | 鉴权、WebSocket、Webhook、事件清单 |
 | [SDK API 使用说明](docs/SDK-API-使用说明.md) | 33 个 SDK 方法用了哪些、为什么不用其余 |
 
+## 发版 / Release
 
+发版流程（每个版本）：
+
+```bash
+node scripts/version.mjs      # 同步版本号（package.json / lib/index.js / lib/client.js）
+node scripts/check.mjs        # 自检（103 项）
+node scripts/pack.mjs         # 打当前版本 tgz 到 dist/
+node scripts/release.mjs      # 创建 GitHub Release + 上传 tgz 附件
+```
+
+- `scripts/release.mjs --all`：给 dist/ 里所有版本补 Release（幂等，已存在会跳过）
+- `scripts/pack-release.mjs`：从 git tag 还原历史版本并打包（用于补历史发行包）
+- 每个版本的 Release 都带 `dsh-bnnqqbot-<version>.tgz` 附件，也可从 npm 安装
+
+**历史版本**：v2.1.5 ~ v2.3.12 的 tag / Release / 发行包均已补齐。
