@@ -273,6 +273,50 @@ export default {
       },
     });
 
+
+    /* ── 命令：/卡片测试 —— 实测各种 QQ 卡片格式哪种能发出去（仅主人） ── */
+    ctx.command({
+      name: ['卡片测试', 'cardtest'],
+      description: '实测 5 种 QQ 卡片格式（text/markdown/ark/embed/media8），看哪种真能发（仅主人）',
+      async run(c) {
+        const who = String(c?.senderId ?? '');
+        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        // bot 实例走全局槽（与 base.sendProactive 同一套约定）
+        const bot = (() => { try { return globalThis[Symbol.for('dsh-bnnqqbot.bot.v1')] ?? null; } catch { return null; } })();
+        if (!bot || typeof bot.send !== 'function') return 'bot 没就绪';
+        const target = {
+          scope: c?.replyTarget?.scope || 'group',
+          targetId: String(c?.replyTarget?.targetId || c?.groupId || ''),
+          msgId: c?.replyTarget?.msgId,
+        };
+        if (!target.targetId) return '拿不到群地址';
+        const limiter = ctx.base.cardLimiter ?? null;
+        // 不手动解析锚点：bot.send 内部会处理；带上 msgId 就够
+        const sendTarget = target;
+        const pic = 'https://i0.hdslb.com/bfs/archive/e40c3fdf3e7c1e35c4c1e0c7a8e3b0e6e0b0e0e0.jpg';
+        const url = 'https://www.bilibili.com/video/BV1kw41177se';
+        const cases = [
+          ['ark-news', 3, { ark: { template_id: 1, kv: [{ key: '#TITLE#', value: 'ARK 新闻卡片' }, { key: '#DESC#', value: '测试 ark 能否发出' }, { key: '#PIC#', value: pic }, { key: '#URL#', value: url }] } }],
+          ['ark-23', 3, { ark: { template_id: 23, kv: [{ key: '#TITLE#', value: 'ARK 23 卡片' }, { key: '#DESC#', value: '测试 ark23' }, { key: '#PIC#', value: pic }, { key: '#URL#', value: url }] } }],
+          ['embed', 4, { embed: { title: 'EMBED 卡片', prompt: '测试 embed', thumbnail: { url: pic }, fields: [{ name: '来源', value: 'B站' }] } }],
+          ['tuwen8', 8, { card: { type: 'tuwen', content: { title: 'TUWEN msg8', description: '测试图文卡8', url, pic_url: pic } } }],
+          ['markdown', 2, { markdown: { content: '### MARKDOWN 测试\n[点这里](' + url + ')' } }],
+        ];
+        const results = [];
+        for (const [name, msgType, extra] of cases) {
+          try {
+            await bot.send({ target: sendTarget, msgType, extra });
+            results.push('✓ ' + name + ' (msg_type=' + msgType + ')');
+          } catch (e) {
+            const msg = String(e?.message || e).slice(0, 90);
+            results.push('✗ ' + name + ' (msg_type=' + msgType + '): ' + msg);
+          }
+          await new Promise((r) => setTimeout(r, 600));
+        }
+        return '卡片格式实测结果（群里应能看到成功的那些）：\n' + results.join('\n');
+      },
+    });
+
     /* ── 命令：/bili登录 —— 配置 B站 SESSDATA（仅主人） ── */
     ctx.command({
       name: ['bili登录', 'bili-login'],
