@@ -30,6 +30,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   ok('有 url 且是 B 站链接', /bilibili\.com\/video\/BV/.test(built.card?.url || ''));
   ok('有封面 pic_url', Boolean(built.card?.pic_url));
   ok('封面已压缩（@480w_270h）', /@\d+w_\d+h/.test(built.card?.pic_url || ''));
+  ok('封面是 https', /^https:\/\//.test(built.card?.pic_url || ''));
   ok('title ≤ 50', String(built.card?.title || '').length <= 50);
   ok('description ≤ 200', String(built.card?.description || '').length <= 200);
 
@@ -40,14 +41,17 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   const target = { scope: 'group', targetId: 'D227D378030BB321215B8526BE90F513', msgId: 'msg-1' };
   const r1 = await sendCard(null, { bot: fakeBot, target, gid: target.targetId }, built.card);
   ok('发送成功', r1.ok === true, r1.reason || '');
-  ok('bot.send 被调用', sent.length >= 1, '调了 ' + sent.length + ' 次');
+  ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
   const p = sent[0] || {};
-  // 实测（2026-12-16 真实群）：ark(3) 无权限、tuwen(8) 图片转存失败、embed(4) 成功。
-  // 所以默认优先 embed。这个断言防止有人改回 tuwen 优先。
-  ok('msgType = 4（embed，实测可用）', p.msgType === 4, String(p.msgType));
-  ok('embed 有 title', Boolean(p.extra?.embed?.title));
-  ok('embed 有 thumbnail.url（封面）', Boolean(p.extra?.embed?.thumbnail?.url));
-  ok('封面走缩略图压缩（域名带 @尺寸）', /@\d+w_\d+h/.test(p.extra?.embed?.thumbnail?.url || ''));
+  // 官方文档（bot.qq.com message/type/overview）：发送侧只有 0/2/3/7；
+  // ark(3) 群聊发❌、embed(4) 群聊❌、tuwen(8) 不在列表里。
+  // 实测印证：embed 返回成功但群里静默不显示。所以群聊唯一可用 = Markdown(2)。
+  ok('msgType = 2（Markdown，群聊唯一可用）', p.msgType === 2, String(p.msgType));
+  ok('带 markdown.content', Boolean(p.markdown?.content));
+  const mdText = String(p.markdown?.content || '');
+  ok('含封面图语法 ![...](...)', /!\[[^\]]*\]\(https?:\/\//.test(mdText));
+  ok('封面尺寸语法 #480px #270px', /#\d+px #\d+px/.test(mdText));
+  ok('含可点标题 [title](url)', /\*\*\[[^\]]+\]\(https?:\/\//.test(mdText));
   ok('带被动回复锚点 msgId', p.target?.msgId === 'msg-1');
 
   // ── ③ 去重：同群同视频 30 分钟内只发一张 ──
