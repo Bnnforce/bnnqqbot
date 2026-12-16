@@ -53,18 +53,98 @@ function walk(dir, out = []) {
 }
 
 const all = walk(ROOT);
+
+/**
+ * 生活模拟测试夹具：最小工作区（场景/事件库/人格/两个群历史）。
+ *
+ * 全部用伪造数据（小卡、阿澈、demo 场景），不碰生产 Bot/ 与真实用户数据。
+ * 返回的 now 固定为北京时间 2026-12-16 12:00，避免测试受运行时刻影响。
+ */
+async function makeLifeFixture(tag) {
+  const { mkdirSync, utimesSync } = await import('node:fs');
+  const os = await import('node:os');
+  const ws = mkdtempSync(join(os.tmpdir(), 'bnn-life-' + tag + '-'));
+  const bot = join(ws, 'Bot');
+  mkdirSync(join(bot, '场景', 'demo', '人物'), { recursive: true });
+  mkdirSync(join(bot, '事件库'), { recursive: true });
+  mkdirSync(join(bot, '人格', '角色卡'), { recursive: true });
+  mkdirSync(join(bot, '人格', '规则'), { recursive: true });
+  writeFileSync(join(bot, '场景', 'demo', 'scene.json'), JSON.stringify({
+    name: 'demo', label: '测试场景', enabled: true,
+    slots: [
+      { id: 'morning', from: 6, to: 11 }, { id: 'afternoon', from: 11, to: 17 },
+      { id: 'evening', from: 17, to: 22 }, { id: 'late_night', from: 22, to: 2 },
+      { id: 'small_hours', from: 2, to: 6 },
+    ],
+  }));
+  writeFileSync(join(bot, '场景', 'demo', '场所.md'), '# 场所\n\n## morning\n- 长廊\n- 厨房\n\n## afternoon\n- 露台\n- 书房\n\n## evening\n- 花海\n\n## late_night\n- 房间\n\n## small_hours\n- 房间\n');
+  writeFileSync(join(bot, '场景', 'demo', '人物', '阿澈.md'), '# 阿澈\n\n## 关系\n- 老朋友\n\n## 近况\n- 最近在忙工作\n');
+  writeFileSync(join(bot, '场景', 'demo', '场景描述.md'), '# 测试场景\n\n一个安静的小地方。\n');
+  writeFileSync(join(bot, '事件库', 'morning.md'), '# 早晨\n\n## 心情偏暖（开心、满足、期待）\n\n- 早上的阳光很好。\n- 泡了一杯热茶。\n\n## 精力乏（困、累、没睡好）\n\n- 昨晚没睡好。\n');
+  writeFileSync(join(bot, '事件库', 'afternoon.md'), '# 午后\n\n## 从容/放松（composure 高）\n\n- 午后坐在露台上发呆。\n\n## 紧张/不安（composure 低）\n\n- 下午还有事没做完。\n');
+  writeFileSync(join(bot, '事件库', 'evening.md'), '# 傍晚\n\n## 想说话（联系感高）\n\n- 傍晚想找人聊聊天。\n\n## 想安静（联系感低）\n\n- 想一个人待一会儿。\n');
+  writeFileSync(join(bot, '事件库', 'late_night.md'), '# 深夜\n\n## 心情偏冷（低落、烦闷、疲惫）\n\n- 夜里有点安静得过头。\n\n## 精力足（精神好、清醒、有活力）\n\n- 深夜反而清醒。\n');
+  const card = '# 小卡\n\n你是小卡，一个温柔的测试角色。' + '她喜欢在长廊里散步，喜欢甜点，也喜欢和人聊天。'.repeat(20);
+  writeFileSync(join(bot, '人格', 'persona-config.json'), JSON.stringify({ version: 2, defaultPersona: '小卡', rulesDir: '规则', personasDir: '角色卡', byGroup: {} }));
+  writeFileSync(join(bot, '人格', '角色卡', '小卡.md'), card);
+  const { initBase } = await import(join(ROOT, 'lib/base/index.js'));
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const base = initBase({ workspace: ws, logger: quiet });
+  const noon = Date.UTC(2026, 11, 16, 4, 0, 0);
+  const gid1 = 'LIFE0000000000000000000000000001';
+  const gid2 = 'LIFE0000000000000000000000000002';
+  for (const g of [gid1, gid2]) mkdirSync(join(base.deps.dataRoot, 'content', 'history', 'group_' + g), { recursive: true });
+  writeFileSync(join(base.deps.dataRoot, 'content', 'history', 'group_' + gid1, '2026-12-16.jsonl'), JSON.stringify({ s: 'u1', n: '阿澈', t: noon - 20 * 60e3, k: 'text', x: '在吗' }) + '\n');
+  const f2 = join(base.deps.dataRoot, 'content', 'history', 'group_' + gid2, '2026-12-16.jsonl');
+  writeFileSync(f2, JSON.stringify({ s: 'u2', n: '旧人', t: noon - 30 * 60e3, k: 'text', x: '旧消息' }) + '\n');
+  utimesSync(f2, new Date(Date.now() - 10 * 3600e3), new Date(Date.now() - 10 * 3600e3));
+  return { ws, bot, base, noon, gid1, gid2, quiet, cleanup: () => { try { rmSync(ws, { recursive: true, force: true }); } catch { /* ignore */ } } };
+}
+
+/** 给夹具装一个假 LLM：生活设定 + 当日计划。返回调用记录。 */
+function installFakeLifeLLM(base, opts = {}) {
+  const calls = [];
+  const plan = opts.plan || {
+    summary: '平静的一天', mood: 'warm', energy: 'normal',
+    blocks: [
+      { start: '07:30', end: '11:00', activity: 'study', detail: '在长廊看书', place: '长廊', people: [], tags: ['calm'], busy: 0.4, bubble: false },
+      { start: '11:00', end: '14:00', activity: 'meal', detail: '在厨房吃午饭', place: '厨房', people: [], tags: ['warm'], busy: 0.2, bubble: true },
+      { start: '14:00', end: '17:00', activity: 'work', detail: '在书房忙花店的账', place: '书房', people: [], tags: ['calm'], busy: 0.8, bubble: false },
+      { start: '17:00', end: '22:00', activity: 'walk', detail: '去花海散步', place: '花海', people: [], tags: ['warm', 'energetic'], busy: 0.3, bubble: false },
+      { start: '22:00', end: '23:30', activity: 'rest', detail: '回房间歇着', place: '房间', people: [], tags: ['tired'], busy: 0.1, bubble: false },
+    ],
+  };
+  const settings = opts.settings || '## 职业\n- 花店的帮手\n\n## 最近日常\n- 在长廊整理花\n\n## 生活习惯\n- 早起泡茶\n\n## 作息时间\n- 起床：07:30\n- 入睡：23:30\n\n## 常去的地方\n- 长廊\n- 露台\n';
+  base.generateText = async (req) => {
+    const src = String(req?.source || '');
+    calls.push(src);
+    if (src === 'qqbot-bnn:life-settings') {
+      if (opts.settingsFails) return { ok: false, error: 'FAKE_FAIL' };
+      return { ok: true, text: settings };
+    }
+    if (src === 'qqbot-bnn:life-plan') {
+      if (opts.planText !== undefined) return { ok: true, text: opts.planText };
+      return { ok: true, text: JSON.stringify(plan) };
+    }
+    return { ok: false, error: 'UNEXPECTED_SOURCE' };
+  };
+  return { calls, plan };
+}
 const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
+/** lib 下的 ESM 模块（life-sim / scenario 等）：也要进语法检查。 */
+const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
 /* ── 1. 语法 ── */
 {
+  const syntaxTargets = jsFiles.concat(mjsFiles);
   if (jsFiles.length === 0) fail('syntax', '未扫到 lib/*.js（检查脚本失效）');
   else {
     const broken = [];
-    for (const rel of jsFiles) {
+    for (const rel of syntaxTargets) {
       const run = spawnSync(NODE_BIN, ['--check', join(ROOT, rel)], { stdio: 'pipe' });
       if (run.status !== 0) broken.push(rel);
     }
-    if (broken.length === 0) pass('syntax', `${jsFiles.length} 个 js 语法通过`);
+    if (broken.length === 0) pass('syntax', `${jsFiles.length} 个 js + ${mjsFiles.length} 个 mjs 语法通过`);
     else fail('syntax', `语法失败：${broken.slice(0, 5).join(', ')}`);
   }
 }
@@ -3569,13 +3649,13 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const { join: j } = await import('node:path');
     const problems69 = [];
 
-    // ① nar-life 必须按日期过滤 today.jsonl（用 readLife 是死锁根源）
-    const lifeSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
-    if (/const r = K\.readLife\(deps, gid, 200\);/.test(lifeSrc)) {
-      problems69.push('nar-life readTodayRows 仍走 readLife（无日期过滤 → DAILY_MAX 死锁）');
+    // ① 生活流读取必须按日期过滤 today.jsonl（旧实现 readLife 无日期过滤 → 跨天死锁）
+    const tickSrc = readFileSync(j(ROOT, 'lib/life-sim/tick.mjs'), 'utf8');
+    if (!/dayKey\(Number\(x\.at\)\) === date/.test(tickSrc)) {
+      problems69.push('life-sim/tick 没有按 at 过滤今天的行');
     }
-    if (!/ymdOf\(new Date\(x\.at\)\) === todayKey/.test(lifeSrc)) {
-      problems69.push('nar-life 没有按 at 过滤今天的行');
+    if (!/!== 'chat'/.test(tickSrc)) {
+      problems69.push('life-sim/tick 没把 chat 统计行与自己的生活分开');
     }
 
     // ② 内置 life 任务必须传 dayKey（不是 date）
@@ -3585,13 +3665,13 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     if (!/dayKey: day/.test(lifeJob)) problems69.push('内置 life 任务没传 dayKey');
     if (!/readDayHours/.test(lifeJob)) problems69.push('内置 life 任务没有按小时去重');
 
-    // ③ 主动说话不能借用 roam.dailyProactive 配额
-    const proSrc = readFileSync(j(ROOT, 'modules/misc-proactive/index.mjs'), 'utf8');
-    if (/Number\(roam\.dailyProactive \|\| 0\) > 0/.test(proSrc)) {
-      problems69.push('主动说话仍用 roam.dailyProactive 当配额（会被逛B站吃光）');
+    // ③ 心跳冒泡不能借用 roam.dailyProactive 配额，必须有自己的冒泡账
+    const hbSrc = readFileSync(j(ROOT, 'lib/life-sim/heartbeat.mjs'), 'utf8');
+    if (/roam\.dailyProactive/.test(hbSrc)) {
+      problems69.push('生活心跳仍用 roam.dailyProactive 当配额（会被逛B站吃光）');
     }
-    if (!/proactiveUsedToday|markProactiveUsed/.test(proSrc)) {
-      problems69.push('主动说话没有自己的配额账');
+    if (!/st\.bubbles/.test(hbSrc) || !/groupDailyCap/.test(hbSrc)) {
+      problems69.push('生活心跳没有自己的冒泡账/每日上限');
     }
 
     // ④ 情绪轴必须有回归任务
@@ -3792,9 +3872,9 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     const st = JSON.parse(fsx.readFileSync(pth.join(root, 'state/tasks.json'), 'utf8'));
     for (const id of ['a', 'b', 'c']) if (!st[id] || !st[id].lastRunAt) problems74.push('并发后丢了 ' + id + ' 的记账');
     fsx.rmSync(root, { recursive: true, force: true });
-    // ③ nar-life 不能把 'chat' 统计行算进自己的每日配额
-    const nlSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
-    if (!/activity !== 'chat'/.test(nlSrc)) problems74.push('nar-life 把 chat 统计算进配额（会写不进自己的生活）');
+    // ③ 生活模拟不能把 'chat' 统计行算进自己的生活/展示
+    const nlSrc = readFileSync(j(ROOT, 'lib/life-sim/tick.mjs'), 'utf8');
+    if (!/!== 'chat'/.test(nlSrc)) problems74.push('生活模拟把 chat 统计算进生活流（会顶掉她自己的活动）');
     if (problems74.length === 0) pass('sched-account', '并发记账不丢 + 生活流配额只算自己');
     else fail('sched-account', problems74.slice(0, 2).join(' | '));
   } catch (error) {
@@ -3807,12 +3887,12 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems75 = [];
-    const proSrc = readFileSync(j(ROOT, 'modules/misc-proactive/index.mjs'), 'utf8');
+    const proSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
 
     // ① 命令与工具都在
     if (!/name: \['主动', '一键主动', '主动起来'\]/.test(proSrc)) problems75.push('/主动 命令缺失');
     if (!/name: 'fire_proactive'/.test(proSrc)) problems75.push('fire_proactive 工具缺失');
-    if (!/ctx\.base\.policy\?\.isOwner/.test(proSrc)) problems75.push('/主动 没有主人门禁');
+    if (!/policy\??\.isOwner/.test(proSrc)) problems75.push('/主动 没有主人门禁');
 
     // ② 清单里的 id 必须真的注册在某个模块/内置任务里
     const allIds = new Set();
@@ -4109,7 +4189,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 99. 旧插件功能对照：缺失项必须补上或明确标注不做 ── */
+/* ── 100. 旧插件功能对照：缺失项必须补上或明确标注不做 ── */
 {
   try {
     const { join: j } = await import('node:path');
@@ -4136,7 +4216,14 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     // ③ 行为验证：新人欢迎的闸真的会拦
     const nc = await import(new URL('../lib/newcomer/welcome.js', import.meta.url).href);
     nc.resetNewcomerState();
-    const now = Date.now();
+    // ⚠️ 必须用固定的「北京时间中午 12 点」：原来用 Date.now()，
+    //    测试若在 21:40 之后跑，now+140min 会跨零点 → dayKey 变化 → 计数重置，
+    //    daily-cap 永远打不满（实测 22:20 误报）。
+    const now = (() => {
+      const d = new Date();
+      d.setUTCHours(4, 0, 0, 0); // 04:00Z = 12:00 北京
+      return d.getTime();
+    })();
     const g1 = nc.shouldWelcome('g-test', now);
     if (!g1.yes) problems81.push('首次入群应该允许欢迎，实际：' + g1.reason);
     // 模拟已欢迎过（借 handleMemberJoin 的占位不可行，这里直接验证纯函数在间隔内拒绝）
@@ -4173,7 +4260,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 100. 插件主体：依赖声明必须完整且不重复打包宿主包 ── */
+/* ── 101. 插件主体：依赖声明必须完整且不重复打包宿主包 ── */
 {
   try {
     const { join: j } = await import('node:path');
@@ -4256,7 +4343,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 101. 端到端链路（真实驱动 inbound/prompt/mood/config 链路）── */
+/* ── 102. 端到端链路（真实驱动 inbound/prompt/mood/config 链路）── */
 {
   try {
     const { join: j } = await import('node:path');
@@ -4280,7 +4367,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 102. UI 统一设计系统：所有 Tab 同一套容器/圆角/动效 ── */
+/* ── 103. UI 统一设计系统：所有 Tab 同一套容器/圆角/动效 ── */
 {
   try {
     const problems83 = [];
@@ -4339,7 +4426,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 103. B站卡片发送链路（真实 buildCard → sendCard → bot.send）── */
+/* ── 104. B站卡片发送链路（真实 buildCard → sendCard → bot.send）── */
 {
   try {
     const run = spawnSync(NODE_BIN, [join(ROOT, 'scripts/card-check.mjs')], {
@@ -4369,7 +4456,7 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
   }
 }
 
-/* ── 104. 出站正文清理：伪造 @ 标签 + 卡片 limiter 注入 ── */
+/* ── 105. 出站正文清理：伪造 @ 标签 + 卡片 limiter 注入 ── */
 {
   try {
     const problems84 = [];
@@ -4412,6 +4499,398 @@ const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
     else fail('send-sanitize', problems84.slice(0, 2).join(' | '));
   } catch (error) {
     fail('send-sanitize', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
+  }
+}
+
+/* ── 106. 生活模拟：生活设定 + 每日计划（LLM 优先、失败回退素材、手改不覆盖） ── */
+{
+  const fx = await makeLifeFixture('plan');
+  try {
+    const { base, bot, noon } = fx;
+    const { ensureSettings, ensurePlan, readPlan, readState, writeState } = base.lifeSim._internals;
+    const cfg = base.lifeSim._internals.cfgOf();
+    const dr = base.deps.dataRoot;
+    const br = base.deps.paths.bot;
+    const llm = installFakeLifeLLM(base);
+    const problems85 = [];
+
+    // ① 生活设定：缺失 → LLM 生成；文件带 auto 标记；再调不重复生成
+    const mat = base.lifeSim._internals.materials(cfg);
+    const s1 = await ensureSettings({ base, botRoot: br, cfg, materials: mat, state: readState(dr), dataRoot: dr });
+    if (!s1.ok || s1.generated !== true) problems85.push('生活设定没生成：' + JSON.stringify(s1));
+    const sf = join(br, '生活', '生活设定.md');
+    if (!existsSync(sf)) problems85.push('生活设定文件没落盘');
+    else {
+      const raw = readFileSync(sf, 'utf8');
+      if (!/auto-generated: life-sim/.test(raw)) problems85.push('生活设定没有自动生成标记（会把手改误判成自动）');
+    }
+    const s2 = await ensureSettings({ base, botRoot: br, cfg, materials: mat, state: readState(dr), dataRoot: dr });
+    if (s2.generated !== false || s2.reason !== 'fresh') problems85.push('指纹没变时重复生成设定：' + JSON.stringify(s2));
+    if (llm.calls.filter((c) => c === 'qqbot-bnn:life-settings').length !== 1) problems85.push('设定生成次数不对');
+
+    // ② 手改后的设定不再被覆盖
+    writeFileSync(sf, '# 我手写的\n\n## 职业\n- 测试员\n\n## 作息时间\n- 起床：08:00\n- 入睡：23:00\n\n## 常去的地方\n- 长廊\n');
+    const s3 = await ensureSettings({ base, botRoot: br, cfg, materials: mat, state: readState(dr), dataRoot: dr });
+    if (s3.reason !== 'user-file') problems85.push('手改设定没被识别：' + s3.reason);
+    if (!/我手写的/.test(readFileSync(sf, 'utf8'))) problems85.push('手改设定被覆盖了');
+    // 还原成自动生成的，供后续计划用
+    writeFileSync(sf, '<!-- auto-generated: life-sim; 可手改；手改后不再被覆盖 -->\n\n' + '## 职业\n- 花店的帮手\n\n## 作息时间\n- 起床：07:30\n- 入睡：23:30\n\n## 常去的地方\n- 长廊\n- 露台\n');
+    const stReset = readState(dr);
+    stReset.settingsFingerprint = '';
+    writeState(dr, stReset);
+    const s4 = await ensureSettings({ base, botRoot: br, cfg, materials: mat, state: readState(dr), dataRoot: dr });
+    if (s4.ok !== true) problems85.push('指纹清空后没能重新生成：' + JSON.stringify(s4));
+
+    // ③ 当日计划：LLM 生成 → 5 块、时间有序、落盘；第二次不重复生成
+    const before = llm.calls.length;
+    const p1 = await ensurePlan({ base, botRoot: br, dataRoot: dr, date: '2026-12-16', now: noon, cfg, materials: mat, state: readState(dr) });
+    if (!p1.ok || p1.source !== 'llm') problems85.push('计划没走 LLM：' + JSON.stringify({ ok: p1.ok, source: p1.source, reason: p1.reason }));
+    else {
+      if (p1.plan.blocks.length !== 5) problems85.push('计划块数不对：' + p1.plan.blocks.length);
+      const times = p1.plan.blocks.map((b) => b.start);
+      if (times.join(',') !== '07:30,11:00,14:00,17:00,22:00') problems85.push('计划时间不对：' + times.join(','));
+      if (!existsSync(join(dr, 'content', 'life-sim', 'plans', '2026-12-16.json'))) problems85.push('计划文件没落盘');
+    }
+    const p2 = await ensurePlan({ base, botRoot: br, dataRoot: dr, date: '2026-12-16', now: noon, cfg, materials: mat, state: readState(dr) });
+    if (p2.generated !== false) problems85.push('已有计划仍重复生成');
+    if (llm.calls.length !== before + 1) problems85.push('计划 LLM 调用次数不对：' + (llm.calls.length - before));
+
+    // ④ 模型返回坏 JSON → 回退素材计划（source=material），且当天不再重复打 LLM
+    installFakeLifeLLM(base, { planText: '这不是 JSON' });
+    const p3 = await ensurePlan({ base, botRoot: br, dataRoot: dr, date: '2026-12-17', now: noon + 86400000, cfg, materials: mat, state: readState(dr) });
+    if (!p3.ok || p3.source !== 'material') problems85.push('坏 JSON 没回退素材计划：' + JSON.stringify({ ok: p3.ok, source: p3.source, reason: p3.reason }));
+    else {
+      const mp = readPlan(dr, '2026-12-17');
+      if (!mp || mp.source !== 'material') problems85.push('素材计划没落盘');
+      if (!mp || mp.blocks.length < 2) problems85.push('素材计划块太少');
+    }
+    if (p3.plan && p3.plan.source !== 'material') problems85.push('素材计划 source 标错');
+
+    // ⑤ 生活设定生成失败 → 不写假设定
+    const sf2 = join(br, '生活', '生活设定.md');
+    try { rmSync(sf2, { force: true }); } catch { /* ignore */ }
+    const st5 = readState(dr); st5.settingsFingerprint = ''; writeState(dr, st5);
+    base.generateText = async (req) => (String(req.source || '') === 'qqbot-bnn:life-settings' ? { ok: false, error: 'FAKE_FAIL' } : { ok: false, error: 'X' });
+    const s5 = await ensureSettings({ base, botRoot: br, cfg, materials: mat, state: readState(dr), dataRoot: dr });
+    if (s5.ok !== false) problems85.push('设定生成失败却返回成功');
+    if (existsSync(sf2)) problems85.push('设定生成失败却写了文件');
+
+    if (problems85.length === 0) pass('life-sim-plan', '生活设定+每日计划：LLM 优先/指纹复用/手改保护/坏 JSON 回退素材');
+    else fail('life-sim-plan', problems85.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-plan', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  } finally { fx.cleanup(); }
+}
+
+/* ── 107. 生活模拟：按真实时钟推进生活流（不重复写 / 间隙不编 / chat 不算生活） ── */
+{
+  const fx = await makeLifeFixture('tick');
+  try {
+    const { base, noon, gid1, gid2 } = fx;
+    const { tick, todayLife, readState, readPlan } = base.lifeSim._internals;
+    installFakeLifeLLM(base);
+    const dr = base.deps.dataRoot;
+    const problems86 = [];
+
+    // ① 推进到 11:00-14:00 的午饭（bubble 块）
+    const r1 = await base.lifeSim.runTick({ now: noon });
+    if (!r1.ok) problems86.push('runTick 失败：' + r1.detail);
+    const rowsOf = (gid) => {
+      const f = join(dr, 'content', 'life', 'group_' + gid, 'today.jsonl');
+      if (!existsSync(f)) return [];
+      return readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    };
+    const rows1 = rowsOf(gid1);
+    const rows2 = rowsOf(gid2);
+    if (rows1.length !== 1 || rows2.length !== 1) problems86.push('生活流没写到每个群：' + rows1.length + '/' + rows2.length);
+    if (rows1[0] && rows1[0].activity !== 'meal') problems86.push('当前活动不对：' + (rows1[0] && rows1[0].activity));
+    if (rows1[0] && !/午饭/.test(String(rows1[0].detail || ''))) problems86.push('生活流细节不是计划里的：' + (rows1[0] && rows1[0].detail));
+    if (rows1[0] && Number(rows1[0].hour) !== 12) problems86.push('生活流 hour 不对：' + (rows1[0] && rows1[0].hour));
+
+    // ② 同一事件不重复写
+    await base.lifeSim.runTick({ now: noon + 60e3 });
+    if (rowsOf(gid1).length !== 1) problems86.push('同一事件重复写生活流：' + rowsOf(gid1).length);
+
+    // ③ 下一段活动（14:00 起）→ 再写一条
+    const st = readState(dr);
+    const plan = readPlan(dr, '2026-12-16');
+    const t2 = tick({ base, deps: base.deps, dataRoot: dr, cfg: base.lifeSim._internals.cfgOf(), now: noon + 2 * 3600e3, plan, state: st });
+    if (!t2.ok || !t2.event || t2.event.activity !== 'work') problems86.push('14 点没推进到 work：' + JSON.stringify({ ok: t2.ok, a: t2.event && t2.event.activity }));
+    if (rowsOf(gid1).length !== 2) problems86.push('14 点事件没写：' + rowsOf(gid1).length);
+    if (readState(dr).recent.length < 2) problems86.push('state.recent 没累积');
+
+    // ④ 间隙（起床前 05:00）不写、不编
+    const t3 = tick({ base, deps: base.deps, dataRoot: dr, cfg: base.lifeSim._internals.cfgOf(), now: Date.UTC(2026, 11, 15, 21, 0, 0), plan, state: readState(dr) });
+    if (t3.event !== null || t3.wrote !== false) problems86.push('间隙不该产生事件：' + JSON.stringify({ e: t3.event, w: t3.wrote }));
+    if (rowsOf(gid1).length !== 2) problems86.push('间隙写脏了生活流');
+
+    // ⑤ chat 统计行不进「她自己的生活」
+    const { appendLifeRow } = await import(join(ROOT, 'lib/base/kinds/life.js'));
+    appendLifeRow(base.deps, gid1, { at: noon, hour: 12, activity: 'chat', detail: '群聊 3 条', dayKey: '2026-12-16' });
+    const tl = todayLife({ base, deps: base.deps, dataRoot: dr, cfg: base.lifeSim._internals.cfgOf(), groupId: gid1, limit: 10, now: noon });
+    if (!tl.found || tl.items.some((x) => x.activity === 'chat')) problems86.push('todayLife 把 chat 统计当成了她的生活');
+    if (tl.items.length !== 2) problems86.push('todayLife 条数不对：' + tl.items.length);
+
+    if (problems86.length === 0) pass('life-sim-tick', '生活流：按计划推进/同事件不重写/间隙不编/chat 不算生活');
+    else fail('life-sim-tick', problems86.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-tick', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  } finally { fx.cleanup(); }
+}
+
+/* ── 108. 生活模拟：被动注入 ≤ 人格卡 30% + 工具详情 + prompt 接线 ── */
+{
+  const fx = await makeLifeFixture('inject');
+  try {
+    const { base, ws, noon } = fx;
+    installFakeLifeLLM(base);
+    const problems87 = [];
+    const card = String(base.persona.text({ workspace: ws, scope: 'group' }) || '');
+    const limit30 = Math.floor(card.length * 0.3);
+
+    // ① 还没计划 → 注入空串（不编）
+    if (base.lifeSim.turnText('group', fx.gid1, noon) !== '') problems87.push('没计划时不该注入');
+
+    await base.lifeSim.runTick({ now: noon });
+    const t1 = base.lifeSim.turnText('group', fx.gid1, noon);
+    if (!t1) problems87.push('有计划时没注入');
+    if (!/此刻/.test(t1)) problems87.push('注入里没有此刻');
+    if (!/吃饭/.test(t1)) problems87.push('注入里没有当前活动');
+    if ([...t1].length > 300) problems87.push('注入超过 300 字符：' + [...t1].length);
+    if (limit30 > 0 && [...t1].length > limit30) problems87.push('注入超过人格卡 30%（' + [...t1].length + ' > ' + limit30 + '）');
+    if (/生活计划|生活流|系统|prompt/i.test(t1)) problems87.push('注入里漏了内部词：' + t1.slice(0, 60));
+    if (card.length === 0) problems87.push('人格卡没读到（测试夹具失效）');
+
+    // ② 起床前 → 用「接下来」而不是编一个正在做的
+    const t2 = base.lifeSim.turnText('group', fx.gid1, Date.UTC(2026, 11, 15, 21, 30, 0)); // 2026-12-16 05:30 +08
+    if (!/接下来/.test(t2)) problems87.push('起床前没走「接下来」：' + t2.slice(0, 50));
+    if ([...t2].length > 300) problems87.push('起床前注入超长');
+
+    // ③ 详细内容走 read_life_detail 的工具文本
+    const detail = base.lifeSim.detailText({ groupId: fx.gid1, date: '2026-12-16', now: noon });
+    if (!/2026-12-16 的安排/.test(detail)) problems87.push('详情里没有当天安排');
+    if (!/11:00-14:00/.test(detail)) problems87.push('详情里没有时段');
+    if (!/现在/.test(detail)) problems87.push('详情没标出当前时段');
+    if (!/今天已经做过的/.test(detail)) problems87.push('详情没有已做列表');
+
+    // ④ prompt 接线：qqbot:life 上下文 + turnContext.lifeText + 顺序 160
+    const insSrc = readFileSync(join(ROOT, 'lib/prompt/install.js'), 'utf8');
+    if (!/qqbot:life/.test(insSrc)) problems87.push('prompt 没注册 qqbot:life');
+    if (!/order: 160/.test(insSrc)) problems87.push('qqbot:life 顺序不是 160');
+    const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/lifeText/.test(smSrc)) problems87.push('turnContext 没有 lifeText');
+    if (!/lifeSim/.test(smSrc)) problems87.push('turnContext 没取 base.lifeSim');
+    const modSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    if (/\{\{/.test(modSrc)) problems87.push('模块提示里出现 {{（会被宿主插值）');
+
+    // ⑤ 注入上限跟随人格卡收紧（小卡 → 30% 小于 300）
+    if (limit30 > 0 && limit30 < 300 && [...t1].length > limit30) problems87.push('小人格卡时上限没收紧');
+
+    if (problems87.length === 0) pass('life-sim-inject', '被动注入 ' + [...t1].length + ' 字 ≤ 人格卡 30%（' + limit30 + '）+ 详情工具 + prompt 接线');
+    else fail('life-sim-inject', problems87.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-inject', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  } finally { fx.cleanup(); }
+}
+
+/* ── 109. 生活模拟：生活→情绪六轴 + 八维补全（有来源、非常量） ── */
+{
+  const fx = await makeLifeFixture('mood');
+  try {
+    const { base, noon } = fx;
+    installFakeLifeLLM(base);
+    const dr = base.deps.dataRoot;
+    const problems88 = [];
+    const { applyLifeMood, dimsOf, writeDayDims, DIM_KEYS, eventDeltas } = await import(join(ROOT, 'lib/life-sim/mood.mjs'));
+    const { readMoodAxes } = await import(join(ROOT, 'lib/base/kinds/mood.js'));
+    const { loadRegistry } = await import(join(ROOT, 'lib/base/store.js'));
+
+    // ① 注册表默认必须带 moodAxes / lifeSim（首次安装 / 旧注册表缺项也能写）
+    const reg = loadRegistry(dr).registry;
+    if (!reg.states || !reg.states.moodAxes) problems88.push('注册表默认缺 moodAxes（情绪轴写不进去）');
+    if (!reg.states || !reg.states.lifeSim) problems88.push('注册表默认缺 lifeSim');
+
+    // ② 生活事件推六轴：偏冷 → valence 降、calm 降
+    const before = readMoodAxes(base.deps);
+    const d = eventDeltas({ activity: 'idle_think', tags: ['cold', 'tense'], busy: 0.4 });
+    if (!(d.valence < 0) || !(d.calm < 0)) problems88.push('偏冷/紧张标签没产生负向偏移：' + JSON.stringify(d));
+    const r = applyLifeMood({ deps: base.deps, event: { activity: 'idle_think', tags: ['cold', 'tense'], busy: 0.4 }, now: noon });
+    if (!r.ok) problems88.push('applyLifeMood 失败：' + r.error);
+    const after = readMoodAxes(base.deps);
+    if (!(after.found === true)) problems88.push('情绪轴没落盘');
+    else {
+      if (!(Number(after.axes.valence) < 0.5)) problems88.push('偏冷后 valence 没降：' + after.axes.valence);
+      if (!(Number(after.axes.calm) < 0.5)) problems88.push('紧张后 calm 没降：' + after.axes.calm);
+      if (before.found === true && !(Number(after.axes.valence) < Number(before.axes.valence))) problems88.push('相对已有情绪没变化');
+    }
+
+    // ③ 八维：8 个键、0–1、由状态推导；忙碌度不同 → patience/focus 不同
+    const a1 = dimsOf({ valence: 0.7, arousal: 0.7, calm: 0.7, rapport: 0.8, samples: 5, updatedAt: noon }, 0.1);
+    const a2 = dimsOf({ valence: 0.7, arousal: 0.7, calm: 0.7, rapport: 0.8, samples: 5, updatedAt: noon }, 0.9);
+    for (const k of DIM_KEYS) {
+      if (typeof a1[k] !== 'number' || a1[k] < 0 || a1[k] > 1) problems88.push('八维值非法：' + k + '=' + a1[k]);
+    }
+    if (new Set(DIM_KEYS.map((k) => a1[k])).size < 4) problems88.push('八维是常量（没有从状态推导）');
+    if (!(a1.patience > a2.patience)) problems88.push('忙的时候 patience 没降');
+    if (!(a1.focus > a2.focus)) problems88.push('闲的时候 focus 没升');
+    if (!(a1.mood === 0.7 && a1.energy === 0.7 && a1.closeness === 0.8)) problems88.push('八维映射不对：' + JSON.stringify(a1));
+
+    // ④ 写某天八维 + tick 自动写当天八维
+    const w = writeDayDims({ deps: base.deps, date: '2026-12-15', axes: a1, busy: 0.2, samples: 3 });
+    if (!w.ok) problems88.push('writeDayDims 失败：' + w.error);
+    const dayFile = join(dr, 'content', 'mood', '2026-12-15.json');
+    if (!existsSync(dayFile)) problems88.push('八维日文件没落盘');
+    else {
+      const j = JSON.parse(readFileSync(dayFile, 'utf8'));
+      for (const k of DIM_KEYS) if (typeof j[k] !== 'number') problems88.push('日文件缺维度：' + k);
+    }
+    await base.lifeSim.runTick({ now: noon });
+    const tickFile = join(dr, 'content', 'mood', '2026-12-16.json');
+    if (!existsSync(tickFile)) problems88.push('tick 没写当天八维（writeMoodDay 仍无调用方）');
+    else {
+      const j = JSON.parse(readFileSync(tickFile, 'utf8'));
+      if (new Set(DIM_KEYS.map((k) => j[k])).size < 3) problems88.push('tick 写的八维是平的：' + JSON.stringify(j));
+    }
+
+    if (problems88.length === 0) pass('life-sim-mood', '生活→六轴轻推 + 八维补全（8 键有来源，随忙碌度变化）');
+    else fail('life-sim-mood', problems88.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-mood', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  } finally { fx.cleanup(); }
+}
+
+/* ── 110. 生活模拟：生活事件驱动心跳冒泡（闸门/配额/手动/静默） ── */
+{
+  const fx = await makeLifeFixture('heartbeat');
+  try {
+    const { base, noon, gid1 } = fx;
+    installFakeLifeLLM(base);
+    const dr = base.deps.dataRoot;
+    const problems89 = [];
+    const sent = [];
+    base.promptAgent = async (req) => { sent.push(req); return { ok: true }; };
+    const { inQuietHours, bubbleCandidate } = base.lifeSim._internals;
+    const sb = await import(join(ROOT, 'lib/roam/speak-budget.mjs'));
+    sb.resetForTest();
+
+    // ① 静默时段判定（跨零点）
+    if (!inQuietHours(23, { start: 23, end: 9 })) problems89.push('23 点不算静默');
+    if (!inQuietHours(3, { start: 23, end: 9 })) problems89.push('凌晨 3 点不算静默');
+    if (inQuietHours(9, { start: 23, end: 9 })) problems89.push('9 点应该已经出静默');
+    if (inQuietHours(12, { start: 23, end: 9 })) problems89.push('中午不该静默');
+
+    await base.lifeSim.runTick({ now: noon });
+    const plan = base.lifeSim._internals.readPlan(dr, '2026-12-16');
+    const cand = bubbleCandidate({ plan, date: '2026-12-16', minutes: 12 * 60 });
+    if (!cand || cand.why !== 'current') problems89.push('冒泡窗没识别到当前 bubble 块：' + JSON.stringify(cand && cand.why));
+
+    // ② 正常冒泡：活跃群（gid1 20 分钟前有消息）+ 通过所有闸门 → 只冒 1 个群
+    const h1 = await base.lifeSim.heartbeat({ now: noon });
+    if (!h1.sent) problems89.push('正常冒泡没发：' + h1.detail);
+    if (sent.length !== 1) problems89.push('一次心跳应该只冒 1 个群：' + sent.length);
+    if (sent[0] && sent[0].targetId !== gid1) problems89.push('冒泡选错群：' + (sent[0] && sent[0].targetId));
+    if (sent[0] && !/生活心跳/.test(String(sent[0].text || ''))) problems89.push('冒泡提示不对');
+    if (sent[0] && !/NOREPLY/.test(String(sent[0].text || ''))) problems89.push('冒泡提示没给不说的出口（会硬说）');
+    const bub = base.lifeSim._internals.readState(dr).bubbles;
+    if (!bub || !bub[gid1] || Number(bub[gid1].count) !== 1) problems89.push('冒泡账没记：' + JSON.stringify(bub && bub[gid1]));
+
+    // ③ 同一事件不重复冒
+    const h2 = await base.lifeSim.heartbeat({ now: noon + 60e3 });
+    if (h2.sent !== 0) problems89.push('同一事件重复冒泡');
+
+    // ④ 群里刚有人说话（5 分钟内）→ 不打断
+    const { appendLine } = await import(join(ROOT, 'lib/base/io/write.js'));
+    appendLine(join(dr, 'content', 'history', 'group_' + gid1, '2026-12-16.jsonl'), JSON.stringify({ s: 'u9', n: '路人', t: noon + 2 * 3600e3 - 5 * 60e3, k: 'text', x: '刚说完' }));
+    const stReset = base.lifeSim._internals.readState(dr);
+    stReset.bubbles = {};
+    base.lifeSim._internals.writeState(dr, stReset);
+    const h3 = await base.lifeSim.heartbeat({ now: noon + 2 * 3600e3 + 5 * 60e3 }); // 14:05，刚结束的午饭块（bubble）+ 5 分钟前有人说话
+    if (h3.sent !== 0) problems89.push('群里刚有人说话还冒泡（打断聊天）');
+    if (!/chatting/.test(String(h3.reasons || ''))) problems89.push('没说明是聊天中跳过：' + JSON.stringify(h3.reasons || h3.detail));
+
+    // ⑤ 手动（/主动 强制）绕过聊天中/配额，能发
+    const h4 = await base.lifeSim.heartbeat({ now: noon + 2 * 3600e3 + 5 * 60e3, manual: true, force: true });
+    if (!h4.sent) problems89.push('手动强制没发：' + h4.detail);
+    if (sent.length !== 2) problems89.push('手动冒泡没走 promptAgent');
+
+    // ⑥ 静默时段不冒
+    const h5 = await base.lifeSim.heartbeat({ now: Date.UTC(2026, 11, 16, 15, 30, 0) }); // 23:30 +08
+    if (h5.sent !== 0 || !/静默/.test(String(h5.detail || ''))) problems89.push('静默时段没拦：' + JSON.stringify(h5));
+
+    // ⑦ 全局预算：可申请/记账/落盘/重启恢复；trySpeak 不再因 deps 缺失崩
+    sb.resetForTest();
+    const acq = sb.acquire(base.deps, 'BUDGET_GID_1', sb.FEATURES.HEARTBEAT, { globalMinGapMs: 1000, globalDailyCap: 1 });
+    if (!acq.allowed) problems89.push('空账本首次申请被拒：' + acq.reason);
+    if (sb.trySpeak(base.deps, 'BUDGET_GID_1', sb.FEATURES.HEARTBEAT, { globalMinGapMs: 1000, globalDailyCap: 1 }) !== true) problems89.push('首次 trySpeak 没放行（旧版 deps 参数错位）');
+    if (sb.trySpeak(base.deps, 'BUDGET_GID_1', sb.FEATURES.HEARTBEAT, { globalMinGapMs: 1000, globalDailyCap: 1 }) !== false) problems89.push('已用满后 trySpeak 还放行');
+    const bf = join(dr, 'content', 'roam', 'speak-budget.json');
+    if (!existsSync(bf)) problems89.push('发言预算没落盘（旧版 deps 未定义 bug）');
+    else {
+      const bj = JSON.parse(readFileSync(bf, 'utf8'));
+      if (!bj['BUDGET_GID_1'] || bj['BUDGET_GID_1'].today !== 1) problems89.push('预算账不对：' + JSON.stringify(bj));
+    }
+    sb.resetForTest();
+    if (sb.acquire(base.deps, 'BUDGET_GID_1', sb.FEATURES.HEARTBEAT, { globalMinGapMs: 1000, globalDailyCap: 1 }).allowed) problems89.push('重启后预算没从磁盘恢复');
+    sb.resetForTest();
+
+    if (problems89.length === 0) pass('life-sim-heartbeat', '冒泡：冒泡窗/活跃群/静默分钟/日限/同事件/手动/静默时段/全局预算');
+    else fail('life-sim-heartbeat', problems89.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-heartbeat', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  } finally { fx.cleanup(); }
+}
+
+/* ── 111. 生活模拟：模块合并与旧件归档（nar-life 2.0 + misc-proactive 合并，旧代码不残留） ── */
+{
+  try {
+    const problems90 = [];
+    const modSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const prop = readFileSync(join(ROOT, 'modules/nar-life/module.prop'), 'utf8');
+
+    // ① 合并后的模块：命令/工具/任务/提示都在
+    if (!/name: \['生活流'\]/.test(modSrc)) problems90.push('/生活流 缺失');
+    if (!/name: \['生活计划'\]/.test(modSrc)) problems90.push('/生活计划 缺失');
+    if (!/name: \['主动', '一键主动', '主动起来'\]/.test(modSrc)) problems90.push('/主动 缺失');
+    if (!/name: 'read_her_life'/.test(modSrc)) problems90.push('read_her_life 缺失');
+    if (!/name: 'read_life_detail'/.test(modSrc)) problems90.push('read_life_detail 缺失');
+    if (!/name: 'fire_proactive'/.test(modSrc)) problems90.push('fire_proactive 缺失');
+    if (!/id: 'life-stream'/.test(modSrc)) problems90.push('life-stream 任务缺失');
+    if (!/id: 'life-heartbeat'/.test(modSrc)) problems90.push('life-heartbeat 任务缺失');
+    if (!/version: '2\.0\.0'/.test(modSrc)) problems90.push('模块版本不是 2.0.0');
+    if (!/version=2\.0\.0/.test(prop)) problems90.push('module.prop 版本不是 2.0.0');
+    if (!/id=nar-life/.test(prop)) problems90.push('module.prop id 不是 nar-life');
+
+    // ② 旧件已归档、不再加载
+    if (existsSync(join(ROOT, 'modules/misc-proactive'))) problems90.push('旧模块 misc-proactive 还在仓库里');
+    if (existsSync(join(ROOT, 'lib/base/life'))) problems90.push('旧 lib/base/life 还在');
+    if (existsSync(join(ROOT, 'modules/nar-life/gen.mjs'))) problems90.push('旧模板生成器 gen.mjs 还在');
+    const archDir = join(resolve(ROOT, '..', '..'), 'archive', 'modules-20261216');
+    for (const must of ['repo-modules-misc-proactive', 'lib-base-life', 'repo-modules-nar-life-gen.mjs']) {
+      if (!existsSync(join(archDir, must))) problems90.push('归档缺 ' + must);
+    }
+
+    // ③ base 门面：lifeSim 可用、旧 base.life 已移除
+    const fx = await makeLifeFixture('merge');
+    try {
+      if (!fx.base.lifeSim || typeof fx.base.lifeSim.runTick !== 'function') problems90.push('base.lifeSim 没暴露');
+      for (const fn of ['turnText', 'detailText', 'todayLife', 'heartbeat', 'plan', 'settings', 'regenerate']) {
+        if (typeof fx.base.lifeSim[fn] !== 'function') problems90.push('base.lifeSim.' + fn + ' 缺失');
+      }
+      if (fx.base.life !== undefined) problems90.push('旧 base.life 还在暴露');
+    } finally { fx.cleanup(); }
+
+    // ④ 数据层仍兼容：read_life 工具还在（旧接口不破坏）
+    const toolsSrc = readFileSync(join(ROOT, 'lib/base/tools/index.js'), 'utf8');
+    if (!/'read_life'/.test(toolsSrc)) problems90.push('基础工具 read_life 被误删');
+
+    // ⑤ 模块内不 import 宿主内部路径（模块装在 Bot/modules 下）
+    if (/from '\.\.\/\.\.\//.test(modSrc)) problems90.push('nar-life 仍在 import 宿主路径');
+    if (/from '\.\.\//.test(modSrc)) problems90.push('nar-life 有相对宿主 import');
+
+    if (problems90.length === 0) pass('life-sim-merge', 'nar-life 2.0 合并 /生活流+/生活计划+/主动+3 工具+2 任务；旧模块/旧 lib/base/life 已归档；base.lifeSim 门面就绪');
+    else fail('life-sim-merge', problems90.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('life-sim-merge', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
   }
 }
 

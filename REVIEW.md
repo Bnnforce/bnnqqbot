@@ -1,5 +1,38 @@
 # 交付前审查记录
 
+## 2.4.0（2026-12-16）
+
+### 功能
+
+- 生活模拟（`lib/life-sim/` + `modules/nar-life` 2.0.0）：素材→生活设定→每日计划→生活流→被动注入→心跳冒泡→情绪/八维。
+- 合并原 `misc-proactive` 到 `nar-life`：`/主动`、`fire_proactive` 保留；新增 `/生活计划`、`read_life_detail`。
+- 旧件归档 `archive/modules-20261216/`；`lib/base/life` 移除，`base.lifeSim` 门面替代。
+
+### 修复（根因）
+
+- `speak-budget.mjs`：`deps` 未定义 + `trySpeak` 参数错位 → 全局主动预算从未生效/落盘；现统一签名 + 磁盘恢复。
+- `loadRegistry` 只合并 kinds → 缺 `moodAxes` 时情绪轴写不进；默认注册表补 `moodAxes`/`lifeSim`。
+- 模块升级不清理旧版本已删文件 → `autoInstallBuiltinModules` 现在会清掉旧 `.js/.mjs`。
+- 两处跨零点误报测试（新人日限、心跳固定时间戳）→ 改用固定北京时间。
+
+### 合规检查
+
+- [x] LICENSE（MIT）与 README 一致；THIRD_PARTY 未新增第三方代码
+- [x] 包体不含测试夹具/用户数据/真实 openid/群号/凭据（夹具全在 `scripts/check.mjs`，不进 `files`）
+- [x] 无新增硬编码设备路径；素材全部读 `Bot/`（由用户提供，不在发布包）
+- [x] 只走官方 API：`promptAgent` / 发送统一出口；无裸 HTTP
+- [x] 冒泡有静默时段/活跃群/聊天中/日限/同群间隔/同事件/全局预算；`/主动` 仅主人
+- [x] 注入硬上限 300 字符且 ≤ 人格卡运行时 30%；无内部词泄漏
+- [x] 日志只落本机 diag；不写群友输入原文
+- [x] `node scripts/check.mjs` 109 项全绿
+- [x] `node scripts/pack.mjs` 可产出 tgz（`files` 白名单未变）
+
+### 已知限制
+
+- 没有 LLM 路由时生活设定不生成（不注入），计划走素材计划（仍可运行）。
+- 生活流为全局生活→每群一份，不按群区分。
+- 冒泡窗由计划 `bubble` 决定，LLM 可能标在忙时（仅数量提示，不强制）。
+
 ## 2.1.7（2026-12-15）
 
 ### 功能

@@ -40,20 +40,21 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 `base/llm.js` | **统一 LLM 入口**（`callText` / `resolveRoute`） |
 `base/policy.js` | **权限判定**（`isOwner` / `self` / `system`） |
 `base/scheduler.js` | 定时任务（`add` / `runNow` / `list`） |
-`base/tools/` | 36 个模型可调工具 |
+`base/tools/` | 37 个模型可调工具 |
+`base/life-sim/` | **生活模拟引擎**：素材→生活设定→每日计划→生活流→注入→心跳→情绪/八维 |
 `base/pipeline/` | 内置管道：存档、台账、群史、日记、生活流 |
 `prompt/` | 系统提示词装配（规则 / 人格 / 工具指引 / 背景） |
 
 `base/index.js` 暴露的 `api` 是模块的唯一入口 —— **模块不直接读文件、不直接调 LLM、不自己判权限**。
 
-### modules —— 能力（22 个）
+### modules —— 能力（24 个）
 
 | 前缀 | 含义 | 数量 |
 |---|---|---|
 `mem-` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格 | 8 |
-`nar-` | 叙事：群史/日记/生活流/回忆录 | 4 |
+`nar-` | 叙事：群史/日记/生活模拟/回忆录 | 4 |
 `play-` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历 | 8 |
-`misc-` | 杂项：主动发言 | 1 |
+`misc-` | 杂项：主动逛 B 站 / 周报 / 自检 | 3 |
 `example-` | 模板 | 1 |
 
 每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on` 注册能力。
@@ -85,7 +86,8 @@ QQ 平台
   chronicle  每天   汇总昨天 → content/chronicle/
   diary      每天   模型写日记 → content/diary/
   life       每6h   按小时统计 → content/life/
-  proactive  每2h   挑活跃群主动说话
+  life-stream 每小时 推进生活流 → content/life/ + 计划/情绪
+  life-heartbeat 每10分钟 生活事件驱动冒泡 → promptAgent
 ```
 
 ## 四、能力归属速查
@@ -95,11 +97,11 @@ QQ 平台
 | 记忆读取 | base/kinds | 36 个工具 + `mem-*` 命令 |
 | 记忆写入 | base/kinds | `write_*` 工具 |
 | 人格 | persona/ + overlay/ | `mem-persona` 命令 + `personaCard` |
-| 场景 | base/scenario | `misc-proactive` 内部用 |
+| 场景 | base/scenario + base/life-sim | 生活模拟（生活设定/计划/生活流） |
 | LLM 调用 | base/llm.js | `callText` / `base.generateText` |
 | 权限 | base/policy.js | `policy.isOwner` |
 | 定时任务 | base/scheduler.js | `ctx.task()` → 自动注册 |
-| 主动发言 | modules/misc-proactive | `ctx.task` + `/主动` |
+| 生活模拟 | modules/nar-life + base/life-sim | `life-stream` / `life-heartbeat` 任务 + `/生活流` `/生活计划` `/主动` + `read_her_life` `read_life_detail` `fire_proactive` |
 | 群管理 | base/tools | `qqbot_*` 工具 |
 
 ## 五、扩展一个新模块

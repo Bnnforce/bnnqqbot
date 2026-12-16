@@ -1,3 +1,37 @@
+### 2.4.0 — 生活模拟：一个生活环境给人格跑（nar-life 2.0 + 合并主动说话）
+
+**需求**：让她有自己的生活（职业/作息/习惯/日常），按现实时间推进；聊天时像真人忙里偷闲回 QQ；
+非定时主动冒泡；情绪随生活变化并补齐八维；素材全部来自 `Bot/`（场景/事件库/人物/人格），代码零角色耦合。
+
+**做了什么**：
+- 新增引擎 `lib/life-sim/`（util / materials / store / plan / tick / inject / heartbeat / mood / index）：
+  - **生活设定** `Bot/生活/生活设定.md`：缺失或素材指纹变化时 LLM 生成；用户手改后永不覆盖；生成失败不写假设定。
+  - **每日计划**：LLM 优先（每天最多 1 次），校验 3–8 块/时间不重叠/活动与标签白名单/地点人物必须在素材内；
+    坏 JSON 或 LLM 不可用 → **素材计划**（事件库原句 + 场所 + 作息，标 `source:"material"`，不冒充 LLM）。
+  - **生活流推进**：每小时按 Asia/Shanghai 找当前活动块；同一事件只写一次；间隙不编；
+    写到每个有历史的群（兼容 `/生活流` 与 `read_life`）；`chat` 统计行不算她的生活。
+  - **被动注入**：每轮 1–2 行「此刻/上一件/状态」；硬上限 300 字符且 ≤ 人格卡运行时 30%；
+    详细安排走新工具 `read_life_detail`；无计划不注入。
+  - **心跳冒泡**：计划里的冒泡窗 + 静默时段/活跃群/聊天中/每群日限/同群间隔/同事件/roam 让路/全局预算；
+    通过后 `promptAgent` 让她自己生成（可 `[[NOREPLY]]`），不原样发提示词。
+  - **生活→情绪**：标签轻推六轴（`applyBaseline`），并把六轴+忙碌度映射成八维写 `content/mood/<date>.json`
+    （`writeMoodDay` 此前无调用方）。
+- `modules/nar-life` 升 2.0.0，合并原 `misc-proactive`：
+  命令 `/生活流`、`/生活计划 [重生成]`、`/主动 [强制|连睡|全部|这里]`；
+  工具 `read_her_life`、`read_life_detail`、`fire_proactive`；任务 `life-stream`（每小时）、`life-heartbeat`（每 10 分钟）。
+- 旧件归档到 `archive/modules-20261216/`：`misc-proactive`、`nar-life/gen.mjs`、`lib/base/life/`；`Bot/modules/_state.json` 清理。
+- 修复 `lib/roam/speak-budget.mjs` 根因 bug：`budgetFile/saveBudget` 引用未定义 `deps`、`trySpeak` 调 `acquire/commit` 少传 deps
+  （预算从未真正生效/落盘）；现统一 `(deps, gid, feature, cfg)` 并首次访问从磁盘恢复。
+- 修复 `loadRegistry` 只合并 kinds、不合并 states：首次安装/旧注册表缺 `moodAxes` 时情绪轴写不进去；
+  默认注册表补 `moodAxes` 与 `lifeSim`。
+- `base.lifeSim` 门面 + prompt context `qqbot:life`（order 160，接 `turnContext.lifeText`）。
+- 文档：新增 `docs/生活模拟.md`，更新 `docs/ARCHITECTURE.md`、`README.md`、规则 `30-工具能力.md`。
+
+**自检**：`node scripts/check.mjs` 109 项全通过（新增 6 组：`life-sim-plan/tick/inject/mood/heartbeat/merge`）；
+修复两处跨零点误报测试（新人日限、心跳固定时间戳）。
+
+**成本**：每轮注入 ≤300 字符（实测 41–120）；LLM 仅设定缺失/指纹变化 + 每天首次计划；心跳无冒泡窗时纯内存判断。
+
 ### 发布流程补全（2026-12-16）
 
 **问题**：仓库 0 个 git tag、0 个 GitHub Release —— 只有 npm 上有版本，

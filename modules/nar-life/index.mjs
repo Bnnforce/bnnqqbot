@@ -1,78 +1,31 @@
 /**
- * nar-life — 生活流（叙事模块）
+ * nar-life — 生活模拟（2.0.0，合并原 nar-life + misc-proactive）
  *
- * 把基础层记下的「她今天做了什么」读出来，**只读不写**：
- *   /生活流                    读今天的生活流（时间 + 活动 + 细节）
- *   read_her_life({limit?})    给模型的只读工具
+ * 一个生活环境给人格跑：场景/事件库/人物/人格 → 生活设定 → 每日计划 →
+ * 按真实时钟推进生活流 → 每轮 1–2 行被动注入 → 生活事件驱动冒泡 → 情绪/八维。
  *
- * 数据归属：基础层 kind「life」→ content/life/group_<gid>/today.jsonl
- *   每行 {"at","hour","activity","detail","mood"}；跨天会归档到 archive/。
+ * 命令：/生活流、/生活计划 [重生成]、/主动 [强制|连睡|全部|这里]
+ * 工具：read_her_life、read_life_detail、fire_proactive
+ * 任务：life-stream（每小时推进生活）、life-heartbeat（每 10 分钟检查冒泡窗）
  *
- * 能力全部走 ctx.base（kinds.life / life / deps），
- * **不 import 任何宿主内部路径** —— 模块装在 Bot/modules 下，相对路径解析不到插件包。
+ * 能力全部走 ctx.base（lifeSim / scheduler / policy / diag），
+ * 不 import 宿主内部路径 —— 模块装在 Bot/modules 下。
  *
  * @module nar-life
  */
 
-import { pickActivity, renderActivity } from './gen.mjs';
-
-/** 活动类型 → 中文标签（对应基础层 life.KINDS 的五种）。 */
-const LABELS = Object.freeze({
-  rest: '歇着',
-  check_time: '看时间',
-  recall: '回忆',
-  organize: '收拾',
-  idle_think: '发呆',
-});
-
-/** 命令默认看几条（基础层 readLife 默认 15、上限 40）。 */
+/** 默认看几条。 */
 const DEFAULT_LIMIT = 15;
-/** 工具允许的上限。 */
+/** 工具允许上限。 */
 const MAX_LIMIT = 40;
-/** kind 名（数据按 content/life/group_<gid>/ 分群）。 */
-const KIND = 'life';
 
-/**
- * 取基础层数据 deps（paths / registry / config）。
- *
- * @param {object} ctx 模块 ctx
- * @returns {object|null} 基础层没注入时返回 null
- */
-function depsOf(ctx) {
-  const base = ctx && ctx.base;
-  const deps = base && base.deps;
-  return deps && deps.paths ? deps : null;
-}
-
-/**
- * 取某类 kind 的读接口。
- * 优先 ctx.base.kinds.<name>（基础层直接暴露），兜底 ctx.base.data.kinds（数据层扁平导出）。
- *
- * @param {object} ctx
- * @param {string} name
- * @returns {object|null}
- */
-function kindApiOf(ctx, name) {
-  const base = ctx && ctx.base;
-  if (!base) return null;
-  const direct = base.kinds && base.kinds[name];
-  if (direct) return direct;
-  return base.data && base.data.kinds ? base.data.kinds : null;
-}
-
-/** 去掉开头的「/命令名」，返回其余文本（没斜杠就原样返回）。 */
+/** 去掉开头的「/命令名」。 */
 function stripSlash(text) {
   return String(text || '').replace(/^[/／]\S*\s*/, '');
 }
 
-/**
- * 取命令参数文本：兼容扁平 ctx（text 带 /命令名）与官方 ctx（state.command.raw）。
- *
- * @param {object} ctx
- * @param {string[]} names
- * @returns {string}
- */
-function argsOf(ctx, names) {
+/** 命令参数（兼容扁平 ctx 与官方 ctx）。 */
+function argsOf(ctx) {
   if (!ctx || typeof ctx !== 'object') return '';
   const msg = ctx.message && typeof ctx.message === 'object' ? ctx.message : null;
   if (msg) {
@@ -83,36 +36,18 @@ function argsOf(ctx, names) {
   const text = String(ctx.text ?? ctx.content ?? '');
   const cut = stripSlash(text);
   if (cut !== text) return cut.trim();
-  const first = (/^\S+/.exec(text) || [''])[0];
-  return first && names.includes(first) ? text.slice(first.length).trim() : text.trim();
+  return text.trim();
 }
 
-/**
- * 取群号：兼容扁平 ctx 与官方 ctx。
- *
- * @param {object} ctx
- * @returns {string}
- */
+/** 群号（兼容扁平与官方 ctx）。 */
 function groupOf(ctx) {
   if (!ctx || typeof ctx !== 'object') return '';
-  // 先从平台原始消息取；取不到要**回退到拍平后的 ctx.groupId**。
-  // 原来是 `if (msg) return ...` —— 只要 message 是对象就直接返回，
-  // 里面没 groupOpenid 就返回空串，拍平后的 groupId 永远走不到
-  // （测试环境 message={} 时就误报「只能在群里」）。
   const msg = ctx.message && typeof ctx.message === 'object' ? ctx.message : null;
   const fromMsg = msg ? String(msg.groupOpenid ?? msg.groupId ?? '') : '';
   return fromMsg || String(ctx.groupId ?? ctx.peerId ?? '');
 }
 
-/**
- * 把输入夹成整数；坏输入回落到默认值。
- *
- * @param {unknown} raw
- * @param {number} fallback
- * @param {number} min
- * @param {number} max
- * @returns {number}
- */
+/** 夹整数。 */
 function clampInt(raw, fallback, min, max) {
   const s = String(raw ?? '').trim();
   if (s === '') return fallback;
@@ -128,242 +63,173 @@ function fmtHour(hour) {
   return String(Math.min(Math.max(Math.trunc(n), 0), 23)).padStart(2, '0') + ' 点';
 }
 
-/** 心情数值 → 人话（基础层给 0-1）。 */
-function moodWord(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return '说不清';
-  if (n < 0.35) return '有点低落';
-  if (n < 0.45) return '有点沉';
-  if (n < 0.6) return '平静';
-  if (n < 0.75) return '轻快';
-  return '很好';
+/** 活动中文标签。 */
+const LABELS = {
+  rest: '歇着', check_time: '看时间', recall: '回忆', organize: '收拾', idle_think: '发呆',
+  work: '忙正事', meal: '吃饭', walk: '走走', create: '做点东西', social: '见人',
+  play: '玩', study: '看书', chat: '群里聊天',
+};
+const labelOf = (a) => LABELS[String(a || '')] || String(a || '（未知活动）');
+
+/** 把生活流条目排成多行。 */
+function renderItems(items) {
+  return items.map((it) => fmtHour(it.hour) + ' · ' + labelOf(it.activity) + ' · ' + (it.detail || '没写细节')).join('\n');
 }
 
-/** 精力数值 → 人话（基础层给 0-1）。 */
-function energyWord(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return '说不清';
-  if (n < 0.35) return '没什么力气';
-  if (n < 0.5) return '有点累';
-  if (n < 0.7) return '还好';
-  return '精神足';
-}
-
-/**
- * 读生活流（基础层没就绪 / 读失败都不抛）。
- *
- * @param {object} ctx
- * @param {string} groupId
- * @param {number} limit
- * @returns {{ok:boolean, reason?:string, data?:object}}
- */
-function loadLife(ctx, groupId, limit) {
-  const deps = depsOf(ctx);
-  const K = kindApiOf(ctx, KIND);
-  if (!deps || !K || typeof K.readLife !== 'function') return { ok: false, reason: 'no-base' };
-  try {
-    return { ok: true, data: K.readLife(deps, groupId, limit) };
-  } catch (error) {
-    ctx.logger?.warn?.('生活流读取失败：' + (error instanceof Error ? error.message : String(error)));
-    return { ok: false, reason: 'error' };
-  }
-}
-
-/**
- * 把生活流条目排成多行文案。
- *
- * @param {Array<object>} items readLife 的 items
- * @param {(activity:string)=>string} labelOf
- * @returns {string}
- */
-function renderItems(items, labelOf) {
-  return items
-    .map((it) => fmtHour(it.hour) + ' · ' + labelOf(it.activity) + ' · ' + (it.detail || '没写细节'))
-    .join('\n');
-}
-
-
-/** 每群每天最多写几条。旧插件实测不限的话一天 16 条，8 个群就是 128 条噪音。 */
-const DAILY_MAX = 3;
-/** 两次写入的最小间隔（跨重启有效，不依赖内存状态）。 */
-const MIN_GAP_MS = 50 * 60 * 1000;
-
-/** 上海时区的 YYYY-MM-DD。 */
-function ymdOf(d = new Date()) {
-  const p = (n) => String(n).padStart(2, '0');
-  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
-}
-
-/**
- * 取活跃群（近 6 小时有消息的）。
- *
- * @param {object} ctx
- * @returns {string[]}
- */
-function activeGroupsOf(ctx) {
-  try {
-    const base = ctx && ctx.base;
-    if (base && typeof base.listActiveGroups === 'function') {
-      const list = base.listActiveGroups(6);
-      return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
-    }
-    if (base && typeof base.listGroups === 'function') {
-      const list = base.listGroups();
-      return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
-    }
-  } catch { /* 没基础层就空 */ }
-  return [];
-}
-
-/**
- * 读今天已写的生活流条目（用于间隔/条数/防复读判定）。
- *
- * 直接读 today.jsonl 而不复用 readLife：readLife 会 cap 条数并丢掉 at 字段，
- * 判断间隔需要原始 at。
- *
- * @param {object} ctx
- * @param {string} gid
- * @returns {Array<{at:number, activity:string}>}
- */
-function readTodayRows(ctx, gid) {
-  try {
-    const K = kindApiOf(ctx, KIND);
-    const deps = depsOf(ctx);
-    if (!K || !deps) return [];
-    // ⚠️ 必须读**原始 today.jsonl**，不能走 readLife：
-    //   readLife 只返回 hour/activity/detail（丢掉 at），也没有任何日期过滤。
-    //   而 today.jsonl 在跨天之前一直留着**昨天**的行 —— 用 readLife 判定时
-    //   会把这些昨天行当成今天已写的 3 条，撞上 DAILY_MAX 直接跳过；
-    //   轮转只发生在 appendLifeRow 里，永远到不了 ⇒ 生活流从那天起彻底停写。
-    //   这里直接按 at 过滤出「今天」的行，跨天后自然为 0，写入时再由
-    //   appendLifeRow 完成归档轮转。
-    const todayKey = ymdOf(new Date());
-    const dir = typeof K.lifeDir === 'function' ? K.lifeDir(deps, gid) : '';
-    if (!dir) return [];
-    const core = ctx && ctx.base;
-    if (!core || !core.io || !core.io.read || typeof core.io.read.readJsonl !== 'function') return [];
-    const parsed = core.io.read.readJsonl(dir + '/today.jsonl');
-    const rows = Array.isArray(parsed?.items) ? parsed.items : [];
-    return rows
-      .filter((x) => x && typeof x === 'object')
-      .map((x) => ({ at: Number(x.at) || 0, activity: String(x.activity || '') }))
-      .filter((x) => x.at > 0 && ymdOf(new Date(x.at)) === todayKey)
-      // ⚠️ 'chat' 是内置 life 任务写的「群聊条数统计」，不是她自己做的事。
-      //    不计入本模块的「每天 3 条她自己的生活」配额，否则群里聊得多时
-      //    光统计行就把额度占满，她一天一条自己的活动都写不进去。
-      .filter((x) => x.activity !== 'chat');
-  } catch { return []; }
-}
-
-/** 该群有没有更早的生活流归档（决定 recall 能不能用）。 */
-function hasAnyArchive(ctx, gid) {
-  try {
-    const K = kindApiOf(ctx, KIND);
-    const deps = depsOf(ctx);
-    if (!K || !deps || typeof K.lifeDir !== 'function') return false;
-    const dir = K.lifeDir(deps, gid);
-    const core = ctx && ctx.base;
-    if (!core || !core.io || !core.io.read || typeof core.io.read.listFiles !== 'function') return false;
-    const files = core.io.read.listFiles(dir + '/archive');
-    return Array.isArray(files) && files.length > 0;
-  } catch { return false; }
-}
+/** 标签中文。 */
+const TAG_CN = {
+  warm: '心情偏暖', cold: '心情偏冷', energetic: '精力足', tired: '精力乏',
+  talkative: '想说话', quiet: '想安静', calm: '从容放松', tense: '紧张不安',
+};
 
 export default {
   id: 'nar-life',
-  name: '生活流',
-  version: '1.0.0',
+  name: '生活模拟',
+  version: '2.0.0',
 
-  /**
-   * 注册入口。
-   *
-   * @param {object} ctx 模块系统提供的 ctx
-   */
   register(ctx) {
-    /** 基础层生活流命名空间（KINDS / moodOf）。 */
-    const lifeNs = (ctx.base && ctx.base.life) || {};
-    /** 认识的活动类型：以基础层 KINDS 为准，缺了就按内置标签表兜底。 */
-    const known = new Set(Array.isArray(lifeNs.KINDS) ? lifeNs.KINDS : Object.keys(LABELS));
+    const base = ctx.base || {};
+    const lifeSim = base.lifeSim;
 
-    /**
-     * 活动类型 → 中文标签。
-     *
-     * @param {string} activity
-     * @returns {string}
-     */
-    const labelOf = (activity) => {
-      const key = String(activity || '');
-      if (!key) return '（未知活动）';
-      return known.has(key) ? (LABELS[key] || key) : key;
-    };
+    /** 主动能力清单：会主动对外说话/做事的任务。 */
+    const PROACTIVE_JOBS = [
+      { id: 'life-heartbeat', label: '生活心跳（冒泡）', force: true },
+      { id: 'life-stream', label: '生活流推进', force: true },
+      { id: 'roam-scheduler', label: '主动逛B站', force: true },
+      { id: 'birthday-auto', label: '生日祝福', force: true },
+      { id: 'diary', label: '群日记', force: false },
+      { id: 'chronicle', label: '群史', force: false },
+      { id: 'weekly-report', label: '周报', force: false },
+    ];
 
-    /**
-     * 当前心情（基础层 moodOf；没有情感轴时它会回中性，不会抛）。
-     *
-     * @returns {string} 没有基础层时返回空串
-     */
-    function moodText() {
-      const deps = depsOf(ctx);
-      if (!deps || typeof lifeNs.moodOf !== 'function') return '';
-      try {
-        const m = lifeNs.moodOf(deps);
-        return '此刻心情：' + moodWord(m.mood) + '，状态：' + energyWord(m.energy);
-      } catch {
-        return '';
+    /** 维护类任务。 */
+    const MAINTENANCE_JOBS = [
+      { id: 'relation-dims', label: '关系三维补算', force: false },
+      { id: 'mood_refresh', label: '情绪回归', force: false },
+      { id: 'life', label: '生活流（群聊统计）', force: false },
+      { id: 'memory_gc', label: '记忆清理', force: false },
+      { id: 'storage_scan', label: '存储巡检', force: false },
+      { id: 'play-checkin.gc', label: '签到清理', force: false },
+    ];
+
+    /** 一键触发所有主动任务。 */
+    async function fireAll(opts) {
+      const jobs = opts.includeMaintenance ? PROACTIVE_JOBS.concat(MAINTENANCE_JOBS) : PROACTIVE_JOBS;
+      const sched = base.scheduler;
+      if (!sched || typeof sched.runWith !== 'function') {
+        return { ok: false, error: '调度器不支持 runWith', lines: [] };
       }
+      const lines = [];
+      let anyOk = false;
+      for (const job of jobs) {
+        const extra = {
+          manual: true,
+          ...(opts.force && job.force ? { force: true } : {}),
+          ...(opts.ignoreSleepWindow ? { ignoreSleepWindow: true } : {}),
+          ...(opts.groupId ? { groupId: opts.groupId } : {}),
+        };
+        try {
+          const r = await sched.runWith(job.id, extra);
+          const failed = !r || r.ok === false;
+          if (!failed) anyOk = true;
+          const detail = failed
+            ? ('✗ ' + (r?.error || r?.reason || '未知原因'))
+            : ('✓ ' + String(r?.detail || '已执行').slice(0, 80));
+          lines.push(job.label + '：' + detail);
+        } catch (e) {
+          lines.push(job.label + '：✗ ' + (e instanceof Error ? e.message : String(e)).slice(0, 60));
+        }
+      }
+      return { ok: anyOk, lines };
     }
 
-    /**
-     * 扫「有生活流的群」：只有一个群时直接用它。
-     * 返回 { groupId, count }：count=0 表示没数据，count>1 表示要让用户指定 —— 不替用户猜。
-     *
-     * @returns {{groupId:string, count:number}}
-     */
+    /** 扫有生活流的群（读工具未指定 group_id 时用）。 */
     function scanGroups() {
-      const deps = depsOf(ctx);
-      const core = ctx && ctx.base;
-      if (!deps || !core || !core.registry || !core.io || !core.io.read) return { groupId: '', count: 0 };
       try {
-        const root = core.registry.readDir(deps, KIND);
-        const dirs = core.io.read.listDirs(root).filter((n) => n.startsWith('group_'));
-        return { groupId: dirs.length === 1 ? dirs[0].slice('group_'.length) : '', count: dirs.length };
-      } catch {
-        return { groupId: '', count: 0 };
-      }
+        const dirs = base.deps && base.io && base.io.read && base.registry
+          ? base.io.read.listDirs(base.registry.readDir(base.deps, 'life'))
+          : [];
+        const gs = (dirs || []).filter((n) => n.startsWith('group_')).map((n) => n.slice('group_'.length));
+        return { groupId: gs.length === 1 ? gs[0] : '', count: gs.length };
+      } catch { return { groupId: '', count: 0 }; }
     }
 
     /* ── 命令：/生活流 ── */
     ctx.command({
       name: ['生活流'],
-      description: '看她今天做了什么',
+      description: '看她今天做了什么（生活模拟）',
       run: async (p) => {
         const groupId = groupOf(p);
-        if (!groupId) return '只能在群里看她的生活流。';
-
-        const got = loadLife(ctx, groupId, DEFAULT_LIMIT);
-        if (!got.ok) {
-          return got.reason === 'no-base'
-            ? '基础层还没就绪，暂时读不到生活流。'
-            : '生活流暂时读不出来，等一下再试。';
+        if (!lifeSim) return '生活模拟还没就绪，等一下再试。';
+        const r = lifeSim.todayLife({ groupId, limit: DEFAULT_LIMIT });
+        if (!r || r.found !== true || !r.items || !r.items.length) {
+          return '今天还没记下她做了什么。生活流任务每小时推进一次，等它跑过再看。';
         }
-        const data = got.data;
-        if (data.found !== true) return '今天还没记下她做了什么，等生活流任务跑过再看。';
-        const items = Array.isArray(data.items) ? data.items : [];
-        if (!items.length) return '今天的生活流还空着。';
-
-        const count = Number(data.count) || items.length;
-        const lines = ['今天她记了 ' + count + ' 条：', '', renderItems(items, labelOf)];
-        if (count > items.length) lines.push('', '（共 ' + count + ' 条，这里只显示最近 ' + items.length + ' 条）');
-        const mood = moodText();
-        if (mood) lines.push('', mood);
+        const lines = ['今天她记了 ' + r.count + ' 条：', '', renderItems(r.items)];
+        if (r.count > r.items.length) lines.push('', '（共 ' + r.count + ' 条，这里只显示最近 ' + r.items.length + ' 条）');
         return lines.join('\n');
+      },
+    });
+
+    /* ── 命令：/生活计划 ── */
+    ctx.command({
+      name: ['生活计划'],
+      description: '看她今天的安排（/生活计划 重生成 会重新生成计划）',
+      run: async (p) => {
+        if (!lifeSim) return '生活模拟还没就绪，等一下再试。';
+        const args = argsOf(p);
+        const wantRegen = /重生成|重新生成|重新|regen/i.test(args);
+        const who = String(p.senderId ?? '');
+        if (wantRegen) {
+          if (!base.policy?.isOwner?.(who)) return '重新生成只有主人能做哦。';
+          const r = await lifeSim.regenerate({ settings: false });
+          if (!r || !r.ok) return '重新生成失败：' + (r?.error || r?.plan?.reason || '未知原因');
+          return '已重新生成今天的计划（' + (r.plan?.source === 'llm' ? 'LLM' : '素材') + '）。';
+        }
+        const now = lifeSim.plan();
+        if (!now || !now.found || !now.plan) {
+          return '今天还没有计划。等生活流任务跑过，或让主人发 /生活计划 重生成。';
+        }
+        const plan = now.plan;
+        const snap = now.snapshot || {};
+        const lines = [];
+        lines.push('【' + now.date + ' 的安排】' + (plan.summary ? '（' + plan.summary + '）' : '') + ' [' + (plan.source === 'llm' ? 'LLM 计划' : '素材计划') + ']');
+        lines.push('');
+        for (const b of plan.blocks) {
+          const cur = snap.now && snap.now.blockId === b.id;
+          const tags = b.tags && b.tags.length ? '（' + b.tags.map((t) => TAG_CN[t] || t).join('、') + '）' : '';
+          const place = b.place ? ' @' + b.place : '';
+          const ppl = b.people && b.people.length ? ' 与 ' + b.people.join('、') : '';
+          lines.push((cur ? '▶ ' : '　') + b.start + '-' + b.end + ' ' + labelOf(b.activity) + place + ppl + '：' + b.detail + tags + (b.bubble ? ' [冒泡窗]' : ''));
+        }
+        return lines.join('\n');
+      },
+    });
+
+    /* ── 命令：/主动（一键触发所有主动，仅主人） ── */
+    ctx.command({
+      name: ['主动', '一键主动', '主动起来'],
+      description: '一键触发所有主动能力：生活心跳、逛B站、生日祝福、生活流、日记、群史、周报（仅主人）',
+      async run(p) {
+        const c = p || {};
+        const who = String(c.senderId ?? '');
+        if (!base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        const text = argsOf(c);
+        const force = /强制|force/i.test(text);
+        const includeMaintenance = /全部|所有|all/i.test(text);
+        const ignoreSleepWindow = /连睡|无视时段|sleep/i.test(text);
+        const onlyGroup = /这里|本群|当前群/.test(text) ? String(c.groupId ?? '') : '';
+        const hint = ['正在触发' + (force ? '（强制：跳过配额与间隔）' : '') + '…'];
+        const r = await fireAll({ force, ignoreSleepWindow, groupId: onlyGroup, includeMaintenance });
+        if (r.error) return '触发失败：' + r.error;
+        return hint.concat(r.lines).join('\n');
       },
     });
 
     /* ── 工具：read_her_life ── */
     ctx.tool({
       name: 'read_her_life',
-      description: '读取某群今天的生活流（她做了什么、状态如何）。只读，不写盘。不填 group_id 时用唯一有生活流的群。',
+      description: '读取某群今天的生活流（她做了什么）。只读，不写盘。不填 group_id 时用唯一有生活流的群。详细安排/最近事件用 read_life_detail。',
       parameters: {
         type: 'object',
         properties: {
@@ -372,124 +238,106 @@ export default {
         },
       },
       run: async (args) => {
+        if (!lifeSim) return { ok: false, found: false, summary: '生活模拟还没就绪。' };
         const want = String(args?.group_id ?? '').trim();
         const pick = want ? { groupId: want, count: 1 } : scanGroups();
         if (!pick.groupId) {
           return {
-            ok: false,
-            found: false,
-            summary: pick.count === 0
-              ? '还没有生活流数据。'
-              : '要指定 group_id：当前有多个群有生活流，不知道读哪个。',
+            ok: false, found: false,
+            summary: pick.count === 0 ? '还没有生活流数据。' : '要指定 group_id：当前有多个群有生活流，不知道读哪个。',
           };
         }
-        const groupId = pick.groupId;
         const limit = clampInt(args?.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
-        const got = loadLife(ctx, groupId, limit);
-        if (!got.ok) {
-          return {
-            ok: false,
-            found: false,
-            summary: got.reason === 'no-base' ? '基础层还没就绪，暂时读不到生活流。' : '生活流暂时读不出来。',
-          };
-        }
-        const data = got.data;
-        const items = Array.isArray(data.items) ? data.items : [];
-        const count = Number(data.count) || items.length;
+        const r = lifeSim.todayLife({ groupId: pick.groupId, limit });
+        const items = Array.isArray(r?.items) ? r.items : [];
+        const count = Number(r?.count) || items.length;
         let summary;
-        if (data.found !== true) summary = '今天还没有她的生活流记录。';
+        if (!r || r.found !== true) summary = '今天还没有她的生活流记录。';
         else if (!items.length) summary = '今天的生活流还空着。';
-        else summary = '今天 ' + count + ' 条：\n' + renderItems(items, labelOf);
-        return {
-          ok: true,
-          found: data.found === true,
-          groupId: data.groupId,
-          count,
-          items,
-          ...(data.note ? { note: data.note } : {}),
-          summary,
-        };
+        else summary = '今天 ' + count + ' 条：\n' + renderItems(items);
+        return { ok: true, found: r?.found === true, groupId: pick.groupId, count, items, summary };
       },
     });
 
+    /* ── 工具：read_life_detail ── */
+    ctx.tool({
+      name: 'read_life_detail',
+      description: '读她的详细生活：今天的完整安排（每个时段在做什么、在哪、和谁）、已经做过的事、当前状态。只读。被问到"今天在忙什么/待会儿干嘛/最近在做什么"时用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          group_id: { type: 'string', description: '群 openid（可选，仅用于说明）' },
+          date: { type: 'string', description: 'YYYY-MM-DD，默认今天' },
+        },
+      },
+      run: async (args) => {
+        if (!lifeSim) return { ok: false, summary: '生活模拟还没就绪。' };
+        const date = String(args?.date ?? '').trim();
+        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'date 必须是 YYYY-MM-DD' };
+        const text = lifeSim.detailText({ groupId: String(args?.group_id ?? ''), date });
+        return { ok: true, date: date || '今天', text: String(text || '') };
+      },
+    });
 
-    /* ── 定时任务：生成生活流 ──
-     *
-     * 每小时跑一次，给每个活跃群追加一条「她此刻在做什么」。
-     *
-     * 三道闸门（缺一个就会变成刷屏或假数据）：
-     *   ① 每群每天上限 3 条    —— 旧插件实测不限的话一天能写 16 条
-     *   ② 最小间隔 50 分钟      —— 跨重启有效，防「躺下了」紧接「懒得动」
-     *   ③ 有历史才 recall       —— 没旧东西可翻就不编
-     *
-     * 纯函数 + 模板，零 LLM：一小时 24 次，用模型是纯成本。
-     */
+    /* ── 工具：fire_proactive ── */
+    ctx.tool({
+      name: 'fire_proactive',
+      description: '一键触发所有主动能力（生活心跳 / 逛B站 / 生日祝福 / 生活流 / 日记 / 群史 / 周报）。仅主人可用。',
+      parameters: {
+        force: { type: 'boolean', description: '强制模式：跳过每日配额、最小间隔、群活跃门' },
+        ignore_sleep_window: { type: 'boolean', description: '连睡眠窗口也跳过（凌晨强制发消息时才用）' },
+        group_id: { type: 'string', description: '只对这个群触发' },
+        include_maintenance: { type: 'boolean', description: '连维护类任务（记忆清理/存储巡检等）也一起跑' },
+        requested_by: { type: 'string', required: true, description: '发起人 openid（必须是主人）' },
+      },
+      async run(a) {
+        const who = String(a?.requested_by ?? '');
+        if (!base.policy?.isOwner?.(who)) return { ok: false, error: '只有主人能触发主动' };
+        const r = await fireAll({
+          force: a?.force === true,
+          ignoreSleepWindow: a?.ignore_sleep_window === true,
+          groupId: String(a?.group_id ?? ''),
+          includeMaintenance: a?.include_maintenance === true,
+        });
+        if (r.error) return { ok: false, error: r.error };
+        return { ok: r.ok, lines: r.lines };
+      },
+    });
+
+    /* ── 任务：life-stream（推进生活流，每小时） ── */
     ctx.task({
       id: 'life-stream',
-      label: '生成生活流',
+      label: '生活流推进',
       everyMs: 3600_000,
-      async run() {
-        const deps = depsOf(ctx);
-        const K = kindApiOf(ctx, KIND);
-        if (!deps || !K || typeof K.appendLifeRow !== 'function') {
-          return { detail: '基础层没就绪，跳过' };
-        }
+      async run(opts = {}) {
+        if (!lifeSim) return { ok: false, error: '生活模拟未就绪' };
+        const r = await lifeSim.runTick({ forcePlan: opts?.force === true });
+        return { ok: r.ok !== false, detail: String(r.detail || ''), ...(r.ok === false ? { error: r.detail } : {}) };
+      },
+    });
 
-        const now = new Date();
-        const hour = now.getHours();
-        const minute = now.getMinutes();
-        const dayKey = ymdOf(now);
-
-        // 情绪/精力（读不到就按中性，不回落 0）
-        let mood = 0.5;
-        let energy = 0.6;
-        try {
-          const m = lifeNs.moodOf ? lifeNs.moodOf(deps) : null;
-          if (m) {
-            if (Number.isFinite(Number(m.mood))) mood = Number(m.mood);
-            if (Number.isFinite(Number(m.energy))) energy = Number(m.energy);
-          }
-        } catch { /* 用中性值 */ }
-
-        const groups = activeGroupsOf(ctx);
-        if (groups.length === 0) return { detail: '没有活跃群' };
-
-        let wrote = 0;
-        let skipped = 0;
-        for (const gid of groups) {
-          try {
-            // ①② 读今天已有条目 → 算间隔和条数
-            const past = readTodayRows(ctx, gid);
-            if (past.length > 0) {
-              const lastAt = Number(past[past.length - 1].at) || 0;
-              if (now.getTime() - lastAt < MIN_GAP_MS) { skipped += 1; continue; }
-              if (past.length >= DAILY_MAX) { skipped += 1; continue; }
-            }
-
-            const recentKinds = past.slice(-3).map((x) => String(x.activity || ''));
-            const hasHistory = past.length > 0 || hasAnyArchive(ctx, gid);
-            const picked = pickActivity({ hour, minute, energy, mood, hasHistory, recentKinds });
-            const detail = renderActivity(picked.kind, {
-              hour, minute, mood, energy, seed: gid + '|' + hour + '|' + dayKey,
-            });
-            if (!detail) { skipped += 1; continue; }
-
-            const w = K.appendLifeRow(deps, gid, {
-              at: now.getTime(), hour, activity: picked.kind, detail,
-              mood: { mood, energy }, dayKey,
-            });
-            if (w && w.ok) wrote += 1; else skipped += 1;
-          } catch { skipped += 1; }
-        }
-        return { detail: '写入 ' + wrote + ' 条，跳过 ' + skipped + ' 群' };
+    /* ── 任务：life-heartbeat（生活事件驱动冒泡，每 10 分钟检查） ── */
+    ctx.task({
+      id: 'life-heartbeat',
+      label: '生活心跳',
+      everyMs: 10 * 60_000,
+      async run(opts = {}) {
+        if (!lifeSim) return { ok: false, error: '生活模拟未就绪' };
+        const r = await lifeSim.heartbeat({
+          manual: opts?.manual === true,
+          force: opts?.force === true,
+          ignoreSleepWindow: opts?.ignoreSleepWindow === true,
+          groupId: String(opts?.groupId ?? ''),
+        });
+        return { ok: r.ok !== false, detail: String(r.detail || ''), ...(r.sent ? { sent: r.sent } : {}) };
       },
     });
 
     /* ── 提示段 ── */
     ctx.prompt({
       name: 'nar-life:hint',
-      text: '群里有「生活流」：成员发 /生活流 可以看她今天做了什么。'
-        + '被问到她今天在忙什么、状态如何时，用 read_her_life 工具读真实记录，不要凭空编造。',
+      text: '你正在过自己的生活：有作息、有工作、有日常安排。聊天时如果自然，可以带一句你刚做完/正在做的事，但不要每句都提，也不要提「生活计划/生活流」这些词。'
+        + '被问到你今天在忙什么、待会儿干嘛时，用 read_life_detail 看真实安排，用 read_her_life 看今天已经做过的事，不要凭空编。',
     });
   },
 };
