@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.0.3（2026-12-17，重启后真机发现）
+
+- 真机重启 diag：`tools.register registered:40 failed:17`。17 个阶段 5 迁入模块的工具被宿主 `tools.register` 拒掉（`output.schema` 属性级 `required:true` 不在宿主支持子集内）；离线自检用假 registry 没跑宿主校验器。
+- 修：`ensureHostDefinition`（裸 execute 定义经宿主 `defineTool` 重编译）+ `registerAllTools`/`mount` 接入；`tools-count` 改用宿主真实 `assertSupportedJsonSchema`。
+- 验证：真实 26 模块 + 宿主校验注册 **57/57、failed 0**；check 112/112；stage 回归 218；e2e 22；card 21。
+- 发布：npm 3.0.3、GitHub release v3.0.3；已 dev-sync（需再重启一次生效）。
+
 ## 3.0.2（2026-12-17）
 
 - 阶段回归测试入库 `scripts/dev/`（不进发布包）；README/DEVELOPING 文档补充。
