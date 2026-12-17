@@ -1814,7 +1814,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
     } else {
       // 单页 / 导航形态：必须含总览和记忆分区（三区结构里总览=overview 区 / status「运行状态」子页）
-      const hasOverviewDef = /"overview", "总览"/.test(src) || /"status", "运行状态"/.test(src);
+      const hasOverviewDef = /"overview", "总览"/.test(src) || /"status", "机器人详情"/.test(src) || /"status", "运行状态"/.test(src);
       if (!hasOverviewDef) problems31.push('缺总览分区');
       if (!/"memory", "记忆"/.test(src)) problems31.push('缺记忆分区');
     }
@@ -5414,6 +5414,139 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('stage5-migration', problems93.slice(0, 3).join(' | '));
   } catch (error) {
     fail('stage5-migration', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 113. 性能缓存与死配置补全（diag/中间件/人格/配对/输入登记/注册表/视觉超时）── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const os = await import('node:os');
+    const { mkdtempSync: mkT, mkdirSync: mkD, writeFileSync: wf, readFileSync: rf, rmSync: rmR } = await import('node:fs');
+    const problems113 = [];
+
+    // ① diag()：不再每次 existsSync+statSync（每条消息 5–7 次）
+    const diagSrc = rf(j(ROOT, 'lib/transport/diag.js'), 'utf8');
+    if (!/cachedBytes/.test(diagSrc)) problems113.push('diag 没有文件大小缓存');
+    if (/existsSync\(LOG_PATH\)/.test(diagSrc)) problems113.push('diag 仍在每次调用 existsSync');
+    if (!/writesSinceStat/.test(diagSrc)) problems113.push('diag 没有周期性重 stat');
+    // 行为：连续写入不抛错，readDiag 能读到最后一条
+    {
+      const { diag, readDiag } = await import(j(ROOT, 'lib/transport/diag.js'));
+      try {
+        diag('perf.probe', { n: 1 });
+        diag('perf.probe', { n: 2 });
+        const last = readDiag(5).filter((x) => x.event === 'perf.probe').pop();
+        if (!last || last.n !== 2) problems113.push('diag 缓存后读取不到最新记录');
+      } catch (e) {
+        problems113.push('diag 缓存后写入抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 60));
+      }
+    }
+
+    // ② 死中间件 envelopeFormatter 已移除（ctx.state.envelope 全项目无人读）
+    const mwSrc = rf(j(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (/bot\.use\(envelopeFormatter/.test(mwSrc)) problems113.push('envelopeFormatter 死中间件仍在装配');
+
+    // ③ 人格 mtimeKey 缓存 + 面板写入失效
+    const psSrc = rf(j(ROOT, 'lib/persona/source.js'), 'utf8');
+    if (!/MTIME_CACHE/.test(psSrc) || !/MTIME_TTL_MS/.test(psSrc)) problems113.push('人格 mtimeKey 没有 TTL 缓存');
+    if (!/function resetPersonaCache\(\)[\s\S]{0,80}MTIME_CACHE\.clear\(\)/.test(psSrc)) problems113.push('resetPersonaCache 没清 mtime 缓存');
+    const uiPSrc = rf(j(ROOT, 'lib/ui/persona.js'), 'utf8');
+    if (!/resetPersonaCache\(\)/.test(uiPSrc)) problems113.push('面板写人格后没清缓存');
+    if ((uiPSrc.match(/resetPersonaCache\(\)/g) || []).length < 4) problems113.push('面板写/删/导入/切换没有全部失效缓存');
+    {
+      const w = mkT(j(os.tmpdir(), 'bnn-perf113-'));
+      const root = j(w, 'Bot', '人格');
+      mkD(j(root, '角色卡'), { recursive: true });
+      mkD(j(root, '规则'), { recursive: true });
+      wf(j(root, 'persona-config.json'), JSON.stringify({ version: 2, defaultPersona: 'A', rulesDir: '规则', personasDir: '角色卡' }), 'utf8');
+      wf(j(root, '角色卡', 'A.md'), '# A\n第一版', 'utf8');
+      const src = await import(j(ROOT, 'lib/persona/source.js'));
+      const t1 = src.buildPersonaCached({ workspace: w, scope: 'group' });
+      if (!t1.includes('第一版')) problems113.push('人格首次读取不对');
+      wf(j(root, '角色卡', 'A.md'), '# A\n第二版', 'utf8');
+      const t2 = src.buildPersonaCached({ workspace: w, scope: 'group' });
+      if (!t2.includes('第一版')) problems113.push('mtime TTL 未生效（本该命中缓存）');
+      src.resetPersonaCache();
+      const t3 = src.buildPersonaCached({ workspace: w, scope: 'group' });
+      if (!t3.includes('第二版')) problems113.push('resetPersonaCache 后没读到新人格');
+      rmR(w, { recursive: true, force: true });
+    }
+
+    // ④ 配对状态 refresh 指纹缓存：外部改写后仍能感知
+    {
+      const { PairingService } = await import(j(ROOT, 'lib/runtime/pairing-service.js'));
+      const { writePairingState } = await import(j(ROOT, 'lib/runtime/pairing-state.js'));
+      const psSrc2 = rf(j(ROOT, 'lib/runtime/pairing-service.js'), 'utf8');
+      if (!/_stateSig/.test(psSrc2)) problems113.push('配对 refresh 没有指纹缓存');
+      const dir = mkT(j(os.tmpdir(), 'bnn-pair113-'));
+      const file = j(dir, 'pair.json');
+      const svc = new PairingService({ stateFile: file });
+      const ch = svc.issue('owner');
+      if (!svc.hasActiveCode(ch.code)) problems113.push('配对码刚发就校验不到');
+      const now = Date.now();
+      writePairingState(file, [{ code: 'ABCDEF', purpose: 'owner', createdAt: now, expiresAt: now + 60000, claims: [], revokedOpenids: [] }]);
+      if (!svc.hasActiveCode('ABCDEF')) problems113.push('配对状态外部改写后 refresh 没感知');
+      rmR(dir, { recursive: true, force: true });
+    }
+
+    // ⑤ 入站消息 id 登记：prune 节流
+    {
+      const { QqInputRegistry } = await import(j(ROOT, 'lib/transport/qq-input-origin.js'));
+      const qiSrc = rf(j(ROOT, 'lib/transport/qq-input-origin.js'), 'utf8');
+      if (!/_lastPruneAt/.test(qiSrc) || !/PRUNE_INTERVAL_MS/.test(qiSrc)) problems113.push('入站登记 prune 没有节流');
+      let clock = 1000;
+      const reg = new QqInputRegistry({ ttlMs: 1000, maxEntries: 4, now: () => clock });
+      for (let i = 0; i < 4; i += 1) reg.register('m' + i);
+      if (reg.size !== 4) problems113.push('入站登记上限失效：' + reg.size);
+      clock += 5000;
+      if (reg.has('m0') !== false) problems113.push('过期登记没被 has 懒删除');
+      reg.register('m4');
+      if (reg.size > 4) problems113.push('入站登记超过上限：' + reg.size);
+    }
+
+    // ⑥ 注册表读取缓存：文件变化后仍能拿到新值
+    {
+      const { loadRegistry } = await import(j(ROOT, 'lib/base/store.js'));
+      const stSrc = rf(j(ROOT, 'lib/base/store.js'), 'utf8');
+      if (!/REGISTRY_RAW_CACHE/.test(stSrc)) problems113.push('loadRegistry 没有缓存');
+      const dr = mkT(j(os.tmpdir(), 'bnn-reg113-'));
+      const f = j(dr, '_registry.json');
+      wf(f, JSON.stringify({ version: 1, kinds: { history: { label: '旧名', path: 'content/history' } } }), 'utf8');
+      const a = loadRegistry(dr).registry.kinds.history.label;
+      if (a !== '旧名') problems113.push('注册表缓存首读不对：' + a);
+      wf(f, JSON.stringify({ version: 1, kinds: { history: { label: '新名字更长一些', path: 'content/history' } } }), 'utf8');
+      const b = loadRegistry(dr).registry.kinds.history.label;
+      if (b !== '新名字更长一些') problems113.push('注册表文件更新后仍读旧值：' + b);
+      rmR(dr, { recursive: true, force: true });
+    }
+
+    // ⑦ 视觉超时：timeoutMs 不再是死配置（与宿主 signal 合流）
+    {
+      const cfgSrc = rf(j(ROOT, 'lib/config.js'), 'utf8');
+      if (/暂未生效/.test(cfgSrc)) problems113.push('配置里还写着视觉超时暂未生效');
+      const vSrc = rf(j(ROOT, 'lib/media/vision-tool.js'), 'utf8');
+      if (!/composeVisionSignal/.test(vSrc) || !/AbortSignal\.timeout/.test(vSrc)) problems113.push('视觉超时没有接 AbortSignal');
+      const { composeVisionSignal } = await import(j(ROOT, 'lib/media/vision-tool.js'));
+      const none = composeVisionSignal(undefined, 0);
+      if (none !== undefined) problems113.push('timeoutMs<=0 时应只用宿主 signal');
+      const p = new AbortController();
+      const both = composeVisionSignal(p.signal, 60000);
+      p.abort();
+      if (!both.aborted) problems113.push('宿主 signal 触发时合流 signal 没中止');
+      const timed = composeVisionSignal(undefined, 20);
+      await new Promise((r) => setTimeout(r, 60));
+      if (!timed.aborted) problems113.push('timeoutMs 到点没中止视觉调用');
+    }
+
+    // ⑧ 面板数据统计：用 withFileTypes 递归计数（不再每文件一次 statSync）
+    const svcSrc = rf(j(ROOT, 'lib/ui/service.js'), 'utf8');
+    if (!/readdirSync\(d, \{ withFileTypes: true \}\)/.test(svcSrc)) problems113.push('dataSummary 没改用 withFileTypes');
+
+    if (problems113.length === 0) pass('perf-caches', 'diag/中间件/人格/配对/入站登记/注册表缓存 + 视觉超时接通');
+    else fail('perf-caches', problems113.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('perf-caches', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 

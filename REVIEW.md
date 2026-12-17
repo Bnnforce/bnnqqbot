@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.0.6（2026-12-18）
+
+- 性能：diag 大小缓存、去死 envelopeFormatter、人格 mtime TTL + 写失效、配对状态指纹缓存、入站登记 prune 节流、failureNotice 清理、dataSummary withFileTypes、loadRegistry 指纹缓存。
+- 功能：vision.timeoutMs 接通；总览改机器人详情 + 自检（用上 selfTest/pathsCheck）；主人页并入 PairClaimPanel（配对码/批量添加/改名/移除）；README 校正。
+- 自检：新增 perf-caches；check 113/113、e2e 22/22、card 21/21、stage 218。
+- 发布：3.0.6。
+
 ## 3.0.5（2026-12-17）
 
 - 引用回敬：reply-style 带 `message_reference`；send-out 透传（只第一条）；发消息时缓存 `ext_info.ref_idx` 反查机器人消息；

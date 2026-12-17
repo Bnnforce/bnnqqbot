@@ -1,3 +1,25 @@
+### 3.0.6 — 性能优化 + 功能补全（自扫自决）
+
+**性能（热路径，自检守门）**
+- `diag()`：文件大小改内存缓存（首次 + 每 128 次重 stat），不再每条消息 existsSync+statSync；每条消息 5–7 次调用，每次省 2 个同步 syscall。
+- 移除死中间件 `envelopeFormatter`：`ctx.state.envelope` 全项目零读者，每条消息白拼一段 `<from>/<reply_to>/<history>`。
+- 人格 `mtimeKey` 加 2s TTL 缓存（每轮 prompt 组装不再 readdir+stat 两个目录）；面板写/删/导入/切换与 `setPersonaFor` 主动 `resetPersonaCache()`，外部改文件 ≤2s 感知。
+- `PairingService.refresh` 加状态文件 ino+mtime+size 指纹缓存：每条消息 `isActivePairCode` 不再 read+parse+全字段校验；外部改写仍能感知。
+- `QqInputRegistry.register` 的 `prune()` 节流（表过半或 60s 才全表扫；过期项由 `has()` 懒删）。
+- `failureNoticeAt` 超 200 条时清理过期项（长跑不再无界增长）。
+- 面板 `dataSummary` 递归计数改 `withFileTypes`，不再每个文件一次 statSync。
+- `base/store.loadRegistry` 按文件 ino+mtime+size 缓存解析结果（`registryOf()` 不再重复读盘）。
+
+**功能补全**
+- 视觉超时 `vision.timeoutMs` 从死配置接通：`composeVisionSignal(exec.signal, timeoutMs)` 合流（宿主回合信号 + 超时先到者），超时/中止报明确错误；配置说明去掉「暂未生效」。
+- 面板「总览 → 机器人详情」：机器人总体详情（账号 / 连接 / 版本 / 工作区 / 数据根 / 模块 / 任务 / 人格 / 数据类别）+ 自检（数据根、缺失目录、路径一致性、双重 Bot 目录、会话标题服务）。
+  用上原先拉了却从没渲染的 `selfTest` / `pathsCheck`；去掉重复的「运行状态 / 机器人状态」两块 KV。
+- 面板「主人」页收进完整主人名单管理（`PairClaimPanel`：配对码认领 / 批量添加 / 改名 / 移除）；配置表单里重复的主人名单面板移除，并修正旧「连接 Tab」文案。
+- README：配置表补齐 `quoteReply` / `followup*` / `autoSessionTitle` / `personaCompactAfter` / `vision.timeoutMs`；工具数按实际校正（只读 39 / 写 11 / 玩法 7）。
+
+**自检**：新增 `perf-caches`（diag 缓存行为、死中间件、人格 TTL 命中与失效、配对刷新、prune 节流、注册表缓存、视觉超时合流、dataSummary withFileTypes）。
+验证：check 113/113、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.5 — 引用回敬 + 三级面板 + 模块分类
 
 **引用自动回复**：用户引用机器人消息、或引用 @ 机器人产生的消息时，回复以引用形式展示（`message_reference`）。

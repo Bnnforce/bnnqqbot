@@ -21,14 +21,14 @@ DSH 设置 → **Bnn 机器人** 是一个单页控制台，顶部三个一级�
 |---|---|---|
 | **管理** | 连接 | 绑定 QQ 机器人账号（扫码 / 手动 / 已绑定 / 解绑） |
 | | 配置 | 回复行为、访问范围、主人识别、模型与提示词、视觉、附件（保存后重载生效） |
-| | 主人 | 主人名单（配对码 / 手动添加 / 移除）、识别来源与 ★主人 标记 |
+| | 主人 | 主人名单（配对码认领 / 批量添加 / 改名 / 移除）、识别来源与 ★主人 标记（策略在「配置」里改） |
 | | 规则 | 9 条代码门禁（权限/数据/玩法/命令/禁言参数），保存即生效并同步文档 |
 | | 模块 | 启停 / 热挂载 / 安装 / 移除 / 详情；内置按「记忆 / 叙事与状态 / 玩法 / 杂项」归类 |
 | **特色** | 人格 | 人格根与规则目录的真实路径、角色卡与规则列表、在线读写 .md、导入单文件或整包 zip、切换默认/群级人格 |
 | | 玩法 | 群内玩法命令速查 |
 | | 任务 | 定时任务清单、手动执行、改开关与周期 |
 | | 记忆 | 数据浏览：群记忆、小传、黑话、生日、关系、存档、日志 |
-| **总览** | 运行状态 | 运行状态、数据根、模块/任务/人格计数 |
+| **总览** | 机器人详情 | 机器人总体详情（账号 / 连接 / 版本 / 工作区 / 数据根 / 模块 / 任务 / 人格）+ 自检（数据目录、路径一致性、双重 Bot 目录、会话标题服务） |
 | | 日志 | 诊断事件 |
 
 > 官方的绑定卡 / 配置表单 / 命令清单已拆进「管理 → 连接 / 配置」两个子页，不再单独占一个「连接」大 Tab；被我们替代的官方 UI 管理不再重复实现。
@@ -132,19 +132,24 @@ dsh plugin --profile web add dsh-bnnqqbot
 | `requireMention` | true | 群里是否只回 @ / 叫名字 / 追问窗口内的消息（回复判定硬门控；全量放开用 `replyGate: all`） |
 | `replyFormat` | text | 对话格式：text 纯文本 / markdown 卡片 |
 | `mentionReply` | true | 被 @ 时是否 @ 回去 |
+| `quoteReply` | true | 引用回敬：用户引用机器人消息或 @ 机器人的消息时，回复带引用（`message_reference`） |
 | `messageSplit` | true | 长回复是否自动分条 |
 | `messageSplitMax` | 4 | 最多分几条 |
 | `textChunkBytes` | 3500 | 单条上限（UTF-8 字节） |
 | `streaming` | false | 流式输出（仅单聊有效） |
+| `followupEnabled` | true | 免 @ 追问窗口（@ 一次后同群同人可接着聊） |
+| `followupWindowMin` / `followupMaxTurns` | 5 / 2 | 追问窗口时长（分钟）/ 最多续聊轮数 |
+| `autoSessionTitle` | true | 会话标题自动用群名 |
+| `personaCompactAfter` | 0 | 聊满 N 轮后人格卡切压缩版（0 = 不切） |
 | `showToolResults` | true | 是否显示工具调用结果 |
 | `messageHandlingMode` | queue | queue 排队 / interrupt 插话 |
 | `access` | — | 私聊/群/命令的开放、白名单、禁用 |
 | `cwd` | — | 工作目录（Bot 根由其推导） |
 | `provider` / `model` / `preset` | — | 模型路由 |
-| `vision` / `sendFile` | — | 图片识别 / 文件发送开关 |
-| `toolsRead` | true | 注册只读工具（28 个） |
-| `toolsWrite` | true | 注册写工具（8 个，会改数据） |
-| `toolsPlay` | true | 注册玩法工具（6 个） |
+| `vision` / `sendFile` | — | 图片识别（含 `vision.timeoutMs` 视觉调用超时）/ 文件发送开关 |
+| `toolsRead` | true | 注册只读工具（39 个） |
+| `toolsWrite` | true | 注册写工具（11 个，会改数据） |
+| `toolsPlay` | true | 注册玩法工具（7 个） |
 | `modulesEnabled` | true | 是否启用模块系统 |
 | `modulesAutoInstall` | true | 首次启动把插件自带模块装到 Bot/modules |
 | `ownerIds` | — | 主人 OpenID（权限判定依据） |
