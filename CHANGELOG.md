@@ -1,3 +1,23 @@
+### 3.0.5 — 引用回敬 + 三级面板 + 模块分类
+
+**引用自动回复**：用户引用机器人消息、或引用 @ 机器人产生的消息时，回复以引用形式展示（`message_reference`）。
+- 引用索引来源：事件 `message_scene.ext` 的 `msg_idx` / `msg_elements[].msg_idx`（SDK `quoteRef` → `state.quote.refKey`）；
+  机器人自己发的消息不进 quoteRef 的 store，改为发消息时缓存响应 `ext_info.ref_idx`（`msgid-cache`），回复时反查。
+- 引用普通成员的消息不带引用（平台只支持引用机器人消息 / @ 机器人的消息）。
+- 配置开关 `quoteReply`（默认开，面板「配置」可关）。
+- 修复：`quoteRef` 中间件从链尾提前到链首（`messageFilter` 之后），这样 followup / addressee / antiSpoof
+  都能拿到 `state.quote`——之前引用机器人消息永远判断不出来。
+
+**面板重做**：顶部三个一级区（**管理 / 特色 / 总览**），每区一排二级页签（共 11 个）：
+- 管理：连接（只留绑定卡）/ 配置（官方 ConfigPanel 表单单独成页）/ 主人 / 规则 / 模块
+- 特色：人格 / 玩法 / 任务 / 记忆
+- 总览：运行状态 / 日志
+官方「绑定卡 + 配置表单」不再整体塞在一个「连接」Tab；被替代的官方 UI 管理不重复实现。
+模块页内置模块按「记忆 / 叙事与状态 / 玩法 / 杂项 / 其他」归类折叠。
+
+**自检**：`smoke` 增加引用回敬 5 个分支断言；`panel-tabs` 适配三区结构；`config.set` 支持 `quoteReply`。
+验证：check 112/112、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.4 — 修生成类 LLM 调用：system 走 options.system，不再被吞成 EMPTY
 
 **问题**：真机 `/回忆录` 回「这次没写成，等会儿再试。」（默认失败分支）。

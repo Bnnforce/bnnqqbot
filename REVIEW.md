@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.0.5（2026-12-17）
+
+- 引用回敬：reply-style 带 `message_reference`；send-out 透传（只第一条）；发消息时缓存 `ext_info.ref_idx` 反查机器人消息；
+  `quoteRef` 提前到链首修复 followup/addressee 拿不到 `state.quote`；`config.quoteReply` 开关（面板可关，config.set 已放行）。
+- 面板：三区（管理/特色/总览）+ 11 子页；连接页只留绑定卡，配置表单独立子页；内置模块按功能归类。
+- 验证：check 112/112、e2e 22/22、card 21/21、stage 218；真实 LlmRuntime 契约检查保持通过。
+- 发布：3.0.5。
+
 ## 3.0.4（2026-12-17，真机 /回忆录 失败）
 
 - 现象：真机 `/回忆录` 回「这次没写成，等会儿再试。」；生成类（回忆录/日记/群史/小传/主动说话/生活计划）都依赖带 system 的 callText。

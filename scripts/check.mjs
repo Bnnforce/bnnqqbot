@@ -364,6 +364,34 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     const none = call({ rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] }, null);
     if (none.shouldMention !== false) problems.push('普通消息分支异常');
+
+    // ── 引用回敬（message_reference）──
+    // 引用 @ 机器人的消息 → 回复带 messageReference.message_id = 被引用消息的 refKey
+    const quotedAt = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_1', text: '原话' }, force: true,
+    });
+    if (!quotedAt.messageReference || quotedAt.messageReference.message_id !== 'REFIDX_TEST_1') problems.push('引用 @ 消息没带 messageReference');
+    // 引用普通成员消息（非机器人、非 @）→ 不该带引用回敬
+    const quotedPlain = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q2', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_2', text: '别人说的' },
+    });
+    if (quotedPlain.messageReference) problems.push('引用普通成员消息误带 messageReference（平台不支持）');
+    // 引用机器人自己发的消息（发出缓存 ref_idx 反查）→ 带引用回敬
+    const mc = await import(join(ROOT, 'lib/transport/msgid-cache.js'));
+    mc.cacheSentRef('group', 'G-Q3', 'REFIDX_BOT_SENT_1');
+    const quotedBot = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q3', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '我说的' },
+    });
+    if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_BOT_SENT_1') problems.push('引用机器人消息没带 messageReference');
+    // 配置关闭时不给
+    const quotedOff = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
+      senderId: 'U1', config: { quoteReply: false }, quoteState: { refKey: 'REFIDX_TEST_1', text: '原话' }, force: true,
+    });
+    if (quotedOff.messageReference) problems.push('quoteReply=false 没关掉引用回敬');
   } catch (error) {
     problems.push('抛出：' + (error instanceof Error ? error.message : String(error)));
   }
@@ -378,7 +406,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     problems.push('chunker 抛出：' + (error instanceof Error ? error.message : String(error)));
   }
 
-  if (problems.length === 0) pass('smoke', 'reply-style 三分支 + chunker 实调用通过');
+  if (problems.length === 0) pass('smoke', 'reply-style 三分支 + 引用回敬 + chunker 实调用通过');
   else fail('smoke', problems.join(' | '));
 }
 
@@ -1777,22 +1805,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const src = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
     const problems31 = [];
 
-    // ① 必须有 Tab 状态与两个 Tab 按钮
-    if (!/useState\("overview"\)/.test(src)) problems31.push('没有 tab 状态');
-    // 三种形态都接受：tabButton(...) / NAV 导航 / TABS 单页式
-    const isSinglePage = /const TABS = \[/.test(src) || /imqb-tabBtn/.test(src);
+    // ① 必须有页签状态。单页形态：TABS 或 三区结构（SECTIONS/SUBTABS；总览区含 status/运行状态）。
+    if (!/useState\("(overview|status|connect)"/.test(src)) problems31.push('没有 tab 状态');
+    const isSinglePage = /const TABS = \[/.test(src) || /const SUBTABS = \{/.test(src) || /imqb-tabBtn/.test(src);
     const isConsoleNav = /imqb-console-nav/.test(src) || /const NAV = \[/.test(src);
     if (!isSinglePage && !isConsoleNav) {
       if (!/tabButton\("overview"/.test(src)) problems31.push('缺总览 Tab');
       if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
     } else {
-      // 单页 / 导航形态：Tab 定义里必须含总览和记忆
-      if (!/"overview", "总览"/.test(src)) problems31.push('缺总览分区');
+      // 单页 / 导航形态：必须含总览和记忆分区（三区结构里总览=overview 区 / status「运行状态」子页）
+      const hasOverviewDef = /"overview", "总览"/.test(src) || /"status", "运行状态"/.test(src);
+      if (!hasOverviewDef) problems31.push('缺总览分区');
       if (!/"memory", "记忆"/.test(src)) problems31.push('缺记忆分区');
     }
     // ② 两个子系统都要有容器（用 display 切换，保留挂载）
     if (!/display: tab === "memory" \? "" : "none"/.test(src)) problems31.push('记忆区没有显隐控制');
-    if (!/display: tab === "overview" \? "" : "none"/.test(src)) problems31.push('总览区没有显隐控制');
+    if (!/(display: tab === "overview"|display: tab === "status") \? "" : "none"/.test(src)) problems31.push('总览区没有显隐控制');
     // ③ 记忆区必须挂 BnnDataSection
     if (!/BnnDataSection/.test(src)) problems31.push('记忆区没挂数据浏览组件');
 
