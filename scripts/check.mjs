@@ -5232,6 +5232,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (/from ['"](?:\.\.\/)+lib\//.test(src)) problems93.push(rel(ROOT, f) + ' import 了插件 lib/');
       if (/from ['"]@deepseek-ai\//.test(src)) problems93.push(rel(ROOT, f) + ' 直接 import 了宿主 SDK');
     }
+    // ②.5 模块不得再引用已迁走的基础层业务字段（否则运行时静默 null → 功能失效）
+    for (const f of walkMod(j(ROOT, 'modules'))) {
+      const src = rf(f, 'utf8');
+      const m = /(?:ctx\.base|base)\??\.(memoir|people|slang|games|lottery|pairing|chronicle|diary)\b/.exec(src);
+      if (m && !/不依赖 base\.\w+|原 lib\/base|已迁|基础层 kind/.test(src) && !/^\s*(\*|\/\/)/.test(src.slice(Math.max(0, src.lastIndexOf('\n', m.index) + 1), m.index))) {
+        problems93.push(rel(ROOT, f) + ' 仍引用已移除的 base.' + m[1]);
+      }
+    }
     // ④ 真实加载全部模块：工具名/任务/上下文/钩子/能力门面都在
     const ws = mkt(j(os.tmpdir(), 'bnn-s5-'));
     const modRoot = j(ws, 'Bot', 'modules');

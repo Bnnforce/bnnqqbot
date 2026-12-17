@@ -5,14 +5,14 @@
  *   /回忆录 [天数]                 默认 7 天，范围 1-60
  *   read_group_memoir({days?})     给模型的只读工具（生成一段文本，不写盘）
  *
- * 数据归属：基础层 kind「history」（消息存档）+ base.memoir 的清洗/统计函数。
+ * 数据归属：基础层 kind「history」（消息存档）+ 本模块 lib/memoir.mjs 的清洗/统计函数。
  * 模型：走 ctx.base.llm（不直连模型 SDK，也不 import 宿主内部路径）。
  * 兜底：没有模型 / 调模型失败时返回人话，绝不抛裸异常。
  *
  * @module nar-memoir
  */
 import { setCaps } from './lib/caps.mjs';
-import { buildMemoir } from './lib/memoir.mjs';
+import { buildMemoir, cleanRow, computeStats, MAX_SAMPLES, DEFAULT_DAYS } from './lib/memoir.mjs';
 import { makeReadMemoirTool } from './lib/read-memoir.mjs';
 
 /** 默认回看天数（基础层 memoir.DEFAULT_DAYS 缺失时的兜底）。 */
@@ -229,11 +229,10 @@ function buildPrompt(material) {
  */
 function collect(ctx, groupId, days, now = Date.now()) {
   const deps = depsOf(ctx);
-  const core = ctx && ctx.base;
-  const M = core && core.memoir;
+  // 阶段 5：清洗/统计函数随回忆录引擎一起迁到模块 lib/memoir.mjs，不再依赖 base.memoir
+  const M = { cleanRow, computeStats, MAX_SAMPLES };
   const H = kindApiOf(ctx, 'history');
-  if (!deps || !M || typeof M.cleanRow !== 'function' || typeof M.computeStats !== 'function'
-    || !H || typeof H.listHistoryDays !== 'function' || typeof H.readHistoryRows !== 'function') {
+  if (!deps || !H || typeof H.listHistoryDays !== 'function' || typeof H.readHistoryRows !== 'function') {
     return { ok: false, reason: 'no-base' };
   }
 
@@ -304,14 +303,14 @@ export default {
    * @param {object} ctx 模块系统提供的 ctx
    */
   register(ctx) {
-    // 阶段 5：回忆录生成引擎与 read_memoir 工具从基础层迁入模块
+    // 阶段 5：回忆录生成引擎与 read_memoir 工具从基础层迁入模块（清洗/统计/默认天数都在本地引擎）
     setCaps({
       kinds: ctx.base.kinds,
       personaMath: ctx.base.personaMath,
       callText: (p) => ctx.llm.generate(p),
     });
     const memoirTools = [makeReadMemoirTool({ ...ctx.base.deps, logger: ctx.logger })];
-    const defaultDays = DEFAULT_DAYS_FALLBACK;
+    const defaultDays = Number(DEFAULT_DAYS) || DEFAULT_DAYS_FALLBACK;
 
     /**
      * 扫「有消息存档的群」：只有一个群时直接用它。

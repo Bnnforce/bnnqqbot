@@ -1,3 +1,10 @@
+### 3.0.1 — 真机数据回放修复
+
+- 修复 `nar-memoir` 仍读已移除的 `base.memoir`（清洗/统计/默认天数）导致 `/回忆录` 与 `read_group_memoir` 恒报「基础层还没就绪」：改用模块内 `lib/memoir.mjs` 的 `cleanRow`/`computeStats`/`MAX_SAMPLES`/`DEFAULT_DAYS`。
+- 自检 `stage5-migration` 增加防回归：模块不得再引用已移除的 `base.memoir/people/slang/games/lottery/pairing/chronicle/diary`。
+- 真机数据回放（复制真实 `Bot/` 到临时工作区）：26 模块 0 失败；群史/日记/小传/记忆/黑话/关系/生日/生活流/情绪/积分/抽签/掷骰 均读到真实数据；回忆录在无模型时给出明确提示。
+- `node scripts/check.mjs` 112/112；e2e 22/22；card 21/21；阶段单测全过。
+
 ### 3.0.0 — 框架化 v3：插件瘦身为基本框架 + 模块系统 API 扩容 + 权限链路完善
 
 **方向**（主人给定）：① 主人识别优化（UI 可配）② 人格规则代码化（可调门禁）③ 插件只做基本框架（SDK 接入/收发门禁/通用基础能力/模块系统），特色功能由模块实现，模块 API 能力范围做大。

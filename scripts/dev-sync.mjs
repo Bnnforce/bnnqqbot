@@ -139,12 +139,18 @@ function syncInto(target) {
     console.error('dev-sync: ⚠️ 目标目录缺 lib/modules/mount.js —— 版本不同步？');
   }
 
-  // 清理已从源码删除的文件（只删 lib/modules 下我们控制的）
+  // 清理已从源码删除的文件（只删 lib/modules 下我们控制的）。
+  // ⚠️ rel 已带 entry 前缀（walk 以 entry 为 base），必须 join(target, rel)；
+  //    曾经写成 join(tgt, rel) 变成 <target>/lib/lib/... —— 永远清不掉旧文件，
+  //    阶段 5 删掉的 lib/life-sim、lib/roam、lib/mood、旧基础工具会残留在安装目录。
   for (const entry of ['lib', 'modules']) {
     const tgt = join(target, entry);
     if (!existsSync(tgt)) continue;
     for (const rel of walk(tgt, entry, [])) {
-      if (!existsSync(join(ROOT, rel))) { rmSync(join(tgt, rel), { force: true }); copied += 1; }
+      if (existsSync(join(ROOT, rel))) continue;
+      // 保留用户数据（Bot/modules 的 _state.json 等不在插件安装目录，但 modules 下可能有 .bak/prop 留档）
+      if (/\.bak|_state\.json$|module\.prop\.bak-/.test(rel)) continue;
+      try { rmSync(join(target, rel), { force: true }); copied += 1; } catch { /* ignore */ }
     }
   }
   lastResult = { copied, skipped, target };
