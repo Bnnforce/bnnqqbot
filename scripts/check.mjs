@@ -5430,6 +5430,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/cachedBytes/.test(diagSrc)) problems113.push('diag 没有文件大小缓存');
     if (/existsSync\(LOG_PATH\)/.test(diagSrc)) problems113.push('diag 仍在每次调用 existsSync');
     if (!/writesSinceStat/.test(diagSrc)) problems113.push('diag 没有周期性重 stat');
+    const ac113 = rf(j(ROOT, 'lib/runtime/account-service.js'), 'utf8');
+    if (!/ACCESS_SIG_CHECK_MS/.test(ac113) || !/sigAt/.test(ac113)) problems113.push('access 指纹检查没有节流');
     // 行为：连续写入不抛错，readDiag 能读到最后一条
     {
       const { diag, readDiag } = await import(j(ROOT, 'lib/transport/diag.js'));
@@ -5450,6 +5452,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ③ 人格 mtimeKey 缓存 + 面板写入失效
     const psSrc = rf(j(ROOT, 'lib/persona/source.js'), 'utf8');
     if (!/MTIME_CACHE/.test(psSrc) || !/MTIME_TTL_MS/.test(psSrc)) problems113.push('人格 mtimeKey 没有 TTL 缓存');
+    if (!/RESOLVE_CACHE/.test(psSrc)) problems113.push('resolvePersona 没有 TTL 缓存');
     if (!/function resetPersonaCache\(\)[\s\S]{0,80}MTIME_CACHE\.clear\(\)/.test(psSrc)) problems113.push('resetPersonaCache 没清 mtime 缓存');
     const uiPSrc = rf(j(ROOT, 'lib/ui/persona.js'), 'utf8');
     if (!/resetPersonaCache\(\)/.test(uiPSrc)) problems113.push('面板写人格后没清缓存');
@@ -5543,7 +5546,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const svcSrc = rf(j(ROOT, 'lib/ui/service.js'), 'utf8');
     if (!/readdirSync\(d, \{ withFileTypes: true \}\)/.test(svcSrc)) problems113.push('dataSummary 没改用 withFileTypes');
 
-    if (problems113.length === 0) pass('perf-caches', 'diag/中间件/人格/配对/入站登记/注册表缓存 + 视觉超时接通');
+    if (problems113.length === 0) pass('perf-caches', 'diag/中间件/人格/配对/入站登记/注册表/访问配置缓存 + 视觉超时接通');
     else fail('perf-caches', problems113.slice(0, 3).join(' | '));
   } catch (error) {
     fail('perf-caches', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));

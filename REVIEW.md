@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.0.7（2026-12-18）
+
+- 性能：resolvePersona TTL（0.016ms/轮热路径）、access 指纹检查节流（1.5s）。
+- 自检：perf-caches 补 access 节流 / resolvePersona TTL 断言；113/113 全过。
+- 发布：3.0.7。
+
 ## 3.0.6（2026-12-18）
 
 - 性能：diag 大小缓存、去死 envelopeFormatter、人格 mtime TTL + 写失效、配对状态指纹缓存、入站登记 prune 节流、failureNotice 清理、dataSummary withFileTypes、loadRegistry 指纹缓存。

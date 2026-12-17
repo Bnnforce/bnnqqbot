@@ -1,3 +1,10 @@
+### 3.0.7 — 人格解析 / 访问配置热路径再省两次 fs
+
+- `resolvePersona` 加 2s TTL 缓存：每轮 prompt 组装不再读 `persona-config.json` + 3 次 `existsSync`；与 `mtimeKey` 共用 `resetPersonaCache()`（面板写/删/导入/切换、`setPersonaFor` 立即清）。实测人格热路径 **0.93ms → 0.016ms/轮**。
+- `currentAccess()` 的配置文件指纹检查节流到 1.5s 一次（原来每条消息一次 `statSync`）；面板保存走 `syncConfigAccess` 仍立即失效，外部改 `cordis.patch.yml` ≤1.5s 感知。
+- `perf-caches` 自检补两条断言（access 指纹节流 / resolvePersona TTL）。
+- 验证：check 113/113、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.6 — 性能优化 + 功能补全（自扫自决）
 
 **性能（热路径，自检守门）**
