@@ -173,6 +173,8 @@ export default {
         },
         required: ['user_id', 'hand'],
       },
+      // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
+      gate: 'play',
       run: async (args) => {
         const userKey = String(args?.user_id ?? '');
         if (!userKey) return { ok: false, error: '缺 user_id' };

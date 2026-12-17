@@ -21,6 +21,9 @@
  *
  * @module mem-memory
  */
+import { setCaps, readMemory, appendMemory } from './lib/caps.mjs';
+import { makeReadMemoryTool } from './lib/read-memory.mjs';
+import { makeWriteMemoryTool } from './lib/write-memory.mjs';
 
 /** 读记忆时最多取多少字（基础层上限 6000） */
 const READ_MAX_CHARS = 6000;
@@ -117,6 +120,13 @@ export default {
   register(ctx) {
     /** 基础层（数据 / 权限都在这里） */
     const base = ctx.base;
+    // 阶段 5：群记忆读写工具从基础层迁入模块，能力由 ctx.base 注入
+    setCaps({
+      kinds: base && base.kinds, valid: base && base.valid, dataPolicy: base && base.dataPolicy,
+      actor: base && base.actor, registry: base && base.registry,
+    });
+    const toolDeps = { ...base.deps, logger: ctx.logger };
+    const memoryTools = [makeReadMemoryTool(toolDeps), makeWriteMemoryTool(toolDeps)];
     /** 群记忆数据接口（基础层 kinds.memory） */
     const memoryKinds = base && base.kinds ? base.kinds.memory : null;
     /** 基础层 deps（{paths, registry, config}），kinds 读写都要它 */
@@ -278,6 +288,9 @@ export default {
         }
       },
     });
+
+    /* ── 迁移工具：read_memory / write_memory（旧工具名保持不变） ── */
+    for (const t of memoryTools) ctx.tool(t);
 
     /* ── 提示段：告诉模型有群记忆这回事 ── */
     ctx.prompt({

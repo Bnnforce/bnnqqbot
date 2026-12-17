@@ -4,11 +4,10 @@
  * 规则：每人每天一次，签由「日期键 + openid」做种子固定 —— 重刷也是同一支签。
  * 积分按签的分档给（points.js 的 fortunePoints 表，期望值 2.625）。
  *
- * 用既有实现：
- *   drawFortune / fortuneDateKey  → ../../lib/base/games.js
- *   createPointsStore / fromFortune → ../../lib/base/points.js（管每日一次与积分）
+ * 抽签纯逻辑在本模块 lib/fortune.mjs（原 lib/base/games.js 抽签段）；
+ * 积分/每日一次由 ctx.base.points（fromFortune）管。
  */
-// 能力全部由 ctx.base 提供：模块装在 Bot/modules 下，不能 import 插件包里的路径
+import { drawFortune, fortuneDateKey } from './lib/fortune.mjs';
 
 export default {
   id: 'play-fortune',
@@ -16,7 +15,6 @@ export default {
   version: '1.0.0',
 
   register(ctx) {
-    const g = ctx.base.games;
     const p = ctx.base.points;
     // 积分目录必须用注册表解析出的 content/points ——
     // points.js 的 dataRoot 是「账户文件所在目录」，不是数据根；
@@ -26,8 +24,8 @@ export default {
 
     /** 抽一次，返回可读文案 */
     async function drawOnce({ userId, userName, groupId }) {
-      const dateKey = g.fortuneDateKey(Date.now());
-      const drawn = g.drawFortune({ seed: dateKey + '|' + userId });
+      const dateKey = fortuneDateKey(Date.now());
+      const drawn = drawFortune({ seed: dateKey + '|' + userId });
       let r;
       try {
         r = await p.fromFortune(store(), { openid: userId, score: drawn.score, dateKey, name: userName });
@@ -69,6 +67,8 @@ export default {
         user_id: { type: 'string', required: true, description: '要抽签的群友 OpenID' },
         name: { type: 'string', description: '群友昵称，可选' },
       },
+      // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
+      gate: 'play',
       async run({ user_id, name }) {
         if (!user_id) return { ok: false, error: '缺少 user_id' };
         const text = await drawOnce({ userId: String(user_id), userName: String(name || ''), groupId: '' });

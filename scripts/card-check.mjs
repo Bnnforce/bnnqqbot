@@ -16,7 +16,12 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
 
 (async () => {
   console.log('════ 卡片发送链路 ════\n');
-  const { buildCard, sendCard } = await import(NEW + 'lib/roam/card.mjs');
+  // 卡片的组装/去重/降级在 misc-roam 模块；发送能力（官方卡片/正文）由基础层注入
+  const { buildCard, sendCard } = await import(NEW + 'modules/misc-roam/lib/card.mjs');
+  const { setCaps } = await import(NEW + 'modules/misc-roam/lib/caps.mjs');
+  const { sendCardMessage } = await import(NEW + 'lib/transport/card-out.js');
+  const { sendOutgoing } = await import(NEW + 'lib/transport/send-out.js');
+  setCaps({ sendCardMessage, sendOutgoing, groupActivity: {} });
 
   // ── ① buildCard 产物合规 ──
   console.log('① buildCard');
@@ -38,7 +43,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
   console.log('\n② sendCard（mock bot）');
   const sent = [];
   const fakeBot = { send: async (o) => { sent.push(o); return { ok: true }; } };
-  const target = { scope: 'group', targetId: 'D227D378030BB321215B8526BE90F513', msgId: 'msg-1' };
+  const target = { scope: 'group', targetId: 'FEDCBA9876543210FEDCBA9876543210', msgId: 'msg-1' };
   const r1 = await sendCard(null, { bot: fakeBot, target, gid: target.targetId }, built.card);
   ok('发送成功', r1.ok === true, r1.reason || '');
   ok('bot.send 被调用', sent.length === 1, '调了 ' + sent.length + ' 次');
@@ -67,7 +72,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
 
   // ── ④ 不同群不互相影响 ──
   console.log('\n④ 不同群互不影响');
-  const otherTarget = { scope: 'group', targetId: '688E3805510AD91D9276932A301A9747', msgId: 'msg-2' };
+  const otherTarget = { scope: 'group', targetId: '0123456789ABCDEF0123456789ABCDEF', msgId: 'msg-2' };
   const r3 = await sendCard(null, { bot: fakeBot, target: otherTarget, gid: otherTarget.targetId }, built.card);
   ok('另一个群能正常发', r3.ok === true && sent.length === 2, r3.reason || '');
 

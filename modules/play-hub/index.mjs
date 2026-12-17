@@ -150,7 +150,7 @@ export default {
       description: '随机发一张图库里的图',
       async run(c) {
         // 图库：数据根/images/。插件不内置图片（版权与体积考虑），用户自己放。
-        const path = ctx.base.lottery?.pickImage ? ctx.base.lottery.pickImage(ctx.base.deps) : null;
+        const path = ctx.base.media?.pickImage ? ctx.base.media.pickImage(ctx.base.deps) : null;
         if (!path) {
           const dir = ctx.base.deps?.paths?.imageRoot || (ctx.base.dataRoot + '/images');
           return '图库还是空的。把图片放到 ' + dir + ' 下就能用了（jpg/png/webp/gif）。';

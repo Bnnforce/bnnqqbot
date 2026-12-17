@@ -17,20 +17,40 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
   console.log('① turn-meta（本轮元信息）');
   const { turnMetaText } = await import(NEW + '/lib/prompt/turn-meta.js');
   const tm = turnMetaText({
-    scope: 'group', senderName: 'Bnnforce', senderId: '8648A8EF',
+    scope: 'group', senderName: 'Bnnforce', senderId: 'OWNER001',
     mentioned: true, at: Date.now() - 120000, now: Date.now(),
   });
   ok('包含来源', tm.includes('QQ 群聊'));
   ok('包含发送者', tm.includes('Bnnforce'));
   ok('包含@标记', tm.includes('@ 了你'));
   ok('包含时间', /时间：\d{2}:\d{2}/.test(tm));
+  // 主人标记：只有 isOwner=true 才出现，且在第一行
+  const tmOwner = turnMetaText({
+    scope: 'group', senderName: 'Bnnforce', senderId: 'OWNER001',
+    mentioned: true, at: Date.now() - 120000, now: Date.now(), isOwner: true,
+  });
+  ok('主人消息带★主人', tmOwner.split('\n')[0] === '★主人');
+  ok('非主人不带标记', !tm.includes('★主人'));
+  // 门禁摘要：与代码门禁同源；规则关闭时消失
+  const { buildRulesText } = await import(NEW + '/lib/prompt/rules.js');
+  const gateOn = buildRulesText('smart', true, undefined);
+  ok('提示词带门禁摘要', /当前门禁/.test(gateOn) && /仅主人/.test(gateOn));
+  const gateOff = buildRulesText('smart', true, { 'prompt.gateNotice': false });
+  ok('关闭注入后无门禁摘要', !/当前门禁/.test(gateOff) && /沉默怎么说/.test(gateOff));
 
   // ── ② 情感链路：读→漂移→写→读回 ──
   console.log('\n② 情感链路（读→漂移→写→读回）');
   const reg = await import(NEW + '/lib/base/registry.js');
   const registry = reg.loadRegistry({ registry: dataRoot + '/_registry.json' }).registry;
   const deps = { dataRoot, registry, paths: { userData: dataRoot } };
-  const en = await import(NEW + '/lib/mood/engine.js');
+  // 情绪引擎已迁到 nar-mood 模块：用真实基础层能力注入后再跑行为断言
+  const en = await import(NEW + '/modules/nar-mood/lib/engine.mjs');
+  const { setCaps: setMoodCaps } = await import(NEW + '/modules/nar-mood/lib/caps.mjs');
+  const moodKinds = await import(NEW + '/lib/base/kinds/mood.js');
+  const personaMath = await import(NEW + '/lib/base/persona.js');
+  const ioRead = await import(NEW + '/lib/base/io/read.js');
+  const ioWrite = await import(NEW + '/lib/base/io/write.js');
+  setMoodCaps({ kinds: { mood: moodKinds }, personaMath, io: { read: ioRead, write: ioWrite }, diag: () => {} });
   const { readMoodAxes, writeMoodAxes } = await import(NEW + '/lib/base/kinds/mood.js');
 
   const snapshot = readMoodAxes(deps);
@@ -70,12 +90,15 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
     const logger2 = { debug() {}, info() {}, warn() {}, error() {} };
     const sender2 = { sendMarkdown: async () => ({ ok: true }), openStream: () => ({ update() {}, close() {} }) };
     const sid = 'e2e-stream';
-    const peer = '688E3805510AD91D9276932A301A9747';
+    const peer = '0123456789ABCDEF0123456789ABCDEF';
     const mgr = {
       findBySessionId: (id) => (id === sid ? { sessionId: sid, replyTarget: { scope: 'group', targetId: peer, msgId: 'm1' } } : undefined),
     };
     const h = mod.createOutboundHandler(mgr, sender2, { showToolResults: false, proactiveDelivery: { externalTurns: 'c2c' } }, logger2, undefined, undefined, undefined);
-    h.setMoodEngine(en, deps);
+    // 轮末钩子：与 nar-mood 的 ctx.onTurnEnd 同语义（调引擎做情绪漂移）
+    h.setTurnEndSource(() => [{
+      fn: async (p) => { en.recordTurnMood(deps, { peerId: String(p.targetId || ''), sessionId: String(p.sessionId || ''), herText: String(p.herText || ''), userText: String(p.userText || ''), latencyMs: p.latencyMs, now: p.now }); },
+    }]);
     h.routeSessionEvent({ header: { id: sid } }, { type: 'turn/start', data: { turn: 1 } });
     h.routeStreamFrame(sid, { attemptId: 'a1', kind: 'text-delta', text: '好累啊，跑了一整天，整个人都软了' });
     h.routeSessionEvent({ header: { id: sid } }, { type: 'turn/end', data: { turn: 1 } });
@@ -100,7 +123,7 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
   ok('非法配置被拒绝', rejected === 3, rejected + '/3');
 
   // ── ⑤ 工具链路 ──
-  console.log('\n⑤ 工具链路（37 个工具 execute+render）');
+  console.log('\n⑤ 工具链路（基础工具 execute+render）');
   const tools = await import(NEW + '/lib/base/tools/index.js');
   const regMod = await import(NEW + '/lib/base/tools/register.js');
   const fd = new Proxy({}, { get: () => (() => ({})) });

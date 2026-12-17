@@ -11,6 +11,9 @@
  *
  * @module nar-memoir
  */
+import { setCaps } from './lib/caps.mjs';
+import { buildMemoir } from './lib/memoir.mjs';
+import { makeReadMemoirTool } from './lib/read-memoir.mjs';
 
 /** 默认回看天数（基础层 memoir.DEFAULT_DAYS 缺失时的兜底）。 */
 const DEFAULT_DAYS_FALLBACK = 7;
@@ -301,9 +304,14 @@ export default {
    * @param {object} ctx 模块系统提供的 ctx
    */
   register(ctx) {
-    /** 基础层回忆录命名空间（默认天数等）。 */
-    const memoirNs = (ctx.base && ctx.base.memoir) || {};
-    const defaultDays = Number(memoirNs.DEFAULT_DAYS) || DEFAULT_DAYS_FALLBACK;
+    // 阶段 5：回忆录生成引擎与 read_memoir 工具从基础层迁入模块
+    setCaps({
+      kinds: ctx.base.kinds,
+      personaMath: ctx.base.personaMath,
+      callText: (p) => ctx.llm.generate(p),
+    });
+    const memoirTools = [makeReadMemoirTool({ ...ctx.base.deps, logger: ctx.logger })];
+    const defaultDays = DEFAULT_DAYS_FALLBACK;
 
     /**
      * 扫「有消息存档的群」：只有一个群时直接用它。
@@ -402,6 +410,9 @@ export default {
         };
       },
     });
+
+    /* ── 迁移工具：read_memoir（旧工具名保持不变） ── */
+    for (const t of memoirTools) ctx.tool(t);
 
     /* ── 提示段 ── */
     ctx.prompt({

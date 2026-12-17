@@ -1,3 +1,21 @@
+### 3.0.0 — 框架化 v3：插件瘦身为基本框架 + 模块系统 API 扩容 + 权限链路完善
+
+**方向**（主人给定）：① 主人识别优化（UI 可配）② 人格规则代码化（可调门禁）③ 插件只做基本框架（SDK 接入/收发门禁/通用基础能力/模块系统），特色功能由模块实现，模块 API 能力范围做大。
+
+**阶段 1–4**（详见 docs/阶段3报告.md、docs/阶段4报告.md）：
+- qq-api 结构化错误透传（code/httpStatus/bizCode/bizMessage/hint）、禁言 RFC3339、管理员能力预检（member_role + admin_permissions）。
+- 管理工具改造（mute/recall/join/menu/bot_state/user_info）+ 主人门禁（真实调用者，不信模型传参）+ 撤回默认锚点。
+- 主人识别优化：策略可配（ownerIds + 面板名单，source=merge/config/members）、面板增删主人、★主人标记注入、getLastMsgId/工具分类/提示接线。
+- 人格规则代码化：9 条结构化规则（gates.owner/admin/data/play/command、mute/recall 参数、gateNotice）、代码强制门禁、UI「规则」Tab、门禁文档自动同步。
+
+**阶段 5**（详见 docs/阶段5报告.md）：
+- 特色引擎全部迁入模块 `modules/<id>/lib/`：生活模拟/情绪/漫游/群史/日记/回忆录/小传/黑话/结缘/抽卡/抽签；基础层删除 `lib/life-sim`、`lib/roam`、`lib/mood`、`lib/base/{games,lottery,pairing,chronicle,diary,memoir,people,slang}` 等。
+- 工具名/数据路径/命令全部保持兼容：57 个工具（基础 17 + 模块 40）、11 个模块任务；旧工具 `read_mood` `read_roam` `bili_watch` `read_life` 等由模块注册。
+- 模块 API 扩容：`ctx.provide/require`、`ctx.turnContext`、`ctx.onTurnEnd`、`ctx.llm`、`ctx.card`、`ctx.rules/canManage/isOwner`、`ctx.defineConfig/config/saveConfig`（面板自动表单）、模块工具 `gate`（owner/self/play）+ `callCtx.actor`、`output.render`、`base.media/personaMath/speakBudget/groupActivity/actor`。
+- 基础层解耦：prompt 不再写死情绪/生活段（模块 turnContext 注册）；outbound 用模块轮末钩子；`base.lifeSim/mood/bilibili/onThisDay` 为能力门面（模块未启用时为 null）。
+- 内置模块升级改为整树同步（含 `lib/`）并清理旧代码文件；新增 `mem-events`、`nar-mood` 两个内置模块（26 个内置模块）。
+- 自检 112 项全过（新增 `stage5-migration`；`bot-modules-sync` 全量比对）；e2e 22/22、card 21/21；阶段单测全过；文档同步（README/ARCHITECTURE/模块开发指南/生活模拟/全链路验证）。
+
 ### 2.4.1 — 生活心跳先推进生活：30 分钟短活动块不再整段漏掉
 
 **问题**：`life-stream` 每小时跑一次，计划允许 30 分钟的短活动块 —— 短块可能整段落在两次推进之间，
@@ -268,7 +286,7 @@ B站 CDN 支持 `@480w_270h_1c.jpg` 后缀压缩 —— 加上后 **948KB → 28
 
 **线上现象（10:46）**：
 - 群里只看到文字，**B 站卡片一次都没出现**
-- 一条消息里出现 `<qqbot-at-user id="8648A8EF..." /> 头发画不好？` —— 原始标签原样显示
+- 一条消息里出现 `<qqbot-at-user id="OWNER001..." /> 头发画不好？` —— 原始标签原样显示
 - 模型把视频简介整段复读（4 条消息 524 字节）
 
 **根因（三个独立 bug）**
@@ -519,7 +537,7 @@ applyRelation / refreshDerived），但**一个都没接线**。`state/mood-axes
 
 ### 2.2.4 — 删掉 qqbot 会话后机器人不再回话（活体校验失效 + 无自愈）
 
-**现象**：在 DSH 侧栏删掉「Bnn的猫群喵」会话，然后群里 @ 她 —— 没重建、没回复。
+**现象**：在 DSH 侧栏删掉「示例群」会话，然后群里 @ 她 —— 没重建、没回复。
 diag 里是：
 ```
 inbound.fail stage=followup

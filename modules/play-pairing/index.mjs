@@ -4,7 +4,9 @@
  * 规则：每天可结缘一次，从群成员里抽一个人，按档位给缘分分与判词。
  * 候选人来自成员台账（基础层管道自动维护），不含自己和机器人。
  */
-// 能力由 ctx.base.pairing 提供
+import { setCaps } from './lib/caps.mjs';
+import { drawPairing, TIERS } from './lib/pairing.mjs';
+import { makeReadPairingTool } from './lib/read-pairing.mjs';
 
 export default {
   id: 'play-pairing',
@@ -12,6 +14,15 @@ export default {
   version: '1.0.0',
 
   register(ctx) {
+    // 阶段 5：结缘引擎与 read_pairing 工具从基础层迁入模块
+    setCaps({
+      kinds: ctx.base.kinds,
+      points: ctx.base.points,
+      personaMath: ctx.base.personaMath,
+      valid: ctx.base.valid,
+    });
+    const pairingTools = [makeReadPairingTool({ ...ctx.base.deps, logger: ctx.logger })];
+
     /** 从成员台账取候选（排除自己和最近重复的人由 base 处理） */
     function candidatesOf(groupId, selfId) {
       try {
@@ -29,7 +40,7 @@ export default {
     async function once({ userId, userName, groupId }) {
       if (!groupId) return '结缘只能在群里用。';
       const pool = candidatesOf(groupId, userId);
-      const r = await ctx.base.pairing.drawPairing(ctx.base.deps, {
+      const r = await drawPairing(ctx.base.deps, {
         groupId,
         fromUser: userId,
         candidates: pool,
@@ -74,6 +85,8 @@ export default {
         user_id: { type: 'string', required: true, description: '发起结缘的群友 OpenID' },
         group_id: { type: 'string', required: true, description: '群 OpenID' },
       },
+      // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
+      gate: 'play',
       async run({ user_id, group_id }) {
         if (!user_id || !group_id) return { ok: false, error: '缺少 user_id 或 group_id' };
         const text = await once({ userId: String(user_id), groupId: String(group_id) });
@@ -81,6 +94,9 @@ export default {
       },
     });
 
-    ctx.prompt({ name: 'play-pairing-rules', text: '群里有 /结缘：每天一次，从群成员里抽一位算缘分，档位共 ' + ctx.base.pairing.TIERS.length + ' 种。' });
+    /* ── 迁移工具：read_pairing ── */
+    for (const t of pairingTools) ctx.tool(t);
+
+    ctx.prompt({ name: 'play-pairing-rules', text: '群里有 /结缘：每天一次，从群成员里抽一位算缘分，档位共 ' + TIERS.length + ' 种。' });
   },
 };

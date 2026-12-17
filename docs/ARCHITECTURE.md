@@ -34,7 +34,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 
 | 目录 | 能力 |
 |---|---|
-`base/kinds/` | 数据种类：memory / people / slang / birthday / relations / life / diary / chronicle / memoir / roam |
+`base/kinds/` | 数据种类（唯一读写入口）：memory / people / slang / birthday / relations / life / diary / chronicle / roam / mood / taste / events / members / history / points |
 `base/scenario/` | 场景系统（她在哪、身边有谁），纯函数可复现 |
 `base/overlay/` | 人格卡压缩（22KB → 1.2KB 身份提醒） |
 `base/llm.js` | **统一 LLM 入口**（`callText` / `resolveRoute`） |
@@ -46,18 +46,21 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 `prompt/` | 系统提示词装配（规则 / 人格 / 工具指引 / 背景） |
 
 `base/index.js` 暴露的 `api` 是模块的唯一入口 —— **模块不直接读文件、不直接调 LLM、不自己判权限**。
+特色能力（生活模拟、漫游、情绪、叙事、记忆、玩法）的引擎实现都在 `modules/<id>/lib/` 里，
+基础层只保留通用能力与能力门面（`base.lifeSim` / `base.mood` / `base.bilibili` 通过 `ctx.provide` 注册，模块未启用时为 null）。
 
-### modules —— 能力（24 个）
+### modules —— 能力（26 个）
 
 | 前缀 | 含义 | 数量 |
 |---|---|---|
-`mem-` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格 | 8 |
-`nar-` | 叙事：群史/日记/生活模拟/回忆录 | 4 |
+`mem-` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格/人生事件 | 9 |
+`nar-` | 叙事：群史/日记/生活模拟/回忆录/情绪与人格状态 | 5 |
 `play-` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历 | 8 |
 `misc-` | 杂项：主动逛 B 站 / 周报 / 自检 | 3 |
 `example-` | 模板 | 1 |
 
-每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on` 注册能力。
+每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on/provide/turnContext/onTurnEnd/defineConfig` 注册能力。
+模块内的引擎/工具实现放在 `modules/<id>/lib/`，经 `lib/caps.mjs` 注入 `ctx.base` 能力，**不 import 插件 lib/**。
 
 ## 三、数据流
 
@@ -82,26 +85,33 @@ QQ 平台
   → createArchiveOnMessage（存 content/history/）
   → createMemberTouchOnMessage（更新成员台账）
 
-定时任务 →
-  chronicle  每天   汇总昨天 → content/chronicle/
-  diary      每天   模型写日记 → content/diary/
-  life       每6h   按小时统计 → content/life/
-  life-stream 每小时 推进生活流 → content/life/ + 计划/情绪
-  life-heartbeat 每10分钟 生活事件驱动冒泡 → promptAgent
+定时任务（特色任务随模块迁移；模块停用则任务不注册）→
+  nar-chronicle/chronicle  每天   汇总昨天 → content/chronicle/
+  nar-diary/diary          每天   模型写日记 → content/diary/
+  nar-life/life            每6h   按小时统计 → content/life/
+  nar-life/life-stream     每小时 推进生活流 → content/life/ + 计划/情绪
+  nar-life/life-heartbeat  每10分钟 生活事件驱动冒泡 → promptAgent
+  nar-mood/mood_refresh    每小时 情绪轴时间回归 → state/mood-axes.json
+  mem-birthday/birthday-auto、mem-relation/relation-dims、misc-roam/roam-scheduler、misc-weekly/weekly-report
+  框架任务（基础层）：memory_gc、storage_scan
 ```
 
 ## 四、能力归属速查
 
 | 能力 | 层 | 入口 |
 |---|---|---|
-| 记忆读取 | base/kinds | 36 个工具 + `mem-*` 命令 |
-| 记忆写入 | base/kinds | `write_*` 工具 |
-| 人格 | persona/ + overlay/ | `mem-persona` 命令 + `personaCard` |
-| 场景 | base/scenario + base/life-sim | 生活模拟（生活设定/计划/生活流） |
-| LLM 调用 | base/llm.js | `callText` / `base.generateText` |
-| 权限 | base/policy.js | `policy.isOwner` |
+| 记忆读取 | modules/mem-* + kinds | `read_memory` `read_people` `read_slang` `read_birthday` `read_relation` `read_memory` 等工具 + `/记忆` `/小传` 命令 |
+| 记忆写入 | modules/mem-* + kinds | `write_memory` `write_people_memo` `write_birthday_*` `write_event` 等工具（主人门禁） |
+| 人格 | persona/ + overlay/ | `mem-persona` 命令 + `set_persona` 工具 + `personaCard` |
+| 场景 | base/scenario | 场景系统（她在哪、身边有谁） |
+| LLM 调用 | base/llm.js + ctx.llm | `callText` / `base.generateText` / 模块 `ctx.llm.generate` |
+| 权限 | base/policy.js + rules | `policy.isOwner` / `base.canManage` / `ctx.canManage` / `ctx.isOwner` |
 | 定时任务 | base/scheduler.js | `ctx.task()` → 自动注册 |
-| 生活模拟 | modules/nar-life + base/life-sim | `life-stream` / `life-heartbeat` 任务 + `/生活流` `/生活计划` `/主动` + `read_her_life` `read_life_detail` `fire_proactive` |
+| 生活模拟 | modules/nar-life | `life-stream` / `life-heartbeat` / `life` 任务 + `/生活流` `/生活计划` `/主动` + `read_her_life` `read_life_detail` `read_life` `fire_proactive`；`ctx.provide('life.sim')` |
+| 情绪 | modules/nar-mood | `mood_refresh` 任务 + `qqbot:mood` 轮上下文 + 轮末漂移钩子 + `read_mood`；`ctx.provide('mood.engine')` |
+| 漫游 / B站 | modules/misc-roam | `roam-scheduler` 任务 + `/看` 等命令 + `bili_watch` `read_roam`；`ctx.provide('bilibili')` |
+| 叙事 | modules/nar-chronicle / nar-diary / nar-memoir | 各自任务 + `/群史` `/日记` `/回忆录` + `read_group_*` / `read_*` 工具 |
+| 玩法 | modules/play-* | 各自命令/工具/按钮；积分走 `base.points` 与 `base.ledger` |
 | 群管理 | base/tools | `qqbot_*` 工具 |
 
 ## 五、扩展一个新模块
@@ -130,12 +140,14 @@ export default {
 **三条规矩**：
 
 1. 数据读写走 `ctx.base.kinds` / `ctx.data`，**不自己拼路径造格式**
-2. LLM 走 `ctx.base.generateText`，**不自己 require SDK**
-3. 权限走 `ctx.base.policy.isOwner`，**不自己解析 ownerIds**
+2. LLM 走 `ctx.llm.generate`（或 `ctx.base.generateText`），**不自己 require SDK**
+3. 权限走 `ctx.isOwner` / `ctx.canManage`，**不自己解析 ownerIds**
+4. 模块内的引擎实现放 `modules/<id>/lib/`，经 `caps.mjs` 注入能力；**不 import 插件 lib/**
+5. 需要跨模块能力用 `ctx.provide` / `ctx.require`；需要每轮状态用 `ctx.turnContext`；轮末统计用 `ctx.onTurnEnd`；可配置项用 `ctx.defineConfig`
 
 ## 六、自检体系
 
-`node scripts/check.mjs` —— **81 项**，全部是行为断言不是字符串存在性检查。
+`node scripts/check.mjs` —— **111 项**，全部是行为断言不是字符串存在性检查。
 
 重点几项：
 
@@ -198,7 +210,7 @@ export default {
 ## 九、给合作开发的建议
 
 1. **先读第七节** —— 五类坑都是真实踩过的
-2. **改代码后跑 `node scripts/check.mjs`** —— 81 项，几秒出结果
+2. **改代码后跑 `node scripts/check.mjs`** —— 111 项，几秒出结果
 3. **改完 `node scripts/dev-sync.mjs` 再重启** —— 插件 JS 不热重载
 4. **新增能力优先做成 module** —— 不要往 base 里塞业务逻辑
 5. **base 加字段要同时加 `base-paths` 白名单** —— 否则模块引用会静默失败

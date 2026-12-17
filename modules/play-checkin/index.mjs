@@ -148,6 +148,8 @@ export default {
         user_id: { type: 'string', required: true, description: '签到的群友 openid' },
         group_id: { type: 'string', description: '群 openid（不填按用户维度记）' },
       },
+      // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
+      gate: 'play',
       async run(args) {
         const uid = String(args?.user_id ?? '');
         if (!uid) return { ok: false, error: '缺 user_id' };

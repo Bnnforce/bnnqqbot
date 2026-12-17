@@ -14,6 +14,9 @@
  *
  * @module nar-chronicle
  */
+import { setCaps, readChronicle } from './lib/caps.mjs';
+import { refreshGroup, buildSessions, buildNarrativePrompt } from './lib/generate.mjs';
+import { makeReadChronicleTool } from './lib/read-chronicle.mjs';
 
 /** 最近场次：命令默认看几场。 */
 const DEFAULT_RECENT = 5;
@@ -169,6 +172,15 @@ export default {
    * @param {object} ctx 模块系统提供的 ctx
    */
   register(ctx) {
+    // 阶段 5：群史生成引擎与 read_chronicle 工具从基础层迁入模块
+    setCaps({
+      kinds: ctx.base.kinds,
+      personaMath: ctx.base.personaMath,
+      callText: (p) => ctx.llm.generate(p),
+      diag: (e, d) => ctx.base.diag?.(e, d),
+    });
+    const chronicleTools = [makeReadChronicleTool({ ...ctx.base.deps, logger: ctx.logger })];
+
     /**
      * 扫「有群史的群」：只有一个群时直接用它。
      * 返回 { groupId, count }：count=0 表示没数据，count>1 表示要让用户指定 —— 不替用户猜。
@@ -254,6 +266,29 @@ export default {
           ...(data.note ? { note: data.note } : {}),
           summary: data.found === true ? render(data) : '这个群还没有群史。',
         };
+      },
+    });
+
+    /* ── 迁移工具：read_chronicle（旧工具名保持不变） ── */
+    for (const t of chronicleTools) ctx.tool(t);
+
+    /* ── 任务：chronicle（每天给活跃群补场次 + 写叙述） ── */
+    ctx.task({
+      id: 'chronicle',
+      label: '群史生成',
+      everyMs: 86_400_000,
+      async run() {
+        const deps = ctx.base.deps;
+        let done = 0;
+        let wrote = 0;
+        for (const gid of (ctx.base.listGroups?.() ?? [])) {
+          const r = await refreshGroup(deps, { groupId: gid });
+          if (r.ok) {
+            done += 1;
+            if (r.narrative) wrote += 1;
+          }
+        }
+        return { detail: '群史补 ' + done + ' 个群，重写叙述 ' + wrote + ' 篇' };
       },
     });
 

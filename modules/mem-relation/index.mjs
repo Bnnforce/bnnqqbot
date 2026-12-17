@@ -11,6 +11,8 @@
  */
 
 import { recomputeDims } from './dims.mjs';
+import { setCaps, readInteractions } from './lib/caps.mjs';
+import { makeReadRelationTool } from './lib/read-relation.mjs';
 
 /** 亲密度分档（纯展示用） */
 const TIERS = [
@@ -37,6 +39,36 @@ export default {
 
   register(ctx) {
     const R = ctx.base.kinds.relations;
+    // 阶段 5：关系读取工具从基础层迁入模块；模块自己也负责互动累计
+    setCaps({ kinds: ctx.base.kinds, valid: ctx.base.valid });
+    const relationTools = [makeReadRelationTool({ ...ctx.base.deps, logger: ctx.logger })];
+
+    /**
+     * 入站互动累计（原基础层 _relationAcc）：只攒内存，relation-dims 定时落盘。
+     * 模块自己维护累计表，基础层不再内嵌关系业务。
+     */
+    const acc = new Map();
+    const lastSpeaker = new Map();
+    function onInbound(payload) {
+      try {
+        const groupId = String(payload?.groupId ?? payload?.peerId ?? '');
+        const sender = String(payload?.senderId ?? '');
+        if (!groupId || !sender || payload?.fromBot === true) return;
+        const ts = Number(payload?.ts) || Date.now();
+        const prev = lastSpeaker.get(groupId);
+        lastSpeaker.set(groupId, sender);
+        if (!prev || prev === sender) return;
+        const [a, b] = prev < sender ? [prev, sender] : [sender, prev];
+        const key = a + '|' + b;
+        const cur = acc.get(groupId)?.get(key) || { n: 0, alt: 0, lastAt: 0 };
+        cur.n += 1; cur.alt += 1; cur.lastAt = ts;
+        if (!acc.has(groupId)) acc.set(groupId, new Map());
+        acc.get(groupId).set(key, cur);
+      } catch (e) {
+        ctx.logger?.warn?.('[互动] 累计失败：' + (e instanceof Error ? e.message : String(e)));
+      }
+    }
+    const offMsg = ctx.on('message', onInbound);
     const M = ctx.base.kinds.members;
 
     /**
@@ -180,10 +212,12 @@ export default {
         }
         const deps = base.deps;
 
-        // ① 取走内存里攒的互动累计
+        // ① 取走内存里攒的互动累计（模块自己维护）
         const drained = (() => {
-          try { return base._relationAcc ? base._relationAcc.drain() : new Map(); }
-          catch { return new Map(); }
+          const out = new Map();
+          for (const [gid, m] of acc) out.set(gid, new Map(m));
+          acc.clear();
+          return out;
         })();
 
         // ② 全局情绪（用于算张力）
@@ -233,6 +267,9 @@ export default {
         return { detail: '补算 ' + wrote + ' 个群，' + rows + ' 对关系' };
       },
     });
+
+    /* ── 迁移工具：read_relation ── */
+    for (const t of relationTools) ctx.tool(t);
 
     ctx.prompt({
       name: 'mem-relation-hint',

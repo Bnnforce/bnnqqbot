@@ -9,6 +9,10 @@
  *   /生日 <名字> <MM-DD>   加一条
  *   /生日删 <名字> <MM-DD> 删一条（移到归档，不真删）
  */
+import { setCaps } from './lib/caps.mjs';
+import { makeReadBirthdayTool } from './lib/read-birthday.mjs';
+import { makeWriteBirthdayAddTool } from './lib/write-birthday-add.mjs';
+import { makeWriteBirthdayRemoveTool } from './lib/write-birthday-remove.mjs';
 
 /** 距离生日还有几天（0 = 今天） */
 function daysUntil(month, day, now = Date.now()) {
@@ -112,6 +116,15 @@ export default {
 
   register(ctx) {
     const B = ctx.base.kinds.birthday;
+    // 阶段 5：生日读写工具从基础层迁入模块
+    setCaps({
+      kinds: ctx.base.kinds, valid: ctx.base.valid, dataPolicy: ctx.base.dataPolicy,
+      actor: ctx.base.actor, registry: ctx.base.registry,
+    });
+    const toolDeps = { ...ctx.base.deps, logger: ctx.logger };
+    const birthdayTools = [
+      makeReadBirthdayTool(toolDeps), makeWriteBirthdayAddTool(toolDeps), makeWriteBirthdayRemoveTool(toolDeps),
+    ];
 
     const parseDate = (raw) => {
       // 支持 1-19 / 01-19 / 01/19 / 0119
@@ -171,15 +184,15 @@ export default {
       async run(c) {
         const groupId = String(c?.groupId ?? '');
         if (!groupId) return '生日档只能在群里用。';
-        // 删除要主人权限 —— 走基础层策略（ctx.base.policy.isOwner）。
+        // 删除要主人权限 —— 走基础层管理门禁（ctx.canManage：规则 gates.owner 可调）。
         // 之前读的是 "deps 上的 owners 字段"，而它根本不存在 → 恒为空数组 →
-        // 任何人都能删。改成问 policy。
+        // 任何人都能删。改成问基础层。
         const sender = String(c?.senderId ?? '');
-        let isOwner = false;
+        let allowed = false;
         try {
-          isOwner = ctx.base.policy?.isOwner?.(sender) === true;
-        } catch { isOwner = false; }
-        if (!isOwner) return '删生日记录需要主人权限。';
+          allowed = ctx.canManage(sender) === true;
+        } catch { allowed = false; }
+        if (!allowed) return '删生日记录需要主人权限。';
 
         const rest = String(c?.text ?? '').replace(/^\/生日删\s*/, '').trim();
         const parts = rest.split(/\s+/).filter(Boolean);
@@ -251,6 +264,9 @@ export default {
         return { detail: '祝福 ' + sent + ' 群，跳过 ' + skipped };
       },
     });
+
+    /* ── 迁移工具：read_birthday / write_birthday_add / write_birthday_remove ── */
+    for (const t of birthdayTools) ctx.tool(t);
 
     ctx.prompt({
       name: 'mem-birthday-hint',

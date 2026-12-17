@@ -13,6 +13,9 @@
  * @module nar-diary
  */
 import { join } from 'node:path';
+import { setCaps } from './lib/caps.mjs';
+import { generateDiary } from './lib/generate.mjs';
+import { makeReadDiaryTool } from './lib/read-diary.mjs';
 
 /** kind 名（数据按 content/diary/<角色>/<gid8>/ 分群）。 */
 const KIND = 'diary';
@@ -146,6 +149,14 @@ export default {
    * @param {object} ctx 模块系统提供的 ctx
    */
   register(ctx) {
+    // 阶段 5：日记生成引擎与 read_diary 工具从基础层迁入模块
+    setCaps({
+      kinds: ctx.base.kinds,
+      personaMath: ctx.base.personaMath,
+      callText: (p) => ctx.llm.generate(p),
+    });
+    const diaryTools = [makeReadDiaryTool({ ...ctx.base.deps, logger: ctx.logger })];
+
     /**
      * 扫「有日记的群」：日记目录按 gid 前 8 位分桶，只认唯一的短码。
      * 返回 { groupId, count }：count=0 表示没数据，count>1 表示要让用户指定。
@@ -251,6 +262,28 @@ export default {
           ...(data.note ? { note: data.note } : {}),
           summary: data.found === true ? renderFound(data) : noDiaryText(data),
         };
+      },
+    });
+
+    /* ── 迁移工具：read_diary（旧工具名保持不变） ── */
+    for (const t of diaryTools) ctx.tool(t);
+
+    /* ── 任务：diary（每天给活跃群写一篇） ── */
+    ctx.task({
+      id: 'diary',
+      label: '群日记',
+      everyMs: 86_400_000,
+      async run() {
+        const deps = ctx.base.deps;
+        const y = new Date(Date.now() + 8 * 3600_000 - 86_400_000).toISOString().slice(0, 10);
+        let wrote = 0;
+        let skipped = 0;
+        for (const gid of (ctx.base.listGroups?.() ?? [])) {
+          const r = await generateDiary(deps, { groupId: gid, date: y });
+          if (r.ok) wrote += 1;
+          else skipped += 1;
+        }
+        return { detail: '日记写 ' + wrote + ' 篇（跳过 ' + skipped + ' 个群）' };
       },
     });
 

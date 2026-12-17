@@ -87,9 +87,14 @@ async function makeLifeFixture(tag) {
   const card = '# 小卡\n\n你是小卡，一个温柔的测试角色。' + '她喜欢在长廊里散步，喜欢甜点，也喜欢和人聊天。'.repeat(20);
   writeFileSync(join(bot, '人格', 'persona-config.json'), JSON.stringify({ version: 2, defaultPersona: '小卡', rulesDir: '规则', personasDir: '角色卡', byGroup: {} }));
   writeFileSync(join(bot, '人格', '角色卡', '小卡.md'), card);
-  const { initBase } = await import(join(ROOT, 'lib/base/index.js'));
+  // 生活模拟/情绪引擎已迁到模块：必须走真实 initModules，base.lifeSim 是模块注册的能力门面
+  const { initModules } = await import(join(ROOT, 'lib/modules/index.js'));
   const quiet = { info() {}, warn() {}, error() {}, debug() {} };
-  const base = initBase({ workspace: ws, logger: quiet });
+  const mods = await initModules({
+    config: { cwd: ws, modulesEnabled: true, modulesAutoInstall: true, ownerIds: [], modulesDefaultEnabled: false },
+    logger: quiet, workspace: ws, defaultEnabled: false,
+  });
+  const base = mods.base;
   const noon = Date.UTC(2026, 11, 16, 4, 0, 0);
   const gid1 = 'LIFE0000000000000000000000000001';
   const gid2 = 'LIFE0000000000000000000000000002';
@@ -130,6 +135,30 @@ function installFakeLifeLLM(base, opts = {}) {
   };
   return { calls, plan };
 }
+
+/**
+ * 模块 ctx 的完整假实现（给不走 loader 的检查用）。
+ * 新模块 API（provide / defineConfig / turnContext / onTurnEnd / require / emit）
+ * 缺一个就会让模块 register 抛错并被 try/catch 静默跳过。
+ */
+function ctxShims() {
+  return {
+    get config() { return {}; },
+    defineConfig: () => ({ fields: [], read: () => ({}), save: () => ({ ok: true }) }),
+    saveConfig: () => ({ ok: true }),
+    provide: () => ({ ok: true, dispose() {} }),
+    require: () => undefined,
+    turnContext: () => ({ dispose() {} }),
+    onTurnEnd: () => ({ dispose() {} }),
+    emit: async () => ({ ok: true }),
+    rules: () => ({}),
+    canManage: () => false,
+    isOwner: () => false,
+    llm: { available: () => false, generate: async () => ({ ok: false, error: 'NO_LLM' }) },
+    card: { send: async () => ({ ok: false }), image: async () => ({ ok: false }), imageCard: async () => ({ ok: false }), keyboard: () => null, markdown: () => '', button: () => null, navButton: () => null },
+  };
+}
+
 const jsFiles = all.filter((p) => p.endsWith('.js') && p.startsWith('lib/'));
 /** lib 下的 ESM 模块（life-sim / scenario 等）：也要进语法检查。 */
 const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
@@ -620,23 +649,24 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 /* ── 23. 叙事任务必须走数据层路径 ── */
 {
   try {
-    const src = readFileSync(join(ROOT, 'lib/base/pipeline/jobs.js'), 'utf8');
     const problems6 = [];
-    // 历史目录是收集管道自己的（history 是特殊 kind，路径固定），允许
-    // 其余三处（chronicle / diary / life）必须走 kinds 写函数
-    if (!src.includes('writeDiary(')) problems6.push('diary 任务没走 writeDiary');
-    if (!src.includes('appendEvents(')) problems6.push('chronicle 任务没走 appendEvents');
-    if (!src.includes('appendLifeRow(')) problems6.push('life 任务没走 appendLifeRow');
-    // 不能再出现自己拼的 narrative 路径
+    // 阶段 5：叙事/生活任务已迁到模块 —— 它们仍必须走数据层写函数
+    const diarySrc = readFileSync(join(ROOT, 'modules/nar-diary/lib/generate.mjs'), 'utf8');
+    const chronSrc = readFileSync(join(ROOT, 'modules/nar-chronicle/lib/generate.mjs'), 'utf8');
+    const lifeModSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    if (!diarySrc.includes('writeDiary(')) problems6.push('diary 任务没走 writeDiary');
+    if (!chronSrc.includes('appendEvents(')) problems6.push('chronicle 任务没走 appendEvents');
+    if (!lifeModSrc.includes('appendLifeRow(')) problems6.push('life 任务没走 appendLifeRow');
+    // 不能出现自己拼的 narrative 路径
     for (const bad of ["'content', 'chronicle'", "'content', 'diary'", "'content', 'life'"]) {
-      if (src.includes(bad)) problems6.push('仍有手拼路径 ' + bad);
+      if (chronSrc.includes(bad) || diarySrc.includes(bad) || lifeModSrc.includes(bad)) problems6.push('仍有手拼路径 ' + bad);
     }
     // life 字段必须是 activity/detail（数据层读这两个）
-    if (!src.includes('activity:') || !src.includes('detail:')) problems6.push('life 缺 activity/detail');
+    if (!lifeModSrc.includes('activity:') || !lifeModSrc.includes('detail:')) problems6.push('life 缺 activity/detail');
     // 任务必须拿到 deps（数据层函数需要）
-    if (!src.includes('deps')) problems6.push('没有 deps');
+    if (!lifeModSrc.includes('deps')) problems6.push('没有 deps');
 
-    if (problems6.length === 0) pass('jobs-path', '三个叙事任务均走数据层写函数');
+    if (problems6.length === 0) pass('jobs-path', '三个叙事任务均走数据层写函数（模块内引擎）');
     else fail('jobs-path', problems6.slice(0, 2).join(' | '));
   } catch (error) {
     fail('jobs-path', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
@@ -1367,7 +1397,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const m of ['play-rps', 'play-dice']) {
       const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
       mod.default.register({
-        base, logger: quiet,
+        base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
         command: () => {}, tool: () => {}, prompt: () => {}, task: () => {},
       });
@@ -1871,7 +1901,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const m of ['play-rps', 'play-dice']) {
       const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
       mod.default.register({
-        base, logger: quiet,
+        base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
         command: () => {}, tool: () => {}, prompt: () => {}, task: () => {},
       });
@@ -2060,9 +2090,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const bad = src.setPersonaFor(tmpWs, 'G1', '不存在');
     if (bad.ok !== false) problems38.push('切到不存在的人格没被拒');
 
-    // ⑤ 模块必须做主人校验
+    // ⑤ 模块必须做主人校验（管理门禁走 canManage 或 policy.isOwner）
     const mod = readFileSync(j(ROOT, 'modules/mem-persona/index.mjs'), 'utf8');
-    if (!/isOwner/.test(mod)) problems38.push('模块没做主人校验');
+    if (!/canManage|isOwner/.test(mod)) problems38.push('模块没做主人校验');
 
     rm(tmpWs, { recursive: true, force: true });
 
@@ -2082,7 +2112,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ① SessionManager 必须有 findByPeer 与 wake
     const sm = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/findByPeer\(scope, peerId\)/.test(sm)) problems39.push('缺 findByPeer');
-    if (!/wake\(scope, peerId, text\)/.test(sm)) problems39.push('缺 wake');
+    if (!/wake\(scope, peerId, text(?:, senderId = '')?\)/.test(sm)) problems39.push('缺 wake');
     if (!/createUserMessage/.test(sm)) problems39.push('wake 没构造 UserMessage');
 
     // ② bootstrap 要把 manager 注入基础层
@@ -2452,7 +2482,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const m of ['play-hub', 'play-checkin']) {
       const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
       mod.default.register({
-        base, logger: quiet,
+        base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
         command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
       });
@@ -2520,7 +2550,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const mod = await import(j(ROOT, 'modules/play-dice/index.mjs'));
     const cmds = [];
     mod.default.register({
-      base, logger: quiet,
+      base, logger: quiet, ...ctxShims(),
       data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-dice' }),
       command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
     });
@@ -2640,25 +2670,41 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       // 没有安装环境不算错（比如 CI）
       pass('bot-modules-sync', 'dev-sync 会同步 Bot/modules（本机无安装目录）');
     } else {
+      // 全量比对（含 lib/ 子目录）：阶段 5 起模块有引擎文件，只比 index.mjs 会漏
       const srcNames = rd(j(ROOT, 'modules')).filter((n) => {
         try { return st(j(ROOT, 'modules', n)).isDirectory(); } catch { return false; }
       });
+      const walkAll = (dir, prefix, out) => {
+        for (const n of rd(dir)) {
+          const full = j(dir, n);
+          let stt; try { stt = st(full); } catch { continue; }
+          const rel = prefix ? prefix + '/' + n : n;
+          if (stt.isDirectory()) walkAll(full, rel, out);
+          else out.push(rel);
+        }
+        return out;
+      };
       let diff = 0;
+      let checkedFiles = 0;
       const diffNames = [];
       for (const n of srcNames) {
-        const a = j(ROOT, 'modules', n, 'index.mjs');
-        const b = j(botMods, n, 'index.mjs');
-        if (!ex(a)) continue;
-        if (!ex(b)) { diff += 1; diffNames.push(n + '(缺)'); continue; }
-        try {
-          if (!rf(a).equals(rf(b))) { diff += 1; diffNames.push(n); }
-        } catch { /* 读失败跳过 */ }
+        const files = walkAll(j(ROOT, 'modules', n), '', []);
+        for (const rel of files) {
+          if (!/\.(mjs|js|prop)$/.test(rel)) continue;
+          const a = j(ROOT, 'modules', n, rel);
+          const b = j(botMods, n, rel);
+          checkedFiles += 1;
+          if (!ex(b)) { diff += 1; diffNames.push(n + '/' + rel + '(缺)'); continue; }
+          try {
+            if (!rf(a).equals(rf(b))) { diff += 1; diffNames.push(n + '/' + rel); }
+          } catch { /* 读失败跳过 */ }
+        }
       }
       if (diff > 0) {
-        problems49.push(diff + ' 个模块内容不一致：' + diffNames.slice(0, 3).join(', '));
+        problems49.push(diff + ' 个模块文件与仓库不一致：' + diffNames.slice(0, 3).join(', '));
       }
       if (problems49.length === 0) {
-        pass('bot-modules-sync', srcNames.length + ' 个内置模块与 Bot/modules 一致');
+        pass('bot-modules-sync', srcNames.length + ' 个内置模块 / ' + checkedFiles + ' 个文件与 Bot/modules 一致');
       } else {
         fail('bot-modules-sync', problems49.slice(0, 2).join(' | '));
       }
@@ -2762,7 +2808,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cmds = [];
     const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
     mod.default.register({
-      base, logger: quiet,
+      base, logger: quiet, ...ctxShims(),
       data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
       command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
     });
@@ -2824,7 +2870,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       try {
         const mod = await import(j(modDir, m, 'index.mjs'));
         mod.default.register({
-          base, logger: quiet,
+          base, logger: quiet, ...ctxShims(),
           data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
           command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
           on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
@@ -2887,7 +2933,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       try {
         const mod = await import(j(modDir, m, 'index.mjs'));
         mod.default.register({
-          base, logger: quiet,
+          base, logger: quiet, ...ctxShims(),
           data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
           command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
           on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
@@ -2971,7 +3017,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cmds = [];
     const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
     mod.default.register({
-      base, logger: quiet,
+      base, logger: quiet, ...ctxShims(),
       data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
       command: (s) => cmds.push(s), tool: () => {}, prompt: () => {}, task: () => {},
       on: () => ({ type: 'x' }), cap: () => ({ name: 'x' }), asset: () => '',
@@ -3257,7 +3303,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         try {
           const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
           mod.default.register({
-            base: b, logger: quiet,
+            base: b, logger: quiet, ...ctxShims(),
             data: createModuleData({ dataRoot: b.dataRoot, moduleId: m }),
             command: () => {}, tool: (s) => real.add(String(s.name)), prompt: () => {}, task: () => {},
             on: () => ({}), cap: () => ({}), asset: () => '',
@@ -3266,9 +3312,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
       try { rmSync(ws, { recursive: true, force: true }); } catch {}
 
-      // ② 宿主工具（DSH 提供，不在我们清单里）
+      // ② 宿主工具（DSH 提供，不在我们清单里）+ 插件旁路注册的工具
+      //    （qqbot_send_file 由 lib/media/send-file-tool.js 在 bootstrap 里单独注册，不在 TOOL_MAKERS）
       const hostTools = new Set(['web_search', 'web_fetch', 'read', 'write', 'edit', 'bash', 'glob', 'grep',
-        'session_search', 'session_trace', 'todo_write', 'schedule_create', 'subagent', 'skill']);
+        'session_search', 'session_trace', 'todo_write', 'schedule_create', 'subagent', 'skill', 'qqbot_send_file']);
 
       // ③ 扫规则里被反引号包起来的标识符
       for (const f of rd8(rulesDir)) {
@@ -3370,10 +3417,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         }
       }
 
-      // ③ 用了 owner 判断的，必须走 policy
-      // 支持 policy.isOwner / policy?.isOwner / base.isOwner 三种写法
-      if (/isOwner/.test(src) && !/policy\??\.isOwner|base\??\.isOwner/.test(src)) {
-        problems62.push(m + ' 的 isOwner 没走 policy');
+      // ③ 用了 owner 判断的，必须走基础层门禁
+      // 支持 ctx.canManage / policy.isOwner / policy?.isOwner / base.isOwner 四种写法
+      if (/isOwner|canManage/.test(src) && !/policy\??\.isOwner|base\??\.isOwner|canManage/.test(src)) {
+        problems62.push(m + ' 的 isOwner 没走 policy/canManage');
       }
     }
 
@@ -3627,11 +3674,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const pth = await import('node:path');
     const { resolveGroupTitle, cacheOfficialName, setAlias } = await import(new URL('../lib/base/group-alias.js', import.meta.url).href);
     const dr = fsx.mkdtempSync(pth.join(osx.tmpdir(), 'bnn-title-'));
-    const gid = '688E3805510AD91D9276932A301A9747';
+    const gid = '0123456789ABCDEF0123456789ABCDEF';
     if (resolveGroupTitle({ dataRoot: dr, groupId: gid }).source !== 'fallback') problems68.push('空缓存时应为 fallback');
-    cacheOfficialName(dr, gid, 'Bnn的猫群喵');
+    cacheOfficialName(dr, gid, '示例群');
     const cached = resolveGroupTitle({ dataRoot: dr, groupId: gid });
-    if (cached.source !== 'official' || cached.title !== 'Bnn的猫群喵') problems68.push('官方缓存优先级不对');
+    if (cached.source !== 'official' || cached.title !== '示例群') problems68.push('官方缓存优先级不对');
     setAlias(dr, gid, '别名优先');
     if (resolveGroupTitle({ dataRoot: dr, groupId: gid }).title !== '别名优先') problems68.push('别名没有优先于官方名');
     fsx.rmSync(dr, { recursive: true, force: true });
@@ -3650,7 +3697,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const problems69 = [];
 
     // ① 生活流读取必须按日期过滤 today.jsonl（旧实现 readLife 无日期过滤 → 跨天死锁）
-    const tickSrc = readFileSync(j(ROOT, 'lib/life-sim/tick.mjs'), 'utf8');
+    const tickSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/tick.mjs'), 'utf8');
     if (!/dayKey\(Number\(x\.at\)\) === date/.test(tickSrc)) {
       problems69.push('life-sim/tick 没有按 at 过滤今天的行');
     }
@@ -3658,15 +3705,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       problems69.push('life-sim/tick 没把 chat 统计行与自己的生活分开');
     }
 
-    // ② 内置 life 任务必须传 dayKey（不是 date）
-    const jobsSrc = readFileSync(j(ROOT, 'lib/base/pipeline/jobs.js'), 'utf8');
-    const lifeJob = jobsSrc.slice(jobsSrc.indexOf("id: 'life'"), jobsSrc.indexOf("id: 'mood_refresh'"));
-    if (/\bdate: day\b/.test(lifeJob)) problems69.push('内置 life 任务仍传 date 而非 dayKey');
-    if (!/dayKey: day/.test(lifeJob)) problems69.push('内置 life 任务没传 dayKey');
-    if (!/readDayHours/.test(lifeJob)) problems69.push('内置 life 任务没有按小时去重');
+    // ② 生活流统计任务（nar-life 模块）必须传 dayKey（不是 date），并按时段去重
+    const lifeModSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const lifeJob = lifeModSrc.slice(lifeModSrc.indexOf("id: 'life'"));
+    if (/\bdate: day\b/.test(lifeJob.slice(0, 2500))) problems69.push('life 任务仍传 date 而非 dayKey');
+    if (!/dayKey: day/.test(lifeJob)) problems69.push('life 任务没传 dayKey');
+    if (!/seenHours/.test(lifeJob)) problems69.push('life 任务没有按小时去重');
 
     // ③ 心跳冒泡不能借用 roam.dailyProactive 配额，必须有自己的冒泡账
-    const hbSrc = readFileSync(j(ROOT, 'lib/life-sim/heartbeat.mjs'), 'utf8');
+    const hbSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/heartbeat.mjs'), 'utf8');
     if (/roam\.dailyProactive/.test(hbSrc)) {
       problems69.push('生活心跳仍用 roam.dailyProactive 当配额（会被逛B站吃光）');
     }
@@ -3674,8 +3721,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       problems69.push('生活心跳没有自己的冒泡账/每日上限');
     }
 
-    // ④ 情绪轴必须有回归任务
-    if (!/id: 'mood_refresh'/.test(jobsSrc)) problems69.push('没有 mood_refresh 任务（情绪轴会永久冻结）');
+    // ④ 情绪轴必须有回归任务（nar-mood 模块）
+    const moodModSrc = readFileSync(j(ROOT, 'modules/nar-mood/index.mjs'), 'utf8');
+    if (!/id: 'mood_refresh'/.test(moodModSrc)) problems69.push('没有 mood_refresh 任务（情绪轴会永久冻结）');
 
     // ⑤ 调度器必须有启动补跑
     const schSrc = readFileSync(j(ROOT, 'lib/base/scheduler.js'), 'utf8');
@@ -3831,7 +3879,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
     if (!/tool\.result\.error/.test(fn)) problems73.push('工具失败没有记 diag');
     // 卡片降级不许带 ![]()
-    const cardSrc = readFileSync(j(ROOT, 'lib/roam/card.mjs'), 'utf8');
+    const cardSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/card.mjs'), 'utf8');
     const fallback = cardSrc.slice(cardSrc.indexOf('降级'));
     if (!/replyFormat: 'text'/.test(cardSrc)) problems73.push('卡片降级没强制文本模式');
     if (/!\[\]\(/.test(cardSrc.slice(cardSrc.lastIndexOf('降级'), cardSrc.lastIndexOf('降级') + 2500))) {
@@ -3840,7 +3888,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // 去重
     if (!/shouldSkipDuplicate/.test(cardSrc)) problems73.push('卡片没有去重');
     // roam 提示词不再让模型自己发卡
-    const roamSrc = readFileSync(j(ROOT, 'lib/roam/index.mjs'), 'utf8');
+    const roamSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
     if (/必须加 share:true/.test(roamSrc)) problems73.push('roam 提示词仍让模型自己发卡（会重复）');
     if (problems73.length === 0) pass('no-leak', '工具错误不外发 + 卡片降级纯文本 + 去重');
     else fail('no-leak', problems73.slice(0, 2).join(' | '));
@@ -3873,7 +3921,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const id of ['a', 'b', 'c']) if (!st[id] || !st[id].lastRunAt) problems74.push('并发后丢了 ' + id + ' 的记账');
     fsx.rmSync(root, { recursive: true, force: true });
     // ③ 生活模拟不能把 'chat' 统计行算进自己的生活/展示
-    const nlSrc = readFileSync(j(ROOT, 'lib/life-sim/tick.mjs'), 'utf8');
+    const nlSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/tick.mjs'), 'utf8');
     if (!/!== 'chat'/.test(nlSrc)) problems74.push('生活模拟把 chat 统计算进生活流（会顶掉她自己的活动）');
     if (problems74.length === 0) pass('sched-account', '并发记账不丢 + 生活流配额只算自己');
     else fail('sched-account', problems74.slice(0, 2).join(' | '));
@@ -3892,7 +3940,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ① 命令与工具都在
     if (!/name: \['主动', '一键主动', '主动起来'\]/.test(proSrc)) problems75.push('/主动 命令缺失');
     if (!/name: 'fire_proactive'/.test(proSrc)) problems75.push('fire_proactive 工具缺失');
-    if (!/policy\??\.isOwner/.test(proSrc)) problems75.push('/主动 没有主人门禁');
+    if (!/canManage|policy\??\.isOwner/.test(proSrc)) problems75.push('/主动 没有主人门禁');
 
     // ② 清单里的 id 必须真的注册在某个模块/内置任务里
     const allIds = new Set();
@@ -3913,15 +3961,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
 
     // ③ force 必须真的传到 shouldRoam
-    const coreSrc = readFileSync(j(ROOT, 'lib/roam/core.mjs'), 'utf8');
+    const coreSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/core.mjs'), 'utf8');
     if (!/input\?\.force === true/.test(coreSrc)) problems75.push('core.shouldRoam 不支持 force');
-    const roamSrc = readFileSync(j(ROOT, 'lib/roam/index.mjs'), 'utf8');
+    const roamSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
     if (!/force: input\?\.force === true/.test(roamSrc)) problems75.push('proactiveRoam 没把 force 传进 shouldRoam');
     const roamMod = readFileSync(j(ROOT, 'modules/misc-roam/index.mjs'), 'utf8');
     if (!/async run\(opts = \{\}\)/.test(roamMod)) problems75.push('roam-scheduler 不接受参数（force 传不进去）');
 
     // ④ force 行为：真跑 shouldRoam
-    const { shouldRoam } = await import(new URL('../lib/roam/core.mjs', import.meta.url).href);
+    const { shouldRoam } = await import(new URL('../modules/misc-roam/lib/core.mjs', import.meta.url).href);
     const cfg = { enabled: true, timezone: 'Asia/Shanghai', dailyProactiveCap: 2, roamIntervalMs: 6 * 3600e3, sleepWindow: { start: 0, end: 8 }, requireActiveGroup: true, activeLookbackMs: 30 * 60e3 };
     // ⚠️ 必须用**固定**的「北京时间中午 12 点」时间戳，不能用 Date.now()：
     //    测试在凌晨跑时 Date.now() 落在睡眠窗口（0-8 点）里，
@@ -4012,13 +4060,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems77 = [];
-    const apiSrc = readFileSync(j(ROOT, 'lib/roam/bili-api.mjs'), 'utf8');
+    const apiSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/bili-api.mjs'), 'utf8');
     const needDeps = [...apiSrc.matchAll(/export async function (\w+)\(deps/g)].map((m) => m[1]);
     if (needDeps.length === 0) problems77.push('没解析到需要 deps 的函数（正则失效？）');
     for (const name of needDeps) {
-      for (const f of readdirSync(j(ROOT, 'lib/roam'))) {
+      for (const f of readdirSync(j(ROOT, 'modules/misc-roam/lib'))) {
         if (!f.endsWith('.mjs')) continue;
-        const src = readFileSync(j(ROOT, 'lib/roam', f), 'utf8');
+        const src = readFileSync(j(ROOT, 'modules/misc-roam/lib', f), 'utf8');
         const re = new RegExp('\\b' + name + '\\(([^)]{0,40})', 'g');
         let m;
         while ((m = re.exec(src)) !== null) {
@@ -4032,9 +4080,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
     }
     // 字幕失败原因必须透传（否则模型会盲目换视频重试）
-    const watchSrc = readFileSync(j(ROOT, 'lib/roam/watch.mjs'), 'utf8');
+    const watchSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/watch.mjs'), 'utf8');
     if (!/subsReason/.test(watchSrc)) problems77.push('watch.mjs 没有透传 subsReason');
-    const bwSrc = readFileSync(j(ROOT, 'lib/base/tools/bili-watch.js'), 'utf8');
+    const bwSrc = readFileSync(j(ROOT, 'modules/misc-roam/index.mjs'), 'utf8');
     if (!/login-required/.test(bwSrc)) problems77.push('bili_watch 没告知「字幕需登录」');
     if (problems77.length === 0) pass('roam-signature', needDeps.length + ' 个带 deps 函数调用参数齐全');
     else fail('roam-signature', problems77.slice(0, 2).join(' | '));
@@ -4048,7 +4096,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems78 = [];
-    const apiSrc = readFileSync(j(ROOT, 'lib/roam/bili-api.mjs'), 'utf8');
+    const apiSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/bili-api.mjs'), 'utf8');
     // ① 必须支持文件读取
     if (!/sessdataFromFile/.test(apiSrc)) problems78.push('没有从文件读 SESSDATA');
     if (!/qqbot-bilibili\.json/.test(apiSrc)) problems78.push('没有约定的 SESSDATA 文件名');
@@ -4116,7 +4164,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ① 引擎文件存在且导出齐全
     let en;
-    try { en = await import(new URL('../lib/mood/engine.js', import.meta.url).href); }
+    try { en = await import(new URL('../modules/nar-mood/lib/engine.mjs', import.meta.url).href); }
     catch (e) { problems80.push('mood/engine.js 加载失败：' + (e instanceof Error ? e.message : String(e)).slice(0, 60)); }
     if (en) {
       for (const fn of ['effectiveAxes', 'recordTurnMood', 'recordInteraction', 'moodPromptText']) {
@@ -4124,9 +4172,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
     }
 
+    // ①.5 情绪引擎在 nar-mood 模块；基础层不再内嵌 lib/mood
+    if (existsSync(j(ROOT, 'lib/mood'))) problems80.push('旧 lib/mood 还在仓库里（应已迁到 nar-mood）');
+    const moodMod = readFileSync(j(ROOT, 'modules/nar-mood/index.mjs'), 'utf8');
+    if (!/ctx\.onTurnEnd\(/.test(moodMod)) problems80.push('nar-mood 没注册轮末钩子（情绪不会漂移）');
+    if (!/ctx\.turnContext\(/.test(moodMod)) problems80.push('nar-mood 没注册动态上下文（情绪不会注入）');
+    if (!/name: 'qqbot:mood'/.test(moodMod)) problems80.push('nar-mood 没注册 qqbot:mood');
+    if (!/order: 150/.test(moodMod)) problems80.push('qqbot:mood 顺序不是 150');
+    if (!/ctx\.provide\('mood\.engine'/.test(moodMod)) problems80.push('nar-mood 没暴露 mood.engine 能力');
+
     // ② 关键接线：persona.js 的纯函数必须真的有人调（曾经一个都没接）
     const obSrc = readFileSync(j(ROOT, 'lib/transport/outbound.js'), 'utf8');
     if (!/flushTurnMood/.test(obSrc)) problems80.push('outbound 没在轮末落情绪（flushTurnMood 缺失）');
+    if (!/turnEnds/.test(obSrc) || !/item\.fn\(payload\)/.test(obSrc)) problems80.push('outbound 没调模块轮末钩子');
     // ⚠️ 三条产出她文本的路径都必须记：非流式 onMessage / 流式 buffer flush / 轮末 finishTurn。
     //    只记其中一条会导致"某些会话情感永不漂移"——实测真实群消息走流式分支，
     //    diag 有 inbound.turnctx 却始终没有 mood.drift。
@@ -4135,14 +4193,16 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       problems80.push('noteHerText 只调了 ' + noteCalls + ' 处（应为 3：非流式/流式buffer/轮末flush）');
     }
     const bsSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
-    if (!/setMoodEngine/.test(bsSrc)) problems80.push('bootstrap 没注入情感引擎');
+    if (!/setTurnEndSource/.test(bsSrc)) problems80.push('bootstrap 没注入轮末钩子来源');
+    if (/moodEngine/.test(bsSrc)) problems80.push('bootstrap 仍直接 import 情绪引擎（应走模块）');
 
-    // ③ 情绪必须进 prompt（否则算出来白算）
+    // ③ 情绪必须进 prompt（否则算出来白算）—— 模块 turnContext 经 install 消费
     const insSrc = readFileSync(j(ROOT, 'lib/prompt/install.js'), 'utf8');
-    if (!/MOOD_CONTEXT_NAME/.test(insSrc)) problems80.push('prompt 没注入情绪段');
+    if (!/turnContexts\(\)/.test(insSrc)) problems80.push('prompt 没消费模块 turn contexts');
+    if (/MOOD_CONTEXT_NAME/.test(insSrc)) problems80.push('prompt 仍写死情绪段（应走模块）');
     const smSrc = readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
-    if (!/turnContext:\s*\(\)\s*=>/.test(smSrc)) problems80.push('session-manager 的 turnContext 没接线（元信息/背景/情绪全丢）');
-    if (!/moodText/.test(smSrc)) problems80.push('turnContext 里没有 moodText');
+    if (!/turnContext:\s*\(\)\s*=>/.test(smSrc)) problems80.push('session-manager 的 turnContext 没接线（元信息/背景全丢）');
+    if (/moodText/.test(smSrc)) problems80.push('session-manager 仍自己算情绪（应走模块）');
     const ibSrc = readFileSync(j(ROOT, 'lib/transport/inbound.js'), 'utf8');
     if (!/setTurnContext/.test(ibSrc)) problems80.push('inbound 没置入本轮上下文');
 
@@ -4161,6 +4221,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         const reg2 = regMod.loadRegistry({ registry: join(fxRoot, '_registry.json') }).registry;
         if (!reg2) problems80.push('测试注册表构造失败');
         const deps2 = { dataRoot: fxRoot, registry: reg2, paths: { userData: fxRoot } };
+        // 引擎依赖模块能力（kinds/personaMath/io/diag）：直接用真实基础层注入
+        const { setCaps: setMoodCaps } = await import(new URL('../modules/nar-mood/lib/caps.mjs', import.meta.url).href);
+        const moodKinds = await import(new URL('../lib/base/kinds/mood.js', import.meta.url).href);
+        const personaMath = await import(new URL('../lib/base/persona.js', import.meta.url).href);
+        const ioRead = await import(new URL('../lib/base/io/read.js', import.meta.url).href);
+        const ioWrite = await import(new URL('../lib/base/io/write.js', import.meta.url).href);
+        setMoodCaps({ kinds: { mood: moodKinds }, personaMath, io: { read: ioRead, write: ioWrite }, diag: () => {} });
         const before = en.effectiveAxes(deps2).axes;
         const r1 = en.recordTurnMood(deps2, {
           herText: '好累啊……跑了一天，整个人都没劲了，不想说话',
@@ -4208,7 +4275,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/newcomer/.test(idxSrc)) problems81.push('新人欢迎没接进 member_join');
 
     // ② 小脾气（旧插件 sulk）：必须默认关闭 + 有冷却
-    const sulkSrc = readFileSync(j(ROOT, 'lib/mood/sulk.js'), 'utf8');
+    const sulkSrc = readFileSync(j(ROOT, 'modules/nar-mood/lib/sulk.mjs'), 'utf8');
     if (!/sulkEnabled !== true/.test(sulkSrc)) problems81.push('小脾气没有默认关闭');
     if (!/SULK_COOLDOWN_MS|cooldown/.test(sulkSrc)) problems81.push('小脾气没有冷却');
     if (!/NEGLECT_WINDOW_MS/.test(sulkSrc)) problems81.push('小脾气没有"被冷落"判定窗口');
@@ -4246,7 +4313,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     nc2.resetNewcomerState();
 
     // ④ 小脾气：默认关闭时必须不返回文本
-    const sulk = await import(new URL('../lib/mood/sulk.js', import.meta.url).href);
+    const sulk = await import(new URL('../modules/nar-mood/lib/sulk.mjs', import.meta.url).href);
     sulk.resetSulkState();
     const r0 = sulk.consumeSulk({ dataRoot: '', config: {} }, { groupId: 'g1', now: Date.now() });
     if (String(r0.text) !== '') problems81.push('小脾气默认应该关闭');
@@ -4441,7 +4508,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       fail('card-send', '卡片链路失败：' + (line || out.slice(-120)));
     } else {
       // 额外静态检查：roam 提示词必须真的让模型传 share:true
-      const roamSrc = readFileSync(join(ROOT, 'lib/roam/index.mjs'), 'utf8');
+      const roamSrc = readFileSync(join(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
       const probs = [];
       if (!/并加 share:true/.test(roamSrc)) probs.push('roam 提示词没有要求 share:true（卡片发不出来）');
       // 只看 L.push('...') 的**实际提示词字符串**，忽略解释性注释
@@ -4461,7 +4528,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const problems84 = [];
     const soSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
-    const cardSrc = readFileSync(join(ROOT, 'lib/roam/card.mjs'), 'utf8');
+    const cardSrc = readFileSync(join(ROOT, 'modules/misc-roam/lib/card.mjs'), 'utf8');
     const baseSrc = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
     const bsSrc = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
 
@@ -4486,7 +4553,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ④ 行为验证：伪造标签必须被剥掉
     const FAKE = /<qqbot-at-user[^>]*\/?>|<@!?[^>\s]+>/gi;
     const cases = [
-      ['<qqbot-at-user id="8648A8EF" /> 头发画不好？', '头发画不好？'],
+      ['<qqbot-at-user id="OWNER001" /> 头发画不好？', '头发画不好？'],
       ['<@123456> 你好', '你好'],
       ['正常文本', '正常文本'],
     ];
@@ -4673,15 +4740,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/现在/.test(detail)) problems87.push('详情没标出当前时段');
     if (!/今天已经做过的/.test(detail)) problems87.push('详情没有已做列表');
 
-    // ④ prompt 接线：qqbot:life 上下文 + turnContext.lifeText + 顺序 160
+    // ④ prompt 接线：生活模拟已迁模块 —— 模块 ctx.turnContext 注册 qqbot:life（顺序 160），
+    //    基础层 install 消费模块 turn contexts（不再自己写死生活/情绪段）
     const insSrc = readFileSync(join(ROOT, 'lib/prompt/install.js'), 'utf8');
-    if (!/qqbot:life/.test(insSrc)) problems87.push('prompt 没注册 qqbot:life');
-    if (!/order: 160/.test(insSrc)) problems87.push('qqbot:life 顺序不是 160');
-    const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
-    if (!/lifeText/.test(smSrc)) problems87.push('turnContext 没有 lifeText');
-    if (!/lifeSim/.test(smSrc)) problems87.push('turnContext 没取 base.lifeSim');
+    if (!/turnContexts\(\)/.test(insSrc)) problems87.push('install 没消费模块 turn contexts');
+    if (/qqbot:life/.test(insSrc) || /moodText/.test(insSrc)) problems87.push('install 仍写死生活/情绪段（应走模块）');
     const modSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    if (!/ctx\.turnContext\(/.test(modSrc)) problems87.push('nar-life 没注册动态上下文（生活状态不会注入）');
+    if (!/name: 'qqbot:life'/.test(modSrc)) problems87.push('nar-life 没注册 qqbot:life');
+    if (!/order: 160/.test(modSrc)) problems87.push('qqbot:life 顺序不是 160');
+    if (!/turnText\(/.test(modSrc)) problems87.push('nar-life turnContext 没取 turnText');
     if (/\{\{/.test(modSrc)) problems87.push('模块提示里出现 {{（会被宿主插值）');
+    const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (/lifeText|moodText/.test(smSrc)) problems87.push('session-manager 仍自己算生活/情绪（应走模块）');
 
     // ⑤ 注入上限跟随人格卡收紧（小卡 → 30% 小于 300）
     if (limit30 > 0 && limit30 < 300 && [...t1].length > limit30) problems87.push('小人格卡时上限没收紧');
@@ -4701,7 +4772,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     installFakeLifeLLM(base);
     const dr = base.deps.dataRoot;
     const problems88 = [];
-    const { applyLifeMood, dimsOf, writeDayDims, DIM_KEYS, eventDeltas } = await import(join(ROOT, 'lib/life-sim/mood.mjs'));
+    const { applyLifeMood, dimsOf, writeDayDims, DIM_KEYS, eventDeltas } = await import(join(ROOT, 'modules/nar-life/lib/mood.mjs'));
     const { readMoodAxes } = await import(join(ROOT, 'lib/base/kinds/mood.js'));
     const { loadRegistry } = await import(join(ROOT, 'lib/base/store.js'));
 
@@ -4770,7 +4841,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const sent = [];
     base.promptAgent = async (req) => { sent.push(req); return { ok: true }; };
     const { inQuietHours, bubbleCandidate } = base.lifeSim._internals;
-    const sb = await import(join(ROOT, 'lib/roam/speak-budget.mjs'));
+    const sb = await import(join(ROOT, 'lib/base/speak-budget.js'));
     sb.resetForTest();
 
     // ① 静默时段判定（跨零点）
@@ -4884,9 +4955,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (fx.base.life !== undefined) problems90.push('旧 base.life 还在暴露');
     } finally { fx.cleanup(); }
 
-    // ④ 数据层仍兼容：read_life 工具还在（旧接口不破坏）
-    const toolsSrc = readFileSync(join(ROOT, 'lib/base/tools/index.js'), 'utf8');
-    if (!/'read_life'/.test(toolsSrc)) problems90.push('基础工具 read_life 被误删');
+    // ④ 数据层仍兼容：read_life 工具还在（阶段 5 起由 nar-life 模块注册，工具名不变）
+    const toolsSrc = readFileSync(join(ROOT, 'lib/base/tools/index.js'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-life/lib/read-life.mjs'), 'utf8');
+    if (!/'read_life'/.test(toolsSrc)) problems90.push('read_life 工具被误删');
 
     // ⑤ 模块内不 import 宿主内部路径（模块装在 Bot/modules 下）
     if (/from '\.\.\/\.\.\//.test(modSrc)) problems90.push('nar-life 仍在 import 宿主路径');
@@ -4896,6 +4967,329 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('life-sim-merge', problems90.slice(0, 2).join(' | '));
   } catch (error) {
     fail('life-sim-merge', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  }
+}
+
+
+/* ── 107. 主人识别：统一判定源 + 策略 + 面板名单 + ★主人标记 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync: mkt, rmSync: rmt } = await import('node:fs');
+    const os = await import('node:os');
+    const problems91 = [];
+
+    // ① 纯函数：三种来源 + 来源标记
+    const op = await import(j(ROOT, 'lib/shared/owner-policy.js'));
+    const cfgO = ['C1', 'C2', 'C1', ' '];
+    const memO = ['M1', 'C1'];
+    if (JSON.stringify(op.resolveOwnerIds({ configOwners: cfgO, memberOwners: memO, source: 'merge' })) !== JSON.stringify(['C1', 'C2', 'M1'])) problems91.push('merge 并集不对');
+    if (JSON.stringify(op.resolveOwnerIds({ configOwners: cfgO, memberOwners: memO, source: 'config' })) !== JSON.stringify(['C1', 'C2'])) problems91.push('config 来源不对');
+    if (JSON.stringify(op.resolveOwnerIds({ configOwners: cfgO, memberOwners: memO, source: 'members' })) !== JSON.stringify(['M1', 'C1'])) problems91.push('members 来源不对');
+    if (op.ownerSourceOf('C1', { configOwners: cfgO, memberOwners: memO }) !== 'both') problems91.push('来源 both 不对');
+    if (op.normalizeOwnerPolicy({ source: 'hack' }).source !== 'merge') problems91.push('非法来源没回默认');
+
+    // ② base 统一判定：配置主人可识别、空名单 fail-closed、policy 同步
+    const ws = mkt(j(os.tmpdir(), 'bnn-owner-chk-'));
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const b = initBase({ workspace: ws, logger: quiet, config: { ownerIds: ['CFG1'], ownerPolicy: { source: 'merge', markOwner: true } } });
+    if (b.isOwner('CFG1') !== true) problems91.push('配置主人没被识别');
+    if (b.isOwner('NOBODY') !== false) problems91.push('非主人被误判为主人');
+    if (b.policy.isOwner('CFG1') !== true) problems91.push('policy.isOwner 没跟统一解析器同步');
+    if (!Array.isArray(b.policy.owners) || !b.policy.owners.includes('CFG1')) problems91.push('policy.owners 没跟统一解析器同步');
+    if (b.policy.check({ actor: 'CFG1', require: 'owner' }).allowed !== true) problems91.push('policy.check owner 放行失败');
+    if (b.policy.check({ actor: 'X', require: 'owner' }).allowed !== false) problems91.push('policy.check 非主人没拒');
+    const bEmpty = initBase({ workspace: ws, logger: quiet, config: { ownerIds: [] } });
+    if (bEmpty.isOwner('ANYONE') !== false) problems91.push('空名单不是 fail-closed');
+    rmt(ws, { recursive: true, force: true });
+
+    // ③ 面板名单 + 策略合并（注入临时 MemberStore，不碰真实数据）
+    const { AccountAccessService } = await import(j(ROOT, 'lib/runtime/account-service.js'));
+    const { MemberStore } = await import(j(ROOT, 'lib/runtime/member-store.js'));
+    const home = mkt(j(os.tmpdir(), 'bnn-owner-store-'));
+    const svc = new AccountAccessService({
+      appId: '1000000000', ownerIds: ['CFG1'], ownerPolicy: { source: 'merge', markOwner: true },
+      access: { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' },
+    }, quiet, { store: new MemberStore(home, '1000000000') });
+    if (svc.isOwner('CFG1') !== true) problems91.push('账户服务没认配置主人');
+    svc.applyMember('owner', 'MEM1', '群友', 'c2c', '私聊');
+    if (svc.isOwner('MEM1') !== true) problems91.push('面板添加主人后 merge 没生效');
+    const st = svc.pairStatus();
+    if (!st.ownerPolicy || st.ownerPolicy.source !== 'merge') problems91.push('pairStatus 没带 ownerPolicy');
+    if (!st.owners.some((m) => m.openid === 'MEM1' && m.source === 'members')) problems91.push('pairStatus 主人没标来源');
+    svc.config.ownerPolicy = { source: 'config', markOwner: true };
+    if (svc.isOwner('MEM1') !== false) problems91.push('仅配置策略下面板主人仍生效');
+    svc.config.ownerPolicy = { source: 'members', markOwner: true };
+    if (svc.isOwner('CFG1') !== false) problems91.push('仅名单策略下配置主人仍生效');
+    svc.config.ownerPolicy = { source: 'merge', markOwner: true };
+    const rv = svc.revokePair('MEM1', 'owner');
+    if (!rv.ok || svc.isOwner('MEM1') !== false) problems91.push('撤销面板主人失败');
+    const rvCfg = svc.revokePair('CFG1', 'owner');
+    if (!rvCfg.ok || !/配置文件/.test(String(rvCfg.message || ''))) problems91.push('撤销配置主人时没提示仍在配置');
+    rmt(home, { recursive: true, force: true });
+
+    // ④ ★主人 标记：只有 isOwner=true 才出现且在第一行
+    const { turnMetaText } = await import(j(ROOT, 'lib/prompt/turn-meta.js'));
+    const meta = { scope: 'group', senderName: 'Bnnforce', senderId: 'U1', mentioned: true, at: Date.now() - 60000, now: Date.now() };
+    const tmOwner = turnMetaText({ ...meta, isOwner: true });
+    const tmOther = turnMetaText(meta);
+    if (tmOwner.split('\n')[0] !== '★主人') problems91.push('主人消息第一行不是★主人');
+    if (tmOther.includes('★主人')) problems91.push('非主人消息带了★主人');
+    if (!tmOwner.includes('QQ 群聊') || !tmOwner.includes('Bnnforce')) problems91.push('加标记后丢了原有元信息');
+
+    // ⑤ 配置端点：ownerPolicy 校验 + 回显默认
+    const { createConfigRpcHandler } = await import(j(ROOT, 'lib/runtime/config-routes.js'));
+    const cur = { appId: '1000000000', ownerIds: ['CFG1'], access: { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' } };
+    const updates = [];
+    const h = createConfigRpcHandler(quiet, {
+      currentConfig: () => cur, boundAppId: () => '1000000000', commands: () => [],
+      onUpdateConfig: (patch) => { updates.push(patch); Object.assign(cur, patch); return true; },
+    });
+    const got = await h('config.get', {});
+    if (!got.ok || !got.value.config.ownerPolicy || got.value.config.ownerPolicy.source !== 'merge') problems91.push('config.get 没回显 ownerPolicy 默认');
+    const bad = await h('config.set', { ownerPolicy: { source: 'hack' }, expectedAppId: '1000000000' });
+    if (bad.ok !== false) problems91.push('非法 ownerPolicy.source 没被拒');
+    const good = await h('config.set', { ownerPolicy: { source: 'members', markOwner: false }, expectedAppId: '1000000000' });
+    if (good.ok !== true || updates.length !== 1 || updates[0].ownerPolicy.source !== 'members') problems91.push('合法 ownerPolicy 没落盘');
+    const partial = await h('config.set', { ownerPolicy: { markOwner: true }, expectedAppId: '1000000000' });
+    if (partial.ok !== true || updates[updates.length - 1].ownerPolicy.source !== 'members') problems91.push('ownerPolicy 部分提交没保留 source');
+
+    // ⑥ 工具门禁与统一名单联动：deps.ownerIds 优先于 config.ownerIds
+    const { ownerIdsOf, isOwnerId } = await import(j(ROOT, 'lib/base/tools/actor.js'));
+    if (JSON.stringify(ownerIdsOf({ ownerIds: () => ['LIVE1'], config: { ownerIds: ['OLD1'] } })) !== JSON.stringify(['LIVE1'])) problems91.push('ownerIdsOf 没优先用活体名单');
+    if (isOwnerId({ ownerIds: () => ['LIVE1'], config: { ownerIds: ['OLD1'] } }, 'OLD1') !== false) problems91.push('isOwnerId 仍认旧配置');
+    if (isOwnerId({ isOwner: () => true, config: { ownerIds: [] } }, 'X') !== true) problems91.push('isOwnerId 没优先用注入的 isOwner');
+
+    if (problems91.length === 0) pass('owner-policy', '统一主人判定（配置+名单+策略）+ 面板增删 + ★主人标记 + 配置端点校验');
+    else fail('owner-policy', problems91.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('owner-policy', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  }
+}
+
+
+/* ── 108. 规则代码化：结构化规则表 + 代码强制门禁 + UI 可配 + 文档同源 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync: mkt, rmSync: rmt, existsSync: ex, readFileSync: rf } = await import('node:fs');
+    const os = await import('node:os');
+    const problems92 = [];
+
+    // ① 规则表：默认值 / 严格校验 / 归一化
+    const eng = await import(j(ROOT, 'lib/rules/engine.js'));
+    const def = eng.normalizeRules(undefined);
+    if (def['gates.owner'] !== 'owner' || def['gates.data'] !== 'registry' || def['gates.play'] !== 'self') problems92.push('默认门禁不对');
+    if (def['params.muteDefaultMinutes'] !== 10 || def['params.muteMaxMinutes'] !== 43200 || def['params.recallAnchor'] !== true) problems92.push('默认参数不对');
+    let rejected = 0;
+    for (const bad of [{ 'gates.owner': 'x' }, { nope: 1 }, { 'params.muteDefaultMinutes': 0 }, { 'gates.admin': 'true' }]) {
+      try { eng.validateRulePatch(bad); } catch { rejected += 1; }
+    }
+    if (rejected !== 4) problems92.push('严格校验没拒绝非法补丁（' + rejected + '/4）');
+
+    // ② 门禁摘要与文档同源
+    const prompt = eng.buildGatePrompt(def);
+    if (!/当前门禁/.test(prompt) || !/仅主人/.test(prompt) || !/只能给自己玩/.test(prompt)) problems92.push('门禁摘要缺关键内容');
+    if (eng.buildGatePrompt({ ...def, 'prompt.gateNotice': false }) !== '') problems92.push('关闭 prompt.gateNotice 后摘要不为空');
+
+    // ③ store：读写 / 非法不落盘 / 文档同步
+    const dataRoot = mkt(j(os.tmpdir(), 'bnn-rules-chk-'));
+    const botRoot = mkt(j(os.tmpdir(), 'bnn-rules-chk-bot-'));
+    const repoRoot = mkt(j(os.tmpdir(), 'bnn-rules-chk-repo-'));
+    (await import('node:fs')).mkdirSync(j(repoRoot, 'docs'), { recursive: true });
+    const st = await import(j(ROOT, 'lib/rules/store.js'));
+    const sv = st.saveRules({ dataRoot, botRoot, repoRoot, patch: { 'gates.play': 'owner_proxy', 'params.muteDefaultMinutes': 20 } });
+    if (!sv.ok || !Array.isArray(sv.synced) || sv.synced.length !== 2) problems92.push('保存/同步文档失败：' + JSON.stringify(sv.error || sv.synced));
+    if (st.readRules(dataRoot)['gates.play'] !== 'owner_proxy') problems92.push('保存后重读没生效');
+    if (!ex(j(botRoot, '人格', '规则', '40-门禁规则.md'))) problems92.push('模型可见门禁文档没落盘');
+    if (!ex(j(repoRoot, 'docs', '门禁规则.md'))) problems92.push('仓库门禁文档没落盘');
+    const badSave = st.saveRules({ dataRoot, botRoot, repoRoot, patch: { 'gates.play': 'nope' } });
+    if (badSave.ok !== false || st.readRules(dataRoot)['gates.play'] !== 'owner_proxy') problems92.push('非法补丁改动了已生效规则');
+    rmt(dataRoot, { recursive: true, force: true });
+    rmt(botRoot, { recursive: true, force: true });
+    rmt(repoRoot, { recursive: true, force: true });
+
+    // ④ 代码门禁真实生效：base.canManage / canWrite / canPlaySelf / 模块工具包装 / 真实调用者
+    const ws = mkt(j(os.tmpdir(), 'bnn-rules-chk-ws-'));
+    const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const b = initBase({ workspace: ws, logger: quiet, config: { ownerIds: ['OWNER1'] } });
+    if (b.canManage('OWNER1') !== true || b.canManage('OTHER') !== false) problems92.push('base.canManage 判定不对');
+    b.saveRules({ 'gates.owner': 'anyone' });
+    if (b.canManage('OTHER') !== true || b.isOwner('OTHER') !== false) problems92.push('gates.owner=anyone 没放开管理准入或污染了身份事实');
+    b.saveRules({ 'gates.owner': 'owner' });
+    const { canWrite } = await import(j(ROOT, 'lib/base/policy.js'));
+    if (canWrite({ entry: { writable: 'owner' }, requestedBy: 'OTHER', ownerIds: ['OWNER1'], rules: b.rules() }).allowed !== false) problems92.push('数据门禁没拒非主人');
+    b.saveRules({ 'gates.data': 'off' });
+    if (canWrite({ entry: { writable: 'owner' }, requestedBy: 'OTHER', ownerIds: ['OWNER1'], rules: b.rules() }).allowed !== true) problems92.push('gates.data=off 没放开');
+    b.saveRules({ 'gates.data': 'registry' });
+    const { canPlaySelf } = await import(j(ROOT, 'lib/base/points.js'));
+    const pdeps = { ...b.deps, registry: { kinds: { points: { writable: 'self' } } }, ownerIds: () => ['OWNER1'], rules: () => b.rules() };
+    if (canPlaySelf(pdeps, 'A', 'B').allowed !== false) problems92.push('玩法门禁没拒替别人玩');
+    b.saveRules({ 'gates.play': 'owner_proxy' });
+    if (canPlaySelf(pdeps, 'A', 'OWNER1').allowed !== true || canPlaySelf(pdeps, 'A', 'B').allowed !== false) problems92.push('owner_proxy 玩法门禁不对');
+    b.saveRules({ 'gates.play': 'self' });
+    const { wrapModuleTool } = await import(j(ROOT, 'lib/base/tools/register.js'));
+    const rulesState = { 'gates.owner': 'owner', 'gates.play': 'self' };
+    let caller = { senderId: 'OTHER' };
+    const mdeps = { getCaller: () => caller, isOwner: (id) => id === 'OWNER1', rules: () => rulesState };
+    const ownerTool = wrapModuleTool({ name: 't_owner', description: '', run: () => ({ ok: true }), gate: 'owner', deps: mdeps });
+    const playTool = wrapModuleTool({ name: 't_play', description: '', run: () => ({ ok: true }), gate: 'play', deps: mdeps });
+    if ((await ownerTool.execute({}, {})).kind !== 'not_owner') problems92.push('模块工具 owner 门禁没拒群友');
+    if ((await playTool.execute({ user_id: 'VICTIM' }, {})).kind !== 'not_self') problems92.push('模块工具 play 门禁没拒替别人');
+    rulesState['gates.owner'] = 'anyone';
+    if ((await ownerTool.execute({}, {})).ok !== true) problems92.push('gates.owner=anyone 没放开模块工具 owner 门禁');
+    caller = { system: true, senderId: '' };
+    if ((await ownerTool.execute({}, {})).kind !== 'no_caller') problems92.push('系统回合没拒');
+    // 真实调用者优先：模型传 requested_by=主人 无效（write_memory 阶段 5 迁到 mem-memory 模块）
+    const { setCaps: setMemCaps } = await import(j(ROOT, 'modules/mem-memory/lib/caps.mjs'));
+    const memKinds = await import(j(ROOT, 'lib/base/kinds/memory.js'));
+    const memValid = await import(j(ROOT, 'lib/base/valid.js'));
+    const memPolicy = await import(j(ROOT, 'lib/base/policy.js'));
+    const memActor = await import(j(ROOT, 'lib/base/tools/actor.js'));
+    const memRegistry = await import(j(ROOT, 'lib/base/registry.js'));
+    setMemCaps({ kinds: { memory: memKinds }, valid: memValid, dataPolicy: memPolicy, actor: memActor, registry: memRegistry });
+    const { makeWriteMemoryTool } = await import(j(ROOT, 'modules/mem-memory/lib/write-memory.mjs'));
+    const wt = makeWriteMemoryTool({ ...b.deps, getCaller: (a) => a?.caller ?? null, isOwner: (id) => b.isOwner(id), ownerIds: () => b.ownerIds(), rules: () => b.rules() });
+    const spoof = await wt.execute(
+      { group_id: '0123456789ABCDEF0123456789ABCDEF', text: '测试', requested_by: 'OWNER1' },
+      { agent: { caller: { senderId: 'OTHER', scope: 'group', targetId: '0123456789ABCDEF0123456789ABCDEF' } } },
+    );
+    if (spoof.ok !== false) problems92.push('冒充主人写记忆没被拒（requested_by 仍被信任）');
+    rmt(ws, { recursive: true, force: true });
+
+    // ⑤ 提示词注入接线
+    const instSrc = rf(j(ROOT, 'lib/prompt/install.js'), 'utf8');
+    if (!/entry\.rules/.test(instSrc)) problems92.push('install 没把规则表传给 buildRulesText');
+    const rulesSrc = rf(j(ROOT, 'lib/prompt/rules.js'), 'utf8');
+    if (!/buildGatePrompt/.test(rulesSrc)) problems92.push('rules.js 没接门禁摘要');
+    const smSrc = rf(j(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/rules: \(\) =>/.test(smSrc)) problems92.push('session-manager 没把规则表接进 prompt');
+
+    // ⑥ UI：RPC 方法 + 服务端分支 + 面板 Tab
+    const rpcSrc = rf(j(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    if (!/rulesList: 'rules\.list'/.test(rpcSrc) || !/rulesSet: 'rules\.set'/.test(rpcSrc)) problems92.push('rpc.js 缺 rules 方法');
+    const svcSrc = rf(j(ROOT, 'lib/ui/service.js'), 'utf8');
+    if (!/BNN_METHODS\.rulesList/.test(svcSrc) || !/BNN_METHODS\.rulesSet/.test(svcSrc)) problems92.push('service.js 缺 rules 分支');
+    const cjs = rf(j(ROOT, 'lib/client.js'), 'utf8');
+    if (!/function BnnRulesSection/.test(cjs) || !/\["rules", "规则"\]/.test(cjs)) problems92.push('面板缺「规则」Tab');
+    if (!/rulesList: "rules\.list"/.test(cjs)) problems92.push('客户端没接 rules.list');
+
+    // ⑦ 文档同源：规则目录里必须有 40-门禁规则.md，仓库 docs 也有
+    const wsRoot = resolve(ROOT, '..', '..');
+    const botDoc = join(wsRoot, 'Bot', '人格', '规则', '40-门禁规则.md');
+    if (!ex(botDoc)) problems92.push('Bot/人格/规则/40-门禁规则.md 缺失');
+    else {
+      const doc = rf(botDoc, 'utf8');
+      if (!/自动生成/.test(doc) || !/管理操作主人门禁/.test(doc)) problems92.push('门禁文档内容不对');
+    }
+    if (!ex(join(ROOT, 'docs', '门禁规则.md'))) problems92.push('docs/门禁规则.md 缺失');
+    // 30-工具能力 的权限表必须提到当前门禁文档与 canManage 语义
+    const rule30 = rf(join(wsRoot, 'Bot', '人格', '规则', '30-工具能力.md'), 'utf8');
+    if (!/40-门禁规则\.md/.test(rule30)) problems92.push('30-工具能力 没指向 40-门禁规则.md');
+    // 10-群聊规则 不能再提已不存在的 qq_memory / [RECALL] / [rf:] 指令
+    const rule10 = rf(join(wsRoot, 'Bot', '人格', '规则', '10-群聊规则.md'), 'utf8');
+    if (/qq_memory/.test(rule10)) problems92.push('10-群聊规则 仍提 qq_memory（工具不存在）');
+    if (/\[RECALL\]|\[rf:|\[MEDIA:/.test(rule10)) problems92.push('10-群聊规则 仍让模型输出已废弃的控制标记');
+
+    if (problems92.length === 0) pass('rules-engine', '规则表/门禁/提示词/UI/文档同源（9 条规则，代码强制）');
+    else fail('rules-engine', problems92.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rules-engine', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 120));
+  }
+}
+
+
+/* ── 112. 阶段 5：框架瘦身 + 特色能力迁模块 + 模块 API 扩容 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const { mkdtempSync: mkt, rmSync: rmt, existsSync: ex, readFileSync: rf, cpSync, writeFileSync, mkdirSync, readdirSync: rd } = await import('node:fs');
+    const os = await import('node:os');
+    const problems93 = [];
+
+    // ① 插件侧旧业务目录/文件必须已迁走（基础层不再内嵌特色能力引擎）
+    for (const old of ['lib/life-sim', 'lib/roam', 'lib/mood', 'lib/base/games.js', 'lib/base/lottery', 'lib/base/pairing', 'lib/base/chronicle', 'lib/base/diary', 'lib/base/memoir', 'lib/base/people', 'lib/base/slang']) {
+      if (ex(j(ROOT, old))) problems93.push('旧业务路径还在：' + old);
+    }
+    // ② 模块内引擎与 caps 必须存在（迁入模块的落点）
+    for (const f of ['modules/nar-life/lib/index.mjs', 'modules/nar-life/lib/caps.mjs', 'modules/nar-mood/lib/engine.mjs', 'modules/nar-mood/lib/caps.mjs', 'modules/misc-roam/lib/index.mjs', 'modules/misc-roam/lib/caps.mjs', 'modules/nar-chronicle/lib/generate.mjs', 'modules/nar-diary/lib/generate.mjs', 'modules/nar-memoir/lib/memoir.mjs', 'modules/mem-people/lib/people.mjs', 'modules/mem-slang/lib/slang.mjs', 'modules/play-pairing/lib/pairing.mjs', 'modules/play-lottery/lib/lottery.mjs', 'modules/play-fortune/lib/fortune.mjs']) {
+      if (!ex(j(ROOT, f))) problems93.push('模块引擎缺失：' + f);
+    }
+    // ③ 模块代码不得 import 插件 lib/（Bot/modules 下解析不到）
+    const walkMod = (dir, out = []) => {
+      for (const n of rd(dir)) {
+        const full = j(dir, n);
+        let st; try { st = statSync(full); } catch { continue; }
+        if (st.isDirectory()) walkMod(full, out);
+        else if (/\.(mjs|js)$/.test(n)) out.push(full);
+      }
+      return out;
+    };
+    for (const f of walkMod(j(ROOT, 'modules'))) {
+      const src = rf(f, 'utf8');
+      if (/from ['"](?:\.\.\/)+lib\//.test(src)) problems93.push(rel(ROOT, f) + ' import 了插件 lib/');
+      if (/from ['"]@deepseek-ai\//.test(src)) problems93.push(rel(ROOT, f) + ' 直接 import 了宿主 SDK');
+    }
+    // ④ 真实加载全部模块：工具名/任务/上下文/钩子/能力门面都在
+    const ws = mkt(j(os.tmpdir(), 'bnn-s5-'));
+    const modRoot = j(ws, 'Bot', 'modules');
+    mkdirSync(modRoot, { recursive: true });
+    for (const n of rd(j(ROOT, 'modules'))) {
+      if (!ex(j(ROOT, 'modules', n, 'module.prop'))) continue;
+      cpSync(j(ROOT, 'modules', n), j(modRoot, n), { recursive: true });
+    }
+    writeFileSync(j(modRoot, '_state.json'), JSON.stringify({ version: 1, disabled: [], enabled: [] }));
+    const { initModules } = await import(j(ROOT, 'lib/modules/index.js'));
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const mods = await initModules({ config: { cwd: ws, modulesEnabled: true, modulesAutoInstall: false, ownerIds: [] }, logger: quiet, workspace: ws, defaultEnabled: false });
+    if ((mods.errors || []).length > 0) problems93.push('模块加载失败：' + mods.errors.slice(0, 2).map((e) => String(e.error).slice(0, 50)).join(' | '));
+    const toolNames = new Set([...(mods.baseTools || []), ...(mods.tools || [])].map((t) => t.name));
+    const mustTools = ['bili_watch', 'read_roam', 'read_mood', 'read_her_life', 'read_life_detail', 'fire_proactive', 'read_life', 'read_memory', 'write_memory', 'read_slang', 'read_people_memo', 'write_people_memo', 'read_chronicle', 'read_diary', 'read_memoir', 'read_pairing', 'read_events', 'write_event', 'read_on_this_day', 'read_relation', 'read_birthday', 'write_birthday_add', 'write_birthday_remove', 'read_taste', 'read_points', 'read_leaderboard', 'read_history', 'read_members', 'play_rps', 'play_dice', 'play_fortune', 'play_lottery', 'play_pairing', 'play_checkin'];
+    for (const n of mustTools) if (!toolNames.has(n)) problems93.push('工具缺失：' + n);
+    if (toolNames.size < 57) problems93.push('工具总数偏少：' + toolNames.size);
+    const taskIds = new Set((mods.tasks || []).map((t) => t.id));
+    for (const t of ['chronicle', 'diary', 'life', 'mood_refresh', 'life-stream', 'life-heartbeat', 'birthday-auto', 'relation-dims', 'roam-scheduler', 'weekly-report']) {
+      if (!taskIds.has(t)) problems93.push('任务缺失：' + t);
+    }
+    // 基础层内置任务只剩框架维护
+    const { createBuiltinJobs } = await import(j(ROOT, 'lib/base/pipeline/jobs.js'));
+    const builtinIds = createBuiltinJobs({ dataRoot: mods.base.dataRoot }).map((x) => x.id).sort();
+    if (JSON.stringify(builtinIds) !== JSON.stringify(['memory_gc', 'storage_scan'])) problems93.push('基础层内置任务应只剩 memory_gc/storage_scan，实际 ' + builtinIds.join(','));
+    // 动态上下文：情绪 150 / 生活 160；轮末钩子已注册
+    const ctxs = mods.base.turnContexts();
+    const moodCtx = ctxs.find((x) => x.name === 'qqbot:mood');
+    const lifeCtx = ctxs.find((x) => x.name === 'qqbot:life');
+    if (!moodCtx || moodCtx.order !== 150) problems93.push('qqbot:mood 上下文缺失或顺序不是 150');
+    if (!lifeCtx || lifeCtx.order !== 160) problems93.push('qqbot:life 上下文缺失或顺序不是 160');
+    if ((mods.base.turnEnds() || []).length === 0) problems93.push('没有模块注册轮末钩子（情绪漂移不会发生）');
+    // 能力门面：base.lifeSim / base.mood / base.bilibili 由模块 provide
+    if (!mods.base.lifeSim || typeof mods.base.lifeSim.runTick !== 'function') problems93.push('base.lifeSim 门面未暴露');
+    if (!mods.base.mood || typeof mods.base.mood.recordTurnMood !== 'function') problems93.push('base.mood 门面未暴露');
+    if (!mods.base.bilibili || typeof mods.base.bilibili.watchManual !== 'function') problems93.push('base.bilibili 门面未暴露');
+    // 模块声明式配置：nar-mood 有字段且可读
+    const moodCfg = mods.configs && mods.configs['nar-mood'];
+    if (!moodCfg || !Array.isArray(moodCfg.fields) || moodCfg.fields.length < 2) problems93.push('nar-mood 声明式配置缺失');
+    // ⑤ 内置模块升级要能同步 lib/ 子目录（只拷 index.mjs 会丢引擎）
+    const { autoInstallBuiltinModules } = await import(j(ROOT, 'lib/modules/index.js'));
+    const ws2 = mkt(j(os.tmpdir(), 'bnn-s5up-'));
+    const dstRoot = j(ws2, 'Bot', 'modules');
+    mkdirSync(j(dstRoot, 'nar-life'), { recursive: true });
+    writeFileSync(j(dstRoot, 'nar-life', 'module.prop'), 'id=nar-life\nname=旧版\nversion=0.1.0\napiVersion=1\nbuiltin=true\n');
+    writeFileSync(j(dstRoot, 'nar-life', 'index.mjs'), 'export default {};');
+    writeFileSync(j(dstRoot, 'nar-life', 'old-stale.mjs'), '// stale');
+    const up = autoInstallBuiltinModules({ workspace: ws2, logger: quiet });
+    if (!ex(j(dstRoot, 'nar-life', 'lib', 'index.mjs'))) problems93.push('内置模块升级没同步 lib/ 子目录');
+    if (ex(j(dstRoot, 'nar-life', 'old-stale.mjs'))) problems93.push('内置模块升级没清掉旧代码文件');
+    if (!(up.updated >= 1)) problems93.push('内置模块升级计数不对');
+    rmt(ws2, { recursive: true, force: true });
+    rmt(ws, { recursive: true, force: true });
+
+    if (problems93.length === 0) pass('stage5-migration', '旧引擎已迁模块（' + toolNames.size + ' 工具 / ' + taskIds.size + ' 任务 / 上下文与钩子 / 能力门面 / 配置 / 递归升级）');
+    else fail('stage5-migration', problems93.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('stage5-migration', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 

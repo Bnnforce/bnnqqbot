@@ -8,8 +8,8 @@
  *   read_group_slang   工具：读已确认黑话 + 候选数
  *
  * 数据归属：**全部走基础层**（注册表 kind = slang，落 content/slang）：
- *   · 读：ctx.base.slang.readSlang、ctx.base.slang.readCandidates
- *   · 写：ctx.base.slang.approveSlang（内部走 renderSlangMd + kinds/slang 原子写）
+ *   · 读：本模块 lib/slang.mjs 的 readSlang、readCandidates
+ *   · 写：本模块 lib/slang.mjs 的 approveSlang（内部走 renderSlangMd + kinds/slang 原子写）
  *
  * 为什么不 import lib：模块装在 {workspace}/Bot/modules/<id>/，
  * 相对路径 ../../lib 会解析到 Bot/lib（不存在）。所有能力一律从 ctx.base 取。
@@ -18,6 +18,9 @@
  *
  * @module mem-slang
  */
+import { setCaps } from './lib/caps.mjs';
+import { readSlang, readCandidates, approveSlang } from './lib/slang.mjs';
+import { makeReadSlangTool } from './lib/read-slang.mjs';
 
 /** 回复正文上限，超出截断（黑话本可能很长） */
 const REPLY_MAX_CHARS = 1500;
@@ -99,8 +102,13 @@ export default {
   register(ctx) {
     /** 基础层（数据 / 权限都在这里） */
     const base = ctx.base;
-    /** 黑话业务函数（基础层 slang：readSlang / readCandidates / approveSlang） */
-    const slangDomain = base && base.slang ? base.slang : null;
+    // 阶段 5：黑话引擎从基础层迁入模块 lib/；能力由 ctx.base 注入
+    setCaps({
+      kinds: base && base.kinds, personaMath: base && base.personaMath, valid: base && base.valid,
+    });
+    /** 黑话业务函数（本地引擎：readSlang / readCandidates / approveSlang） */
+    const slangDomain = base ? { readSlang, readCandidates, approveSlang } : null;
+    const slangTools = [makeReadSlangTool({ ...base.deps, logger: ctx.logger })];
     /** 基础层 deps（{paths, registry, config}），slang 函数都要它 */
     const deps = base && base.deps ? base.deps : null;
 
@@ -115,9 +123,8 @@ export default {
      */
     function checkOwner(senderId) {
       if (!senderId) return { allowed: false, reason: '认不出你是谁（拿不到 openid）', isOwner: false };
-      // 统一走基础层策略（owner 名单和判定逻辑都归它管，别自己解析）
-      const isOwner = !!(base && base.policy && typeof base.policy.isOwner === 'function'
-        && base.policy.isOwner(String(senderId)));
+      // 统一走基础层管理门禁（规则 gates.owner 可调；默认仅主人）
+      const isOwner = !!(typeof ctx.canManage === 'function' && ctx.canManage(String(senderId)));
       if (isOwner) return { allowed: true, isOwner: true };
       return { allowed: false, reason: '这个操作只有主人能做（黑话确认是人的动作）。', isOwner: false };
     }
@@ -236,6 +243,9 @@ export default {
         }
       },
     });
+
+    /* ── 迁移工具：read_slang（旧工具名保持不变） ── */
+    for (const t of slangTools) ctx.tool(t);
 
     /* ── 提示段：告诉模型有黑话本这回事 ── */
     ctx.prompt({

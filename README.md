@@ -4,7 +4,11 @@
 > 官方有的走官方实现，官方没有的才自创；架构统一、模块化、带完整检测。
 >
 > 与官方的关系：fork 上游 0.5.6，官方 94 个文件全部保留并逐项对齐；
-> 在此之上加了模块系统、记忆/叙事、玩法、面板、检测体系。
+> 在此之上加了模块系统、记忆/叙事/玩法/面板/检测体系。
+>
+> **v3.0 架构**：插件只保留官方 SDK 接入与收发门禁、通用基础层（数据/事件/调度/LLM/权限/规则/面板骨架）和模块系统；
+> 生活模拟、情绪、漫游、叙事、记忆、玩法等特色能力全部由内置模块实现（引擎在 `modules/<id>/lib/`），
+> 模块通过 `ctx.*` 与 `ctx.base` 能力门面使用基础层。
 
 > 基于 [腾讯官方 dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)（MIT）的**模块化分支**：
 > QQ 通道 + 模块系统。核心只提供基础设施，玩法与功能以模块扩展。
@@ -33,7 +37,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 | | 官方 | zaofan | **本仓库** |
 |---|---|---|---|
-| 代码量 | 437 KB | 24 MB | **2.2 MB 源码 + 25 个模块** |
+| 代码量 | 437 KB | 24 MB | **约 2 MB 源码 + 26 个模块** |
 | 许可 | MIT | AFL-3.0 | **MIT** |
 | 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
 | 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
@@ -228,10 +232,12 @@ QQ ──► 官方基础设施（继承，不改）
                 │      ├── loader  动态 import + ctx
                 │      └── index   聚合 + 命令表注入
                 │
-                └──► 模块（内置 25 个 + 用户自装）
+                └──► 模块（内置 26 个 + 用户自装）
                        ├── 命令 / 工具 / 能力
                        ├── 定时任务 / 事件
-                       └── 静态资源
+                       ├── 模块配置（面板表单）
+                       ├── 每轮动态上下文 / 轮末钩子
+                       └── 模块内引擎（modules/<id>/lib/）
 ```
 
 ## 模块能做什么
@@ -270,12 +276,19 @@ export default {
 | 接口 | 作用 |
 |---|---|
 | `ctx.command({name, description, run})` | 斜杠命令 |
-| `ctx.tool({name, description, schema, run})` | 模型工具 |
-| `ctx.task({id, everyMs, run})` | 定时任务 |
-| `ctx.on(type, fn)` | 事件监听 |
-| `ctx.cap(name, fn)` | 注册能力 |
+| `ctx.tool({name, description, parameters, run, gate?, output?})` | 模型工具（gate: owner/self/play；output.render 自定义展示） |
+| `ctx.task({id, label, everyMs, run})` | 定时任务 |
+| `ctx.on(type, fn)` | 事件监听（message / member_join / member_leave / tick / bot_join / bot_leave / join_request） |
+| `ctx.provide(name, api)` / `ctx.require(name)` | 跨模块能力（也挂到 base.capability） |
 | `ctx.prompt({name, order, text})` | 系统提示段 |
-| `ctx.data.json/text/append/writeJson` | 模块数据读写 |
+| `ctx.defineConfig({title, fields})` / `ctx.config` / `ctx.saveConfig(patch)` | 模块声明式配置（面板自动渲染表单） |
+| `ctx.turnContext({name, order, text(scope, peerId, now)})` | 每轮动态上下文注入（生活/情绪状态） |
+| `ctx.onTurnEnd(async (payload) => {})` | 轮末钩子（情绪漂移/统计） |
+| `ctx.llm.available()` / `ctx.llm.generate({system, user, ...})` | 文本生成（走宿主 LLM，不直连 SDK） |
+| `ctx.card.send/image/imageCard/keyboard/markdown` | 卡片与图片发送 |
+| `ctx.rules()` / `ctx.canManage(id)` / `ctx.isOwner(id)` | 规则表与门禁判定 |
+| `ctx.base` | 基础层能力门面：`ledger` / `kinds` / `points` / `personaMath` / `media` / `speakBudget` / `groupActivity` / `scenario` / `valid` / `actor` / `dataPolicy` / `play` / `wake` / `promptAgent` / `diag` 等 |
+| `ctx.data.json/text/append/writeJson/update` | 模块数据读写（隔离在 content/modules/<id>/） |
 | `ctx.asset(name)` | 读模块内 assets/ |
 | `ctx.rng.int/pick/weighted` | 随机 |
 | `ctx.logger.info/warn/error` | 日志 |
@@ -333,12 +346,12 @@ my-module.zip
 
 | 方向 | 说明 |
 |---|---|
-| **模块系统** | `lib/modules/` + `modules/`，25 个内置模块可独立启停 |
+| **模块系统** | `lib/modules/` + `modules/`，26 个内置模块可独立启停 |
 | **数据层** | `lib/base/`：15 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
 | **面板** | `lib/client.js`：统一 BnnBot 入口，7 个 Tab |
-| **检测** | `scripts/check.mjs`：83 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
+| **检测** | `scripts/check.mjs`：111 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -355,7 +368,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 83 项自检，必须全过
+node scripts/check.mjs      # 111 项自检，必须全过
 node scripts/pack.mjs       # 验证能打包
 ```
 

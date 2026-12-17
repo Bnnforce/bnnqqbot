@@ -1,0 +1,7 @@
+id=mem-events
+name=人生事件
+version=1.0.0
+apiVersion=1
+description=群里的人生事件（考试/生病/换工作/旅行等）：read_events 读取、write_event 记录（仅主人）
+author=Bnnforce
+builtin=true

@@ -4,16 +4,24 @@
  * 从长期存档里找出「同一个 月-日」的消息，看一年前这时候群里在聊什么。
  * 旧插件有 /去年今天，新版一直只有工具没有命令，这里补上。
  *
- * 数据来源：base.onThisDay() → lib/base/misc.js 的 onThisDay()
+ * 数据来源：本模块 lib/on-this-day.mjs（经 ctx.base.kinds.history 读存档），并通过 ctx.provide('onThisDay') 暴露给基础层门面
  *
  * @module mem-thisday
  */
+import { setCaps } from './lib/caps.mjs';
+import { onThisDay } from './lib/on-this-day.mjs';
+import { makeReadOnThisDayTool } from './lib/read-on-this-day.mjs';
 export default {
   id: 'mem-thisday',
   name: '去年今天',
   version: '1.0.0',
 
   register(ctx) {
+    // 阶段 5：去年今天引擎与 read_on_this_day 工具从基础层迁入模块
+    setCaps({ kinds: ctx.base.kinds, personaMath: ctx.base.personaMath, valid: ctx.base.valid });
+    ctx.provide('onThisDay', (groupId, limit) => onThisDay(ctx.base.deps, { groupId: String(groupId || ''), limit }));
+    const thisdayTools = [makeReadOnThisDayTool({ ...ctx.base.deps, logger: ctx.logger })];
+
     ctx.command({
       name: ['去年今天', 'thisday', 'onthisday'],
       description: '看去年今天群里在聊什么',
@@ -56,8 +64,8 @@ export default {
       },
     });
 
-    // 工具 read_on_this_day 由基础层提供（lib/base/tools/read-on-this-day.js），
-    // 这里不再注册 —— 重名会让 tools-count 检测报错，而且两个实现容易走偏。
+    /* ── 迁移工具：read_on_this_day（旧工具名保持不变） ── */
+    for (const t of thisdayTools) ctx.tool(t);
 
     ctx.prompt({
       name: 'mem-thisday:hint',

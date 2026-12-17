@@ -38,7 +38,7 @@ export default {
       async run(c) {
         const who = String(c.senderId ?? '');
         // 自检会暴露配置细节，只给主人
-        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        if (!ctx.canManage(who)) return '这个只有主人能用哦。';
 
         const lines = ['**自检**', ''];
         const icon = (ok) => (ok ? '✅' : '❌');
@@ -154,7 +154,7 @@ export default {
       description: '列出/手动执行定时任务（仅主人）',
       async run(c) {
         const who = String(c.senderId ?? '');
-        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        if (!ctx.canManage(who)) return '这个只有主人能用哦。';
 
         const args = String(c.args ?? '').trim();
         const scheduler = ctx.base.scheduler;

@@ -8,7 +8,7 @@
  *
  * 数据归属：**全部走基础层**：
  *   · 读：ctx.base.kinds.people.readPeople（content/people/<uid>.md）
- *   · 清洗：ctx.base.people.stripDatedItems（兼容旧格式的「- 2026-12-01：…」条目）
+ *   · 清洗：本模块 lib/people.mjs 的 stripDatedItems（兼容旧格式的「- 2026-12-01：…」条目）
  *   · 名字反查：ctx.base.kinds.members 的群成员台账（小传文件名只有 openid，没有名字）
  *
  * 为什么不 import lib：模块装在 {workspace}/Bot/modules/<id>/，
@@ -18,6 +18,10 @@
  *
  * @module mem-people
  */
+import { setCaps, readPeople, writePeople } from './lib/caps.mjs';
+import { appendProfile, summarizeFromHistory, stripDatedItems } from './lib/people.mjs';
+import { makeReadPeopleTool } from './lib/read-people.mjs';
+import { makeWritePeopleMemoTool } from './lib/write-people-memo.mjs';
 
 /** 命令回复正文上限（小传本身有长度上限，这里再加一道保险） */
 const REPLY_MAX_CHARS = 1500;
@@ -134,8 +138,19 @@ export default {
     const base = ctx.base;
     /** 小传数据接口（基础层 kinds.people） */
     const peopleKinds = base && base.kinds ? base.kinds.people : null;
-    /** 小传业务函数（基础层 people：stripDatedItems 等） */
-    const peopleDomain = base && base.people ? base.people : null;
+    // 阶段 5：小传引擎与读写工具从基础层迁入模块
+    setCaps({
+      kinds: base && base.kinds, personaMath: base && base.personaMath, callText: (p) => ctx.llm.generate(p),
+      valid: base && base.valid, dataPolicy: base && base.dataPolicy, actor: base && base.actor,
+      registry: base && base.registry,
+      engine: { appendProfile, summarizeFromHistory, stripDatedItems },
+    });
+    /** 小传业务函数（本地引擎：stripDatedItems 等；写工具已迁入模块） */
+    const peopleDomain = base ? { stripDatedItems } : null;
+    const peopleTools = base ? [
+      makeReadPeopleTool({ ...base.deps, logger: ctx.logger }),
+      makeWritePeopleMemoTool({ ...base.deps, logger: ctx.logger }),
+    ] : [];
     /** 成员台账（基础层 kinds.members）：名字 → openid 反查 */
     const memberKinds = base && base.kinds ? base.kinds.members : null;
     /** 基础层 deps（{paths, registry, config}），kinds 读写都要它 */
@@ -355,6 +370,9 @@ export default {
         };
       },
     });
+
+    /* ── 迁移工具：read_people / write_people_memo（旧工具名保持不变） ── */
+    for (const t of peopleTools) ctx.tool(t);
 
     /* ── 提示段：告诉模型有小传这回事 ── */
     ctx.prompt({

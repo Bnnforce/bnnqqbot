@@ -4,7 +4,10 @@
  * 规则：花固定积分抽一次，奖池里可能是积分、可能是图片、可能是空。
  * 扣分与返分都走 points.js 的既有实现（pay / refund），不自己管余额。
  */
-// 能力由 ctx.base.lottery 提供
+import { setCaps } from './lib/caps.mjs';
+import { draw, LOTTERY_PRICE, PRIZES } from './lib/lottery.mjs';
+
+// 抽卡引擎在本模块 lib/lottery.mjs；积分/图库能力由 ctx.base 注入。
 
 export default {
   id: 'play-lottery',
@@ -12,7 +15,8 @@ export default {
   version: '1.0.0',
 
   register(ctx) {
-    const L = ctx.base.lottery;
+    setCaps({ points: ctx.base.points, media: ctx.base.media });
+    const L = { draw, LOTTERY_PRICE, PRIZES };
     const deps = () => ({ ...ctx.base.deps, logger: ctx.logger });
 
     async function once({ userId, userName }) {
@@ -51,7 +55,7 @@ export default {
     /* ── 命令 ── */
     ctx.command({
       name: ['抽卡', 'lottery'],
-      description: '花 ' + ctx.base.lottery.LOTTERY_PRICE + ' 积分抽一次奖',
+      description: '花 ' + LOTTERY_PRICE + ' 积分抽一次奖',
       run: async (c) => doLottery(c),
     });
 
@@ -60,11 +64,13 @@ export default {
 
     ctx.tool({
       name: 'play_lottery',
-      description: '帮群友抽卡（花 ' + ctx.base.lottery.LOTTERY_PRICE + ' 积分）。积分不足会明确告知。',
+      description: '帮群友抽卡（花 ' + LOTTERY_PRICE + ' 积分）。积分不足会明确告知。',
       parameters: {
         user_id: { type: 'string', required: true, description: '抽卡的群友 OpenID' },
         name: { type: 'string', description: '群友昵称，可选' },
       },
+      // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
+      gate: 'play',
       async run({ user_id, name }) {
         if (!user_id) return { ok: false, error: '缺少 user_id' };
         const text = await once({ userId: String(user_id), userName: String(name || '') });
@@ -72,6 +78,6 @@ export default {
       },
     });
 
-    ctx.prompt({ name: 'play-lottery-rules', text: '群里有 /抽卡：花 ' + ctx.base.lottery.LOTTERY_PRICE + ' 积分抽一次，奖池有 ' + ctx.base.lottery.PRIZES.length + ' 档。' });
+    ctx.prompt({ name: 'play-lottery-rules', text: '群里有 /抽卡：花 ' + LOTTERY_PRICE + ' 积分抽一次，奖池有 ' + PRIZES.length + ' 档。' });
   },
 };

@@ -24,7 +24,8 @@ export default {
         if (!peerId) return { kind: 'text', content: '拿不到会话身份。' };
 
         const extra = String(c?.args ?? '').trim();
-        const r = ctx.base.wake(scope, peerId, extra);
+        // 带上发起人：被唤醒的回合里工具权限门禁按这个发送者判定（不能丢身份）
+        const r = ctx.base.wake(scope, peerId, extra, String(c?.senderId ?? ''));
         if (!r.ok) {
           return { kind: 'text', content: '唤醒失败：' + (r.error || '未知原因') };
         }

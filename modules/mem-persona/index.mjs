@@ -60,8 +60,8 @@ export default {
           return sent.ok ? { kind: 'noop' } : body;
         }
 
-        // 带参数 → 切
-        if (groupId && !ctx.base.policy.isOwner(sender)) {
+        // 带参数 → 切（管理门禁：gates.owner=anyone 时放开；默认仅主人）
+        if (groupId && !ctx.canManage(sender)) {
           return { kind: 'text', content: '只有主人能切人格。' };
         }
 
@@ -81,11 +81,13 @@ export default {
         group_id: { type: 'string', description: '群 openid；不填改全局默认' },
         requested_by: { type: 'string', required: true, description: '发起人 openid（必须是主人）' },
       },
-      async run(args) {
+      // gate: 'owner' 由模块工具包装器统一按真实调用者判定（不信任 requested_by）
+      gate: 'owner',
+      async run(args, callCtx) {
         const api = personaApi();
         if (!api) return { ok: false, error: '人格模块未就绪' };
-        const who = String(args?.requested_by ?? '');
-        if (!ctx.base.policy.isOwner(who)) return { ok: false, error: '只有主人能切人格' };
+        const who = String(callCtx?.caller?.senderId ?? args?.requested_by ?? '');
+        if (!ctx.canManage(who)) return { ok: false, error: '只有主人能切人格' };
         const name = String(args?.name ?? '').trim();
         if (!name) return { ok: false, error: '缺 name' };
         const r = api.setFor(workspace(), String(args?.group_id ?? ''), name);

@@ -1,5 +1,32 @@
 # 交付前审查记录
 
+## 3.0.0（2026-12-17）
+
+### 功能
+
+- **阶段 1–2**：qq-api 结构化错误透传、禁言 RFC3339、管理员能力预检；管理工具改造（mute/recall/join/menu/bot_state/user_info）+ 主人门禁 + 撤回默认锚点。
+- **阶段 3**：主人识别可配（ownerIds + 面板名单，source=merge/config/members）+ 面板增删主人 + ★主人标记注入。
+- **阶段 4**：人格规则代码化（9 条规则、代码强制门禁、UI「规则」Tab、门禁文档自动同步）。
+- **阶段 5**：插件瘦身为基本框架；特色引擎全部迁入模块（`modules/<id>/lib/`）；模块 API 扩容（provide/require、turnContext、onTurnEnd、llm、card、rules/canManage/isOwner、defineConfig/config、工具 gate、output.render、base.media/personaMath/speakBudget/groupActivity/actor）；新增 `nar-mood`、`mem-events` 两个内置模块（26 个内置模块）。
+
+### 合规检查
+
+- [x] LICENSE（MIT）与 README 一致；THIRD_PARTY 未新增第三方代码
+- [x] 包体不含测试夹具/用户数据/真实 openid/群号/凭据：发布包只含 `package.json/lib/modules/cordis*.yml/README/LICENSE`；`scripts/`、`docs/`、`examples/`、`cache/` 不进包
+- [x] 仓库内脚本里的真实群号/openid/AppID 已替换为占位值（`0123456789ABCDEF0123456789ABCDEF` 等）；开发缓存 `cache/` 已移出仓库并加入 `.gitignore`
+- [x] 无新增硬编码设备路径；素材全部读 `Bot/`（由用户提供，不在发布包）
+- [x] 无 token/密钥：`cordis.patch.yml` 用 `__FROM_ENV__`；扫描无 `ghp_/sk-/SESSDATA` 泄漏
+- [x] 模块不 import 插件 `lib/**`、不直连宿主 SDK（自检 `stage5-migration` 强制）
+- [x] `node scripts/check.mjs` 112 项全绿；e2e 22/22；card 21/21；阶段单测全过
+- [x] `node scripts/pack.mjs` 产出 `dsh-bnnqqbot-3.0.0.tgz`（785KB，495 条目，无 `.map`/测试/文档）
+
+### 已知限制
+
+- 引擎迁到模块后，停用对应模块会同时停掉其能力（`base.lifeSim/mood/bilibili` 为 null、相关工具/任务不注册）；数据仍留基础层 kinds 不丢。
+- 模块配置改后即时生效；面板表单由 `modules.list` 返回字段自动渲染。
+- 规则文件为 `{dataRoot}/config/rules.json`；`40-门禁规则.md` 与 `docs/门禁规则.md` 由保存动作自动重写。
+
+
 ## 2.4.1（2026-12-16）
 
 - 修复：`life-heartbeat` 先 `runTick()` 再检查冒泡窗，30 分钟短活动块不再漏；`nar-life` 2.0.1。

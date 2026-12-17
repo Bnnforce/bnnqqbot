@@ -1,0 +1,32 @@
+/**
+ * mem-memory/caps — 模块侧能力适配层
+ *
+ * 群记忆的读写/权限工具依赖基础层能力（kinds / valid / policy / actor / registry）。
+ * 模块不能 import 宿主 lib，这里由 index.mjs 注入 ctx.base 后按需取用。
+ *
+ * @module mem-memory/lib/caps
+ */
+
+/** @type {null | {kinds:object, valid:object, dataPolicy:object, actor:object, registry:object}} */
+let CAPS = null;
+
+export function setCaps(caps) {
+  CAPS = caps || null;
+}
+
+function need(name) {
+  if (!CAPS) throw new Error('群记忆能力未初始化（缺少 ctx.base 能力）');
+  return CAPS[name];
+}
+
+export const readMemory = (deps, gid, maxChars) => need('kinds').memory.readMemory(deps, gid, maxChars);
+export const appendMemory = (deps, gid, line) => need('kinds').memory.appendMemory(deps, gid, line);
+export const toMemoryLine = (raw) => need('kinds').memory.toMemoryLine(raw);
+export const assertId = (...args) => need('valid').assertId(...args);
+export const assertText = (...args) => need('valid').assertText(...args);
+export const getEntry = (...args) => need('registry').getEntry(...args);
+export const canWrite = (...args) => need('dataPolicy').canWrite(...args);
+export const denyMessage = (...args) => need('dataPolicy').denyMessage(...args);
+export const ownerIdsOf = (...args) => need('actor').ownerIdsOf(...args);
+export const rulesOf = (...args) => need('actor').rulesOf(...args);
+export const resolveRequestedBy = (...args) => need('actor').resolveRequestedBy(...args);

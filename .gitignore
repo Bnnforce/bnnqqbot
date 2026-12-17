@@ -10,3 +10,6 @@ docs/wiki-live/
 archive/
 .tmp/
 *.tar
+
+# 本地缓存（视频元数据等开发产物）
+cache/

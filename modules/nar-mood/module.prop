@@ -1,0 +1,7 @@
+id=nar-mood
+name=情绪与人格状态
+version=1.0.0
+apiVersion=1
+description=对话驱动的六轴情绪漂移 + 每轮语气注入 + 可选小脾气；情绪轴与八维数据仍走数据层 kinds.mood
+author=Bnnforce
+builtin=true

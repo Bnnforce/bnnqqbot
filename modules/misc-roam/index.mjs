@@ -32,9 +32,14 @@
  * @module dsh-bnnqqbot/modules/misc-roam
  */
 
-// ⚠️ 模块装在 Bot/modules 下，**不能 import 插件的 lib/** ——
-// 相对路径 ../../lib 会解析到 Bot/lib（不存在）。
-// 所有能力从 ctx.base.bilibili 取（基础层统一暴露）。
+// 引擎在 ./lib/（原插件内嵌的 lib/roam/，阶段 5 迁入模块）：
+// 所有对基础层的依赖经 ./lib/caps.mjs 由 ctx.base 注入；
+// 模块通过 ctx.provide('bilibili', ...) 暴露门面，插件侧 base.bilibili 按能力名取。
+import { watchManual, proactiveRoam, shareVideo, handleLink, buildCard, sendCard } from './lib/index.mjs';
+import { resolveConfig } from './lib/config.mjs';
+import { parseBvid } from './lib/core.mjs';
+import { readState, getLastWatched } from './lib/store.mjs';
+import { setCaps } from './lib/caps.mjs';
 
 /** 任务节律：一小时看一次该不该逛（真正的判定在 shouldRoam 里）。 */
 const CHECK_MS = 60 * 60 * 1000;
@@ -45,11 +50,35 @@ export default {
   version: '1.0.0',
 
   register(ctx) {
-    const base = ctx.base;
-    const depsOf = () => (base && base.deps ? base.deps : null);
+    const base = ctx.base || {};
+    const depsOf = () => (base.deps ? base.deps : null);
 
-    /** 取配置（每次现读，支持热改文件）。 */
-    const cfgOf = () => base.bilibili.config();
+    // 基础层能力注入：发送（官方卡片/正文）、群活跃度（判最近有没有人说话）
+    setCaps({
+      sendCardMessage: (args) => base.media?.sendCardMessage?.(args) ?? { ok: false, error: '无卡片发送能力' },
+      sendOutgoing: (args) => base.media?.sendOutgoing?.(args) ?? { error: '无正文发送能力' },
+      groupActivity: base.groupActivity || {},
+    });
+
+    /** 取配置（每次现读，支持热改 {dataRoot}/roam-config.json）。 */
+    const cfgOf = () => resolveConfig(depsOf());
+
+    /** 能力门面（兼容旧 base.bilibili 形状；插件侧 base.bilibili 与 ctx.require('bilibili') 都取它）。 */
+    const api = {
+      config: () => cfgOf(),
+      parseBvid: (text) => parseBvid(text),
+      state: (gid) => readState(depsOf(), String(gid || '')),
+      watchManual: (input) => watchManual(depsOf(), input),
+      proactive: (input) => proactiveRoam(depsOf(), input),
+      share: (input) => shareVideo(depsOf(), input),
+      handleLink: (input) => handleLink(depsOf(), input),
+      buildCard: (meta, narr) => buildCard(meta, narr),
+      sendCard: (depsArg, caps, card) => sendCard(depsOf(), caps, card),
+      lastWatched: (gid) => {
+        try { return getLastWatched(depsOf(), String(gid || '')) || ''; } catch { return ''; }
+      },
+    };
+    ctx.provide('bilibili', api);
 
     /** 上海时区的 YYYY-MM-DD（不依赖插件内部函数）。 */
     const dateKeyOf = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -79,19 +108,19 @@ export default {
 
         // 指代：同一个/这个/刚才那个/last → 该群最近看过的
         if (/^(同一个|这个|那个|刚才那个|刚那个|上一条|上一个|last|same)$/i.test(text)) {
-          const last = base.bilibili.lastWatched?.(gid) || '';
+          const last = api.lastWatched?.(gid) || '';
           if (!last) return '我还没看过什么呢，先给我一个 BV 号吧';
           text = last;
         }
 
-        const parsed = base.bilibili.parseBvid(text);
+        const parsed = api.parseBvid(text);
         if (!parsed) return '看不懂这个链接。支持 BV号 / av号 / b站视频链接 / b23.tv 短链。';
 
         const cfg = cfgOf();
         if (cfg.enabled !== true) return '「上网逛逛」现在是关着的。';
 
         try {
-          const r = await base.bilibili.watchManual({
+          const r = await api.watchManual({
             gid,
             bvid: text,
             cfg,
@@ -120,9 +149,9 @@ export default {
           // 发卡片：官方 msg_type=8，用命令 ctx 的 bot/replyTarget
           if (wantCard) {
             try {
-              const built = base.bilibili.buildCard(r.meta, { text: '' });
+              const built = api.buildCard(r.meta, { text: '' });
               if (built.ok) {
-                const shared = await base.bilibili.sendCard(null, {
+                const shared = await api.sendCard(null, {
                   bot: c?.bot,
                   target: c?.replyTarget,
                   config: base.config,
@@ -163,7 +192,7 @@ export default {
         if (!gid) return '/漫游 只能在群里用。';
 
         try {
-          const s = base.bilibili.state(gid);
+          const s = api.state(gid);
           const seen = Array.isArray(s.seen) ? s.seen : [];
           if (seen.length === 0) return '她还没看过什么。';
           const cfg = cfgOf();
@@ -236,7 +265,7 @@ export default {
         const reasons = new Set();
         for (const gid of groups) {
           try {
-            const r = await base.bilibili.proactive({ gid, cfg, force, ignoreSleepWindow: ignoreSleep });
+            const r = await api.proactive({ gid, cfg, force, ignoreSleepWindow: ignoreSleep, dataRoot: base.dataRoot });
             if (r && r.roamed) {
               // 提示词只能交给 agent（promptAgent → 她自己说人话），绝不能原样发到群 ——
               // sendProactive 是「把这段文字直接发到 QQ」，系统提示会以群消息形式泄漏给群友。
@@ -280,7 +309,7 @@ export default {
       description: '实测 5 种 QQ 卡片格式（text/markdown/ark/embed/media8），看哪种真能发（仅主人）',
       async run(c) {
         const who = String(c?.senderId ?? '');
-        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        if (!ctx.canManage(who)) return '这个只有主人能用哦。';
         // bot 实例走全局槽（与 base.sendProactive 同一套约定）
         const bot = (() => { try { return globalThis[Symbol.for('dsh-bnnqqbot.bot.v1')] ?? null; } catch { return null; } })();
         if (!bot || typeof bot.send !== 'function') return 'bot 没就绪';
@@ -347,7 +376,7 @@ export default {
       description: '查看或设置 B站 SESSDATA（字幕需要登录；仅主人）',
       async run(c) {
         const who = String(c?.senderId ?? '');
-        if (!ctx.base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        if (!ctx.canManage(who)) return '这个只有主人能用哦。';
         const arg = String(c?.args ?? '').trim();
         const fs = await import('node:fs');
         const os = await import('node:os');
@@ -377,6 +406,175 @@ export default {
         } catch (e) {
           return '保存失败：' + (e instanceof Error ? e.message : String(e));
         }
+      },
+    });
+
+    /* ── 工具：read_roam（她的漫游足迹，只读；旧工具名保持不变） ── */
+    ctx.tool({
+      name: 'read_roam',
+      description: '读机器人的漫游记录：她看过哪些视频、最后看的是哪个、今天主动说过几次话。只读。',
+      parameters: {
+        group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+        limit: { type: 'integer', description: '最多返回几个看过的视频，默认 20，上限 100。' },
+      },
+      output: {
+        render: (_a, v) => {
+          if (!v || v.found !== true) return [{ type: 'text', text: '漫游记录：' + String(v?.note || '空') }];
+          const lines = ['漫游记录（共 ' + v.total + ' 个，今天主动 ' + v.dailyProactive + ' 次）'];
+          if (v.lastWatched) lines.push('最后看：' + v.lastWatched);
+          for (const b of (v.seen || []).slice(0, 10)) lines.push('· ' + b);
+          return [{ type: 'text', text: lines.join('\n') }];
+        },
+      },
+      run: async (args) => {
+        const gid = String(args?.group_id ?? '').trim();
+        if (!/^[0-9A-Fa-f]{8,64}$/.test(gid)) return { found: false, error: 'group_id 不合法', note: 'group_id 不合法' };
+        const limit = Math.min(100, Math.max(1, Number(args?.limit) || 20));
+        let roam = null;
+        try { roam = readState(depsOf(), gid); } catch { roam = null; }
+        if (!roam) return { found: false, note: '读取失败' };
+        const seen = Array.isArray(roam.seen) ? roam.seen : [];
+        return {
+          found: seen.length > 0 || Boolean(roam.lastWatched),
+          lastWatched: String(roam.lastWatched || ''),
+          lastWatchedAt: Number(roam.lastWatchedAt) || 0,
+          dailyProactive: Number(roam.dailyProactive) || 0,
+          seen: seen.slice(-limit).reverse(),
+          total: seen.length,
+          ...(seen.length === 0 ? { note: '还没有漫游记录' } : {}),
+        };
+      },
+    });
+
+    /* ── 工具：bili_watch（看一个 B站 视频；旧工具名保持不变） ──
+     *
+     * 与 /看、主动逛共用 ./lib/ 同一套能力：
+     *   元数据 + 字幕 + 画面雪碧图（并行、各自降级）。
+     * 画面通过 exec.deferContext 注入上下文；share:true 发官方图文卡片。
+     * 注意：模块不能 import 宿主 SDK（@deepseek-ai/dsh-tools / dsh-llm），
+     * 工具包装与卡片/正文发送都经 ctx.base 能力；注入上下文用 ctx.base.media.buildContextMessage。
+     */
+    ctx.tool({
+      name: 'bili_watch',
+      description: '看一个 B站 视频：拿到标题/UP主/时长，读字幕（知道说了什么），抽画面帧（看到长什么样）。看完用你自己的话说一句感受，不要复述内容、不要念字幕。参数给 BV 号、视频链接或 b23.tv 短链。想分享给群友看，加 share:true（会发图文卡片，然后你只需补一句感受）。',
+      parameters: {
+        bvid: { type: 'string', required: true, description: 'BV 号或 B站 视频链接（支持 b23.tv 短链）；也可以写「这个」「最近」指向本群最近看过的视频' },
+        mode: { type: 'string', enum: ['auto', 'subtitle', 'frames'], description: '可选：auto（默认）| subtitle（只读字幕）| frames（只看画面）' },
+        share: { type: 'boolean', description: '可选：true=看完后发一张图文卡片到群里（默认 false）' },
+      },
+      output: {
+        render: (_a, v) => {
+          if (!v || v.ok !== true) return [{ type: 'text', text: String(v?.message || '看不了这个视频。') }];
+          if (v.skip === true) return [{ type: 'text', text: String(v.message || '这个不想看。') }];
+          return [{ type: 'text', text: String(v.title || v.bvid || '') + '\n' + String(v.hint || '') }];
+        },
+      },
+      async run(args, callCtx) {
+        const gidOf = (target) => (target?.scope === 'group' ? target.targetId : (target?.targetId || ''));
+        const target = base.getSendTarget?.((callCtx?.exec && callCtx.exec.agent) || null) || null;
+        const gid = target ? String(gidOf(target) || '') : '';
+        if (!gid) return { ok: false, reason: 'no-target', message: '当前会话拿不到群/用户地址。' };
+        const FAIL_TEXT = {
+          'no-bvid': '没在这段话里找到 BV 号。', 'short-link': 'b23.tv 短链打不开，能不能给我完整链接？',
+          'already-seen': '这个刚才看过了。', 'circuit-open': 'B站 那边有点问题，先缓缓。',
+          'risk-control': 'B站 拦了，过会儿再看。', 'not-found': '这个视频好像没了。',
+          forbidden: '这个视频看不了。', network: '网有点问题。',
+        };
+        const SKIP_TEXT = { 'too-long': '这个太长了，看不完。', 'too-short': '这个太短了，没啥可说的。', 'low-quality': '看着像营销号，不想看。' };
+        const hintOf = (result, shared) => {
+          const hasSub = result.levels?.subs === 'ok';
+          const hasImg = result.levels?.frames === 'ok';
+          if (shared && shared.ok === false) return '视频看完了。用一句自然的推荐语说给群友（不超过 40 字）。⚠️ 绝对不要输出任何 URL 或链接，不要提「卡片」「发送失败」这类技术词，也不要再调 share。';
+          if (shared?.ok) return '卡片已经发出去了。现在只需要补一句你自己的感受（不超过 40 字）。不要重复标题，不要报 UP 主和播放量（卡片上都显示了），不要用 HTML，不要 @ 人，不要用 markdown 记号。也不要再调 bili_watch 的 share —— 已经发过了。';
+          if (shared && shared.reason === 'duplicate') return '这张卡片刚刚已经发过了，不用再发。补一句你自己的感受就好（≤40 字），不要提卡片。';
+          if (hasSub && hasImg) return '字幕和画面都拿到了。看完说你自己的感受，最多两句，别复述内容。';
+          if (hasSub) return '只有字幕，没有画面。看完说你自己的感受，别念字幕。';
+          if (hasImg) return '只有画面，没有字幕。看画面然后说你自己的感受。';
+          if (result.subsReason === 'login-required') {
+            return '这个视频的字幕需要 B站 登录才能读，所以只拿到了标题和简介。'
+              + '如实说一句（比如「只看了眼标题」），不要编视频内容，也不要换别的视频重试 —— 换哪个都一样。';
+          }
+          return '只拿到标题和简介。如果没什么想说的，就别说。';
+        };
+
+        const cfg = cfgOf();
+        let raw = String(args?.bvid ?? '').trim();
+        if (!raw || raw === 'last' || raw === '这个' || raw === '最近') {
+          const last = api.lastWatched?.(gid) || '';
+          if (!last) return { ok: false, reason: 'no-bvid', message: '要给我一个 BV 号呀，或者先用 /看 看一个。' };
+          raw = last;
+        }
+        let result;
+        try { result = await api.watchManual({ gid, bvid: raw, mode: args?.mode, cfg }); }
+        catch { return { ok: false, reason: 'error', message: '看不了这个视频' }; }
+        if (!result || result.ok === false) {
+          return { ok: false, reason: result?.reason || 'error', message: FAIL_TEXT[result?.reason] || '看不了这个视频。' };
+        }
+        if (result.skip) {
+          return { ok: true, skip: true, reason: result.reason, title: result.meta?.title || '', message: SKIP_TEXT[result.reason] || '这个不想看。' };
+        }
+
+        /* 画面注入上下文：必须 deferContext，否则模型看不见图 */
+        let imageCount = 0;
+        const exec = callCtx?.exec || null;
+        if (result.frames?.sheets?.length > 0 && exec && typeof exec.deferContext === 'function') {
+          try {
+            const refs = [];
+            for (const s of result.frames.sheets.slice(0, 2)) {
+              let data = s?.data;
+              if (typeof data === 'string') data = Buffer.from(data, 'base64');
+              if (!data) continue;
+              const attachments = base.attachments?.() || null;
+              if (!attachments || typeof attachments.saveImage !== 'function') { imageCount = 0; break; }
+              refs.push(await attachments.saveImage({ data, mediaType: s.mediaType || 'image/jpeg', name: result.bvid + '-frame.jpg' }));
+            }
+            if (refs.length > 0) {
+              imageCount = refs.length;
+              const msg = base.media?.buildContextMessage?.({
+                text: result.frames.text || '视频画面采样（雪碧图）',
+                images: refs,
+                summary: 'bili_watch frames',
+              });
+              if (msg) exec.deferContext(msg);
+              else imageCount = 0;
+            }
+          } catch (e) {
+            ctx.logger?.debug?.('bili_watch 图片注入失败：' + (e instanceof Error ? e.message : String(e)));
+            imageCount = 0;
+          }
+        }
+
+        /* share:true → 发图文卡片 */
+        let shared = null;
+        if (args?.share === true) {
+          try {
+            const built = api.buildCard(result.meta, { text: '' });
+            if (built.ok) {
+              const bot = base.getBot?.() || null;
+              shared = await api.sendCard(null, { bot, target, gid, config: base.config, limiter: base.cardLimiter }, built.card);
+            } else {
+              shared = { ok: false, form: 'none', reason: built.reason };
+            }
+          } catch (e) {
+            shared = { ok: false, form: 'none', reason: e instanceof Error ? e.message : String(e) };
+          }
+        }
+
+        return {
+          ok: true,
+          bvid: String(result.bvid || raw || ''),
+          title: String(result.meta?.title || ''),
+          author: String(result.meta?.author || ''),
+          duration: Number(result.meta?.duration) || 0,
+          images: Number(imageCount) || 0,
+          hint: String(hintOf(result, shared) || ''),
+          hasSubtitle: Boolean(result.subtitle?.text),
+          hasFrames: Boolean(result.frames?.sheets?.length),
+          subsReason: String(result.subsReason || ''),
+          ...(shared ? {
+            shared: { ok: shared.ok === true, form: String(shared.form || ''), reason: String(shared.reason || '') },
+          } : {}),
+        };
       },
     });
 

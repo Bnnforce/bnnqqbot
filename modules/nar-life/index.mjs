@@ -8,11 +8,15 @@
  * 工具：read_her_life、read_life_detail、fire_proactive
  * 任务：life-stream（每小时推进生活）、life-heartbeat（每 10 分钟检查冒泡窗）
  *
- * 能力全部走 ctx.base（lifeSim / scheduler / policy / diag），
- * 不 import 宿主内部路径 —— 模块装在 Bot/modules 下。
+ * 引擎在 ./lib/（原插件内嵌的 lib/life-sim/，阶段 5 迁入模块）：
+ * 所有对基础层的依赖经 ./lib/caps.mjs 由 ctx.base 注入；
+ * 模块通过 ctx.provide('life.sim', ...) 暴露门面，插件侧 base.lifeSim 按能力名取。
  *
  * @module nar-life
  */
+import { createLifeSim } from './lib/index.mjs';
+import { setCaps } from './lib/caps.mjs';
+import { makeReadLifeTool } from './lib/read-life.mjs';
 
 /** 默认看几条。 */
 const DEFAULT_LIMIT = 15;
@@ -89,7 +93,34 @@ export default {
 
   register(ctx) {
     const base = ctx.base || {};
-    const lifeSim = base.lifeSim;
+    // 能力注入：引擎文件只依赖 node 内置模块与 ./lib/caps.mjs
+    setCaps({
+      scenario: {
+        list: () => base.scenario?.list?.() ?? [],
+        readMeta: (name) => base.scenario?.readMeta?.(name) ?? null,
+        dir: (name) => base.scenario?.dir?.(name) ?? '',
+        readPlaces: (name) => base.scenario?.readPlaces?.(name) ?? [],
+        readAllPeople: (name) => base.scenario?.readAllPeople?.(name) ?? [],
+      },
+      kinds: base.kinds,
+      personaMath: base.personaMath,
+      io: base.io,
+      speakBudget: base.speakBudget,
+      diag: base.diag,
+    });
+    const lifeSim = createLifeSim({ deps: base.deps, base });
+    // 暴露能力：插件侧 base.lifeSim / 其它模块 ctx.require('life.sim') 都从这里取
+    ctx.provide('life.sim', lifeSim);
+
+    /* ── 每轮动态上下文：她现在在做什么（1–2 行，顺序 160 与旧版一致） ── */
+    ctx.turnContext({
+      name: 'qqbot:life',
+      order: 160,
+      text: (scope, peerId, now) => {
+        try { return String(lifeSim.turnText(scope, peerId, Number(now) || Date.now()) || ''); }
+        catch { return ''; }
+      },
+    });
 
     /** 主动能力清单：会主动对外说话/做事的任务。 */
     const PROACTIVE_JOBS = [
@@ -181,7 +212,7 @@ export default {
         const wantRegen = /重生成|重新生成|重新|regen/i.test(args);
         const who = String(p.senderId ?? '');
         if (wantRegen) {
-          if (!base.policy?.isOwner?.(who)) return '重新生成只有主人能做哦。';
+          if (!ctx.canManage(who)) return '重新生成只有主人能做哦。';
           const r = await lifeSim.regenerate({ settings: false });
           if (!r || !r.ok) return '重新生成失败：' + (r?.error || r?.plan?.reason || '未知原因');
           return '已重新生成今天的计划（' + (r.plan?.source === 'llm' ? 'LLM' : '素材') + '）。';
@@ -213,7 +244,7 @@ export default {
       async run(p) {
         const c = p || {};
         const who = String(c.senderId ?? '');
-        if (!base.policy?.isOwner?.(who)) return '这个只有主人能用哦。';
+        if (!ctx.canManage(who)) return '这个只有主人能用哦。';
         const text = argsOf(c);
         const force = /强制|force/i.test(text);
         const includeMaintenance = /全部|所有|all/i.test(text);
@@ -290,9 +321,11 @@ export default {
         include_maintenance: { type: 'boolean', description: '连维护类任务（记忆清理/存储巡检等）也一起跑' },
         requested_by: { type: 'string', required: true, description: '发起人 openid（必须是主人）' },
       },
-      async run(a) {
-        const who = String(a?.requested_by ?? '');
-        if (!base.policy?.isOwner?.(who)) return { ok: false, error: '只有主人能触发主动' };
+      // gate: 'owner' 由模块工具包装器统一按真实调用者判定（不信任 requested_by）
+      gate: 'owner',
+      async run(a, callCtx) {
+        const who = String(callCtx?.caller?.senderId ?? a?.requested_by ?? '');
+        if (!ctx.canManage(who)) return { ok: false, error: '只有主人能触发主动' };
         const r = await fireAll({
           force: a?.force === true,
           ignoreSleepWindow: a?.ignore_sleep_window === true,
@@ -344,6 +377,60 @@ export default {
         return { ok: r.ok !== false, detail, ...(r.sent ? { sent: r.sent } : {}) };
       },
     });
+
+    /* ── 任务：life（群聊时间分布统计，6 小时一次；原内置管道迁入模块） ── */
+    ctx.task({
+      id: 'life',
+      label: '生活流（群聊统计）',
+      everyMs: 6 * 3600_000,
+      async run() {
+        const deps = base.deps;
+        if (!deps) return { detail: '数据层没就绪' };
+        const day = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+        let done = 0;
+        let rows = 0;
+        for (const gid of (base.listGroups?.() ?? [])) {
+          let lines = [];
+          try {
+            const r = base.kinds.history.readHistoryRows(deps, gid, day);
+            lines = Array.isArray(r?.rows) ? r.rows : [];
+          } catch { lines = []; }
+          if (lines.length === 0) continue;
+          const byHour = new Map();
+          for (const l of lines) {
+            const h = new Date(Number(l.t) + 8 * 3600_000).getUTCHours();
+            byHour.set(h, (byHour.get(h) ?? 0) + 1);
+          }
+          // 同一小时只记一次：读今天的已有行去重（chat 统计行不算她的生活，但这里就是统计本身）
+          const seenHours = new Set();
+          try {
+            const today = base.kinds.life.readLife(deps, gid, 40);
+            for (const x of (today?.items || [])) {
+              if (x && x.hour !== undefined) seenHours.add(Number(x.hour));
+            }
+          } catch { /* 读不到就按空处理 */ }
+          let wrote = 0;
+          for (const [hour, count] of byHour) {
+            if (seenHours.has(hour)) continue;
+            try {
+              const w = base.kinds.life.appendLifeRow(deps, gid, {
+                hour,
+                activity: 'chat',
+                detail: '群里聊了 ' + count + ' 条',
+                dayKey: day,
+                at: Date.now(),
+              });
+              if (w && w.ok) { wrote += 1; rows += 1; }
+            } catch { /* 单条失败跳过 */ }
+          }
+          if (wrote > 0) done += 1;
+        }
+        return { detail: '群聊统计 ' + rows + ' 行 / ' + done + ' 个群' };
+      },
+    });
+
+    /* ── 迁移工具：read_life（旧工具名保持不变；生活流读取走模块能力） ── */
+    if (lifeSim) ctx.tool(makeReadLifeTool({ ...base.deps, logger: ctx.logger }));
 
     /* ── 提示段 ── */
     ctx.prompt({
