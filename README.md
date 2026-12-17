@@ -215,6 +215,8 @@ node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
 ```
 
+阶段回归测试见 `scripts/dev/`（不随包发布）。
+
 模块开发见 [modules/DEVELOPING.md](modules/DEVELOPING.md)。
 
 ## 架构

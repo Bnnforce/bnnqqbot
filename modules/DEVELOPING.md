@@ -178,7 +178,7 @@ ctx.rules()               // 当前规则表（gates.* / params.*）
 2. **不自己存积分**：走账本。
 3. **按群分桶**：状态文件按 `groupId` 分，避免跨群串数据。
 4. **失败要有提示**：返回可读的错误文案，不抛裸异常。
-5. **自检要过**：`node scripts/check.mjs`（含模块语法、清单、base 路径、工具数检查）。
+5. **自检要过**：`node scripts/check.mjs`（含模块语法、清单、base 路径、工具数检查）；阶段回归在 `scripts/dev/`。
 6. **读改写必须用 `ctx.data.update`**：`json()` + `writeJson()` 不是原子事务，
    两个群同时操作会丢更新（实测 10 并发只剩 1 条）。
 7. **模块内不 import 插件路径**：`lib/**` 一律经 `ctx.base` 或 caps。

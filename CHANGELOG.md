@@ -1,3 +1,8 @@
+### 3.0.2 — 阶段回归测试入库 + 文档补充
+
+- 阶段回归测试（stage2/3/4/5 共 10 个脚本，218 条断言）迁入仓库 `scripts/dev/`，全部用相对仓库路径，不触碰生产 `Bot/`；不随发布包（`files` 不含 `scripts/`）。
+- README / modules/DEVELOPING.md 补充阶段回归入口说明。
+
 ### 3.0.1 — 真机数据回放修复
 
 - 修复 `nar-memoir` 仍读已移除的 `base.memoir`（清洗/统计/默认天数）导致 `/回忆录` 与 `read_group_memoir` 恒报「基础层还没就绪」：改用模块内 `lib/memoir.mjs` 的 `cleanRow`/`computeStats`/`MAX_SAMPLES`/`DEFAULT_DAYS`。

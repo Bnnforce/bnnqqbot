@@ -1,0 +1,43 @@
+// 阶段回归测试（dev 资产；发布包 files 不含 scripts/，不进 tgz）
+import { fileURLToPath as __f2u } from 'node:url';
+import { dirname as __dn, resolve as __rs } from 'node:path';
+const __REPO__ = __rs(__dn(__f2u(import.meta.url)), '..', '..');
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const TEST_HOME = mkdtempSync(join(tmpdir(), 'bnn-og-home-'));
+process.env.QQBOT_DATA_DIR = TEST_HOME;
+const NEW = __REPO__;
+let pass = 0, fail = 0;
+const ok = (n, c, d='') => { if (c) { pass++; console.log('  ✓', n, d); } else { fail++; console.log('  ✗', n, d); } };
+const ws = mkdtempSync(join(tmpdir(), 'bnn-og-ws-'));
+const { initBase } = await import(NEW + '/lib/base/index.js');
+const { makeManageTasksTool } = await import(NEW + '/lib/base/tools/manage-tasks.js');
+const { makeDataSelfCheckTool } = await import(NEW + '/lib/base/tools/data-self-check.js');
+const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+const b = initBase({ workspace: ws, logger: quiet, config: { ownerIds: ['OWNER1'] } });
+const deps = { ...b.deps, scheduler: b.scheduler, getCaller: (a) => a?.caller ?? null, isOwner: (id) => b.isOwner(id), canManage: (id) => b.canManage(id), ownerIds: () => b.ownerIds(), rules: () => b.rules() };
+const tasks = makeManageTasksTool(deps);
+const selfcheck = makeDataSelfCheckTool(deps);
+const other = { agent: { caller: { senderId: 'OTHER', scope: 'group', targetId: 'G' } } };
+const owner = { agent: { caller: { senderId: 'OWNER1', scope: 'group', targetId: 'G' } } };
+// default: other denied
+const t1 = await tasks.execute({ action: 'run', requested_by: 'OWNER1', id: 'nope' }, other);
+ok('默认：非主人跑任务被拒（即使 requested_by 填主人）', t1.ok === false && /只有主人/.test(t1.error || ''), JSON.stringify(t1));
+const t2 = await tasks.execute({ action: 'list', requested_by: 'OTHER' }, other);
+ok('list 任何人可看', t2.ok === true);
+// gates.owner=anyone
+b.saveRules({ 'gates.owner': 'anyone' });
+const t3 = await tasks.execute({ action: 'run', requested_by: 'OTHER', id: 'nope' }, other);
+ok('gates.owner=anyone：非主人可调任务', !/只有主人/.test(t3.error || ''), JSON.stringify(t3));
+const s1 = await selfcheck.execute({ requested_by: 'OTHER' }, other);
+ok('gates.owner=anyone：非主人可自检', !/只有主人/.test(s1.error || ''), JSON.stringify(s1));
+b.saveRules({ 'gates.owner': 'owner' });
+const s2 = await selfcheck.execute({ requested_by: 'OWNER1' }, other);
+ok('恢复仅主人：冒充被拒', s2.ok === false && /只有主人/.test(s2.error || ''), JSON.stringify(s2));
+const s3 = await selfcheck.execute({ requested_by: 'OTHER' }, owner);
+ok('真主人可自检（不是权限拒绝）', !/只有主人/.test(s3.error || '') && typeof s3.entries === 'number', JSON.stringify(s3.error || ''));
+rmSync(ws, { recursive: true, force: true });
+rmSync(TEST_HOME, { recursive: true, force: true });
+console.log('RESULT ' + pass + ' pass / ' + fail + ' fail');
+process.exit(fail ? 1 : 0);
