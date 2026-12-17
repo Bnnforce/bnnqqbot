@@ -1,3 +1,10 @@
+### 3.0.3 — 真机重启修复：迁移工具按宿主 schema 子集重新编译（57 个工具全部注册）
+
+**问题**（真机重启 diag 暴露）：`tools.register registered:40 failed:17` —— 阶段 5 从基础层迁入模块的 17 个工具（read_memory / read_birthday / read_relation / read_events / read_people / read_slang / read_on_this_day / read_chronicle / read_diary / read_life / read_memoir / read_pairing / write_* 等）被宿主 `tools.register` 拒绝。
+**根因**：这些工具脱离 `defineTool` 后返回的是裸定义，`output.schema` 里仍写属性级 `required: true`；宿主 `assertSupportedJsonSchema` 只认对象层 `required: [...]` 数组（子集：type/oneOf/properties/required/additionalProperties/items/enum/const + annotations），于是抛 `unsupported JSON schema`。离线自检用的是假 registry，没跑宿主校验器，所以 112 项全绿但真机只注册 40 个。
+**修**：`lib/base/tools/register.js` 新增 `ensureHostDefinition`：裸 `execute` 定义统一用宿主 `defineTool` 重新编译参数与输出 schema（已通过校验的 definition 原样保留）；`registerAllTools` 与热挂载 `mount.js` 都走它。自检 `tools-count` 改用宿主真实 `assertSupportedJsonSchema` 守门。
+**验证**：真实加载 26 模块 + 宿主校验注册 **57/57 成功、failed 0**；check 112/112、stage 回归 218 条、e2e 22/22、card 21/21 全过；已 dev-sync 到安装目录。
+
 ### 3.0.2 — 阶段回归测试入库 + 文档补充
 
 - 阶段回归测试（stage2/3/4/5 共 10 个脚本，218 条断言）迁入仓库 `scripts/dev/`，全部用相对仓库路径，不触碰生产 `Bot/`；不随发布包（`files` 不含 `scripts/`）。

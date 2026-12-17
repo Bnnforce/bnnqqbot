@@ -526,7 +526,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const mods = await initModules({ config: { cwd: ws, modulesEnabled: true, modulesAutoInstall: false, ownerIds: [] }, logger: quiet, workspace: ws, defaultEnabled: false });
 
     const seen = [];
-    const fake = { register(def) { if (!def || !def.name) throw new Error('bad definition: ' + JSON.stringify(def)); seen.push(def.name); } };
+    // 宿主 tools.register 会校验 output.schema（只支持对象层 required 数组等子集）。
+    // 2026-12-17 真机重启踩过：迁移工具的裸定义（属性里 required:true）被宿主拒掉，
+    // 57 个工具只注册上 40 个。这里用宿主真实校验器守门。
+    let hostValidator = null;
+    try {
+      const hostTools = await import(j(ROOT, 'node_modules/@deepseek-ai/dsh-tools/lib/index.js'));
+      hostValidator = typeof hostTools.assertSupportedJsonSchema === 'function' ? hostTools.assertSupportedJsonSchema : null;
+    } catch { hostValidator = null; }
+    const fake = { register(def) {
+      if (!def || !def.name) throw new Error('bad definition: ' + JSON.stringify(def));
+      if (hostValidator) {
+        if (!def.output || typeof def.output.render !== 'function') throw new Error('缺少 output.render');
+        hostValidator(def.output.schema);
+      }
+      seen.push(def.name);
+    } };
     const { registerAllTools } = await import(j(ROOT, 'lib/base/tools/register.js'));
     const r = registerAllTools({ toolsRegistry: fake, toolMakers: [], deps: mods.base.deps, moduleTools: [...(mods.baseTools || []), ...(mods.tools || [])], logger: quiet });
 
