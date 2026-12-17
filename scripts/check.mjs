@@ -3509,17 +3509,90 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
 
     // ② callText 必须同时支持 callText(p) 和 callText(deps, p)
+    //    并且严格模拟真实适配器对 messages 的约束：deepseek/pi-ai 的 serialize 会对每条
+    //    消息跑 message.content.some()/.filter()，所以每条消息 content 必须是块数组、
+    //    且 system 提示词必须走 options.system（不能手拼 system 角色消息）。
+    //    2026-12-17 真机 /回忆录 失败根因就是字符串 content 的 system 消息进了 deepseek
+    //    适配器 → `message.content.some is not a function` 被吞成 EMPTY。
     const { callText } = await import(j(ROOT, 'lib/base/llm.js'));
+    const validateHostMessages = (opts) => {
+      if (!Array.isArray(opts.messages)) throw new Error('messages must be array');
+      for (const m of opts.messages) {
+        if (!m || typeof m !== 'object') throw new Error('message must be object');
+        if (!Array.isArray(m.content)) throw new Error('content.some is not a function');
+        m.content.some((b) => b && b.type === 'image');
+      }
+    };
+    const seen = { system: null, strictFail: null };
     const mockLlm = {
       async *stream(opts) {
+        validateHostMessages(opts);
+        seen.system = opts.system ?? null;
         yield { type: 'text-delta', text: 'x' };
+        yield { type: 'finish', reason: { kind: 'stop' } };
       },
       async listProviders() { return [{ id: 'p', models: [{ id: 'm' }] }]; },
     };
-    const a = await callText({ llm: mockLlm, provider: 'p', model: 'm', user: 'hi' });
+    const a = await callText({ llm: mockLlm, provider: 'p', model: 'm', user: 'hi', system: '你是测试' });
     if (a && a.error === 'NO_LLM') problems64.push('callText(p) 拿不到 llm');
+    if (!a || a.ok !== true || a.text !== 'x') problems64.push('callText(p) 带 system 的基本调用失败：' + JSON.stringify(a));
+    if (seen.system !== '你是测试') problems64.push('system 没有走 options.system：' + JSON.stringify(seen.system));
     const b = await callText({ llm: mockLlm, dataRoot: '/tmp' }, { prompt: 'hi' });
     if (b && b.error === 'NO_LLM') problems64.push('callText(deps, p) 拿不到 llm（chronicle 等会全废）');
+    // ②b 宿主把适配器失败归一成 finish {kind:'error'} 时必须透出真实错误，而不是 EMPTY
+    const failLlm = {
+      async *stream() {
+        yield { type: 'finish', reason: { kind: 'error', failure: { message: 'boom-401', code: 'AUTH' } } };
+      },
+      async listProviders() { return [{ id: 'p', models: [{ id: 'm' }] }]; },
+    };
+    const c = await callText({ llm: failLlm, provider: 'p', model: 'm', user: 'hi' });
+    if (!c || c.ok !== false || !/boom-401/.test(String(c.error || ''))) problems64.push('finish error 被吞成 EMPTY：' + JSON.stringify(c));
+    // ②b 真实宿主 LlmRuntime（不是 mock）：注入假适配器 + 走 callText，
+    //     确认 system 传到了 options.system、messages 全为合法 content 数组、
+    //     宿主预投影（contentHasFile/contentHasImage）不再因字符串 content 抛错。
+    try {
+      const { Context } = await import(j(ROOT, 'node_modules/@deepseek-ai/cordis/lib/index.js'));
+      const llmMod = await import(j(ROOT, 'node_modules/@deepseek-ai/dsh-llm/lib/index.js'));
+      const LlmRuntime = llmMod.default;
+      const LlmAdapter = llmMod.LlmAdapter;
+      const realCtx = new Context();
+      realCtx.plugin(LlmRuntime);
+      await new Promise((r) => setTimeout(r, 80));
+      const realLlm = realCtx.llm;
+      if (!realLlm || typeof realLlm.registerAdapter !== 'function') {
+        problems64.push('真实 LlmRuntime 未挂载，无法验证 callText 与宿主契约');
+      } else {
+        class EchoAdapter extends LlmAdapter {
+          providerInfo(provider) { return { id: provider, name: provider }; }
+          async *stream(options) {
+            // 真实适配器（deepseek/pi-ai）会按 role 调 message.content.filter/.map，
+            // 所以这里也要求每条消息 content 是数组，且 system 走 options.system。
+            let ok = options.messages.every((m) => Array.isArray(m.content));
+            if (options.messages.some((m) => m.role === 'system')) ok = false;
+            const last = options.messages.filter((m) => m.role === 'user').at(-1);
+            yield { type: 'text-delta', text: 'HOST:' + JSON.stringify({ system: options.system ?? null, ok, user: last?.content }) };
+            yield { type: 'finish', reason: { kind: 'stop' } };
+          }
+        }
+        realLlm.registerAdapter(['check-fake'], new EchoAdapter());
+        const real = await callText({ llm: realLlm, provider: 'check-fake', model: 'm1', user: '你好', system: '系统提示' });
+        if (!real || real.ok !== true || !/HOST:/.test(String(real.text || ''))) problems64.push('真实 LlmRuntime callText 失败：' + JSON.stringify(real));
+        else {
+          const payload = JSON.parse(String(real.text).slice(5));
+          if (payload.system !== '系统提示') problems64.push('真实 LlmRuntime 收到的 options.system 不对：' + JSON.stringify(payload.system));
+          if (payload.ok !== true) problems64.push('真实 LlmRuntime 收到的 messages 含非数组 content 或有 system 角色消息');
+        }
+      }
+    } catch (e) {
+      problems64.push('真实 LlmRuntime 验证抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 120));
+    }
+    // ②c 全库禁止手拼字符串 content 的 system 消息（必须走 options.system 或 createSystemMessage）
+    for (const f of files) {
+      const src = rf11(f, 'utf8');
+      const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '');
+      if (/role:\s*['"]system['"]\s*,\s*content:\s*[^\[\s]/.test(codeOnly)) problems64.push(f.replace(ROOT + '/', '') + ' 手拼字符串 content 的 system 消息');
+    }
 
     // ③ base.generateText 必须存在且是走 svc 的
     const idxSrc = rf11(j(ROOT, 'lib/index.js'), 'utf8');

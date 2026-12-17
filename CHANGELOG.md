@@ -1,3 +1,12 @@
+### 3.0.4 — 修生成类 LLM 调用：system 走 options.system，不再被吞成 EMPTY
+
+**问题**：真机 `/回忆录` 回「这次没写成，等会儿再试。」（默认失败分支）。
+**根因**：`lib/base/llm.js` 的 `callText` 手拼 `{ role:'system', content: p.system }`（content 为字符串）塞进 `messages`。宿主 LlmRuntime 不校验 content 类型直接透传给适配器；deepseek/pi-ai 适配器 serialize 对每条消息执行 `message.content.some()/.filter()` → 字符串抛 `message.content.some is not a function`，被归一成 `finish {kind:'error'}`；而 `callText` 只读 `assembler.blocks()` 不看 finish，于是错误被吞成 EMPTY。所有带 system 的生成（回忆录 / 日记 / 群史 / 小传 / 主动说话 / 生活计划）全部静默失败。
+**修**：
+- system 提示词改走官方 `GenerateOptions.system`（与宿主辅助调用同款），messages 只保留 `createUserMessage` 的块数组。
+- `callText` 读取 `assembler.finish`：`error/aborted` 原样透出原因（`TIMEOUT` / failure.message），并写 `llm.call-fail` diag（source/provider/model/error），不再静默 EMPTY。
+- 自检新增真实宿主 `LlmRuntime` 链路验证（注入回显适配器）：确认 system 到 options.system、messages 全为数组、无 system 角色消息；并全库禁止手拼字符串 content 的 system 消息。
+
 ### 3.0.3 — 真机重启修复：迁移工具按宿主 schema 子集重新编译（57 个工具全部注册）
 
 **问题**（真机重启 diag 暴露）：`tools.register registered:40 failed:17` —— 阶段 5 从基础层迁入模块的 17 个工具（read_memory / read_birthday / read_relation / read_events / read_people / read_slang / read_on_this_day / read_chronicle / read_diary / read_life / read_memoir / read_pairing / write_* 等）被宿主 `tools.register` 拒绝。

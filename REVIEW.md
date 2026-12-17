@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.0.4（2026-12-17，真机 /回忆录 失败）
+
+- 现象：真机 `/回忆录` 回「这次没写成，等会儿再试。」；生成类（回忆录/日记/群史/小传/主动说话/生活计划）都依赖带 system 的 callText。
+- 根因：`callText` 手拼 `{ role:'system', content:'字符串' }`；真实 deepseek/pi-ai 适配器 serialize 对 `message.content` 调 .some/.filter 抛错，finish error 被 callText 忽略 → EMPTY。
+- 修：system 走 `options.system`；读取 `assembler.finish` 透出错误 + `llm.call-fail` diag；自检用真实 `LlmRuntime` 守门。
+- 验证：真实 LlmRuntime 回显适配器测试通过；check 112/112；stage 218、e2e 22、card 21 全过。
+- 发布：3.0.4。
+
 ## 3.0.3（2026-12-17，重启后真机发现）
 
 - 真机重启 diag：`tools.register registered:40 failed:17`。17 个阶段 5 迁入模块的工具被宿主 `tools.register` 拒掉（`output.schema` 属性级 `required:true` 不在宿主支持子集内）；离线自检用假 registry 没跑宿主校验器。
