@@ -1,0 +1,7 @@
+id=nar-pack
+name=叙事整合包
+version=1.0.0
+apiVersion=1
+description=群史 / 群日记 / 回忆录 / 生活模拟（原 nar-chronicle / nar-diary / nar-memoir / nar-life 合并；情绪引擎 nar-mood 独立）
+author=Bnnforce
+builtin=true

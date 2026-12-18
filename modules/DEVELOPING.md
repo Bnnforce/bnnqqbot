@@ -58,6 +58,7 @@ export default {
 | `ctx.rules()` / `ctx.canManage(userId)` / `ctx.isOwner(userId)` | 规则表（门禁与提示词同源）/ 管理准入 / 主人身份事实 |
 | `ctx.data` | 本模块数据命名空间（隔离在 `content/modules/<id>/`） |
 | `ctx.base` | 基础层能力门面（`kinds` / `ledger` / `points` / `play` / `media` / `personaMath` / `speakBudget` / `groupActivity` / `scenario` / `valid` / `dataPolicy` / `actor` / `registry` / `llm` / `rules` / `promptAgent` / `wake` / `listGroups` / `kindDirOf` / `diag` 等） |
+| `ctx.scope(subId)` | **合并包子作用域**：同一套 sink（命令/工具/任务/能力都归父模块），但 `data` / `config` / 日志前缀按 `subId` 解析。整合包用它把原模块收进一个模块目录，旧数据目录（`content/modules/<subId>/`）无需迁移 |
 | `ctx.rng` | `ctx.rng.int(a,b)` / `ctx.rng.pick(list)` / `ctx.rng.weighted(...)` |
 | `ctx.logger` | 日志 |
 | `ctx.asset(name)` | assets 目录里的文件内容 |
@@ -183,7 +184,7 @@ ctx.rules()               // 当前规则表（gates.* / params.*）
    两个群同时操作会丢更新（实测 10 并发只剩 1 条）。
 7. **模块内不 import 插件路径**：`lib/**` 一律经 `ctx.base` 或 caps。
 8. **模块内不直连 SDK / 不碰 bot**：LLM 走 `ctx.llm`，发送走 `ctx.card` / `ctx.base.media`。
-9. **参考样板**：`modules/play-checkin/`（基础）、`modules/nar-life/`（引擎 + caps + 能力 + 上下文）、
+9. **参考样板**：`modules/play-pack/engines/play-checkin/`（基础）、`modules/nar-pack/engines/nar-life/`（引擎 + caps + 能力 + 上下文）、
    `modules/nar-mood/`（轮末钩子 + 配置）。
 
 ## 数据归属原则

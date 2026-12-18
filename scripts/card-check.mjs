@@ -17,8 +17,8 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ✓', n, d || ''); } e
 (async () => {
   console.log('════ 卡片发送链路 ════\n');
   // 卡片的组装/去重/降级在 misc-roam 模块；发送能力（官方卡片/正文）由基础层注入
-  const { buildCard, sendCard } = await import(NEW + 'modules/misc-roam/lib/card.mjs');
-  const { setCaps } = await import(NEW + 'modules/misc-roam/lib/caps.mjs');
+  const { buildCard, sendCard } = await import(NEW + 'modules/misc-pack/engines/misc-roam/lib/card.mjs');
+  const { setCaps } = await import(NEW + 'modules/misc-pack/engines/misc-roam/lib/caps.mjs');
   const { sendCardMessage } = await import(NEW + 'lib/transport/card-out.js');
   const { sendOutgoing } = await import(NEW + 'lib/transport/send-out.js');
   setCaps({ sendCardMessage, sendOutgoing, groupActivity: {} });

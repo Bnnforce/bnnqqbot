@@ -1,0 +1,7 @@
+id=misc-pack
+name=杂项整合包
+version=1.0.0
+apiVersion=1
+description=B站漫游 / 自检 / 周报（原 misc-* 模块合并）
+author=Bnnforce
+builtin=true

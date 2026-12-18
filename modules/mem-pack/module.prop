@@ -1,0 +1,7 @@
+id=mem-pack
+name=记忆合成包
+version=1.0.0
+apiVersion=1
+description=群记忆 / 群友小传 / 黑话 / 生日 / 关系 / 事件 / 唤醒 / 往日回顾（原 mem-* 模块合并）
+author=Bnnforce
+builtin=true

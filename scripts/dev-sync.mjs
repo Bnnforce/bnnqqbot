@@ -12,7 +12,7 @@
  *
  * 只同步源码与清单，不碰 node_modules / dist。
  */
-import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, existsSync, rmSync, realpathSync, renameSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -180,7 +180,7 @@ function syncBotModules(installedDirs = []) {
   // 改成：**Bot/modules 里必须已经有我们的内置模块**（play-hub 之类）。
   const looksLikeOurWorkspace = (c) => {
     if (!c) return false;
-    for (const probe of ['play-hub', 'play-checkin', 'mem-relation']) {
+    for (const probe of ['play-pack', 'mem-pack', 'nar-pack', 'misc-pack', 'play-hub', 'play-checkin', 'mem-relation']) {
       if (existsSync(join(c, 'Bot', 'modules', probe))) return true;
     }
     return false;
@@ -225,6 +225,7 @@ function syncBotModules(installedDirs = []) {
   const dstRoot = join(ws, 'Bot', 'modules');
   let copied = 0;
   let dirs = 0;
+  let retired = 0;
   for (const name of readdirSync(srcRoot)) {
     const srcDir = join(srcRoot, name);
     try {
@@ -264,7 +265,29 @@ function syncBotModules(installedDirs = []) {
       dirs += 1;
     } catch { /* 单个模块失败不影响其它 */ }
   }
-  return { copied, dirs };
+  // 退役清理：合并包上线后，旧的散装内置模块目录还在 Bot/modules 里，
+  // 会被当成独立模块重复加载。把「仓库已不再内置、本地是 builtin」的目录移到 _retired/。
+  try {
+    const shipped = new Set();
+    for (const name of readdirSync(srcRoot)) {
+      if (existsSync(join(srcRoot, name, 'module.prop'))) shipped.add(name);
+    }
+    mkdirSync(join(dstRoot, '_retired'), { recursive: true });
+    for (const name of readdirSync(dstRoot)) {
+      if (name.startsWith('_') || name.startsWith('.')) continue;
+      if (shipped.has(name)) continue;
+      const propFile = join(dstRoot, name, 'module.prop');
+      if (!existsSync(propFile)) continue;
+      let builtin = false;
+      try { builtin = /^builtin=true$/m.test(readFileSync(propFile, 'utf8')); } catch { continue; }
+      if (!builtin) continue;
+      try {
+        renameSync(join(dstRoot, name), join(dstRoot, '_retired', name + '-' + Date.now()));
+        retired += 1;
+      } catch { /* 退役失败不影响同步 */ }
+    }
+  } catch { /* 清理失败不影响同步 */ }
+  return { copied, dirs, retired };
 }
 
 const wantStatus = process.argv.includes('--status');

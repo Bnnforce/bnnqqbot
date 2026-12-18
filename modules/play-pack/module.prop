@@ -1,0 +1,7 @@
+id=play-pack
+name=玩法整合包
+version=1.0.0
+apiVersion=1
+description=签到 / 抽签 / 猜拳 / 掷骰 / 抽卡 / 结缘 / 积分排行榜 / 日历（原 play-* 模块合并）
+author=Bnnforce
+builtin=true

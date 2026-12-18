@@ -1,0 +1,49 @@
+/**
+ * nar-pack — 叙事整合包
+ *
+ * 合并包：原模块整体收进 engines/<原 id>/，注册时用 ctx.scope(原 id) 拿到子作用域。
+ * ctx.scope 保证子引擎的数据目录（content/modules/<原 id>）与配置（config/modules/<原 id>.json）
+ * 仍按原 id 解析 —— 合并升级不丢已有数据；命令/工具/任务/能力仍进同一个模块 sink。
+ *
+ * 新增同类能力：把模块目录放进 engines/，在下面 engines 数组里加一行即可。
+ *
+ * @module nar-pack
+ */
+import engine0 from './engines/nar-chronicle/index.mjs';
+import engine1 from './engines/nar-diary/index.mjs';
+import engine2 from './engines/nar-memoir/index.mjs';
+import engine3 from './engines/nar-life/index.mjs';
+
+export const meta = {
+  id: 'nar-pack',
+  name: '叙事整合包',
+  version: '1.0.0',
+  apiVersion: 1,
+};
+
+export default {
+  id: 'nar-pack',
+  name: '叙事整合包',
+  version: '1.0.0',
+
+  async register(ctx) {
+    const engines = [
+      ['nar-chronicle', engine0],
+      ['nar-diary', engine1],
+      ['nar-memoir', engine2],
+      ['nar-life', engine3],
+    ];
+    for (const [legacyId, engine] of engines) {
+      // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，
+      // 保证注册不炸（正式运行一定有 scope，数据按原 id 隔离）。
+      const sub = typeof ctx.scope === 'function' ? ctx.scope(legacyId) : ctx;
+      const register = engine && (typeof engine.register === 'function' ? engine.register : engine.default && engine.default.register);
+      if (typeof register !== 'function') {
+        sub.logger.warn('缺少 register，跳过 ' + legacyId);
+        continue;
+      }
+      await register(sub);
+      sub.logger.info('已并入 ' + legacyId);
+    }
+  },
+};

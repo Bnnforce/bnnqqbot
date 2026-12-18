@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.2.0（2026-12-19）
+
+- 26 个内置模块合并为 4 个整合包（记忆/叙事/玩法/杂项）+ nar-mood + example-ping；命令 37 / 工具 57 / 任务 11 不变。
+- 新增 ctx.scope 子作用域：整合包内引擎的数据（content/modules/<原 id>）与配置（config/modules/<原 id>.json）保持原路径，无迁移。
+- 旧散装内置模块自动退役到 Bot/modules/_retired（autoInstall 与 dev-sync 同步实现）。
+- 自检改递归扫描模块入口、校验整合包 ctx.scope、升级覆盖 engines 整树与退役；check 116/116、e2e 22/22、card 21/21、stage 218。
+- 发布：3.2.0。
+
 ## 3.1.7（2026-12-19）
 
 - 热修 3.1.6 面板白屏：保存栏 hooks 移到 early return 之前（hook 顺序违规）；useBnnSnapshot 恢复在 section 声明之后（TDZ）。

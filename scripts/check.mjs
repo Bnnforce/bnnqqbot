@@ -36,6 +36,42 @@ const OFFICIAL_BASELINE = process.env.DSH_OFFICIAL_BASELINE
   || resolve(ROOT, '..', '..', '.tmp', 'upstream', 'official');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
+const CHECK_PACKS = {
+  'mem-pack': ['mem-memory', 'mem-people', 'mem-slang', 'mem-birthday', 'mem-relation', 'mem-events', 'mem-persona', 'mem-wake', 'mem-thisday'],
+  'nar-pack': ['nar-chronicle', 'nar-diary', 'nar-memoir', 'nar-life'],
+  'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar'],
+  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly'],
+};
+/** 引擎 id → 仓库内相对路径（合并包后原模块在 modules/<pack>/engines/<id>） */
+const moduleRelPath = (id) => {
+  for (const [pack, ids] of Object.entries(CHECK_PACKS)) {
+    if (ids.includes(id)) return 'modules/' + pack + '/engines/' + id;
+  }
+  return 'modules/' + id;
+};
+/** 所有模块入口（含合并包里的 engines/；按 module.prop 判定真实模块根） */
+const moduleEntryFiles = () => {
+  const out = [];
+  const walk = (dir) => {
+    let names = [];
+    try { names = readdirSync(dir); } catch { return; }
+    for (const n of names) {
+      if (n.startsWith('_') || n.startsWith('.')) continue;
+      const p = join(dir, n);
+      let st; try { st = statSync(p); } catch { continue; }
+      if (!st.isDirectory()) continue;
+      if (existsSync(join(p, 'module.prop')) && existsSync(join(p, 'index.mjs'))) {
+        let id = n;
+        try { const m = /^id=(.+)$/m.exec(readFileSync(join(p, 'module.prop'), 'utf8')); if (m) id = m[1].trim(); } catch { /* ignore */ }
+        out.push({ id, dir: p, file: join(p, 'index.mjs') });
+      }
+      walk(p);
+    }
+  };
+  walk(join(ROOT, 'modules'));
+  return out;
+};
+
 const results = [];
 const fail = (id, message) => results.push({ id, ok: false, message });
 const pass = (id, message) => results.push({ id, ok: true, message });
@@ -709,9 +745,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const problems6 = [];
     // 阶段 5：叙事/生活任务已迁到模块 —— 它们仍必须走数据层写函数
-    const diarySrc = readFileSync(join(ROOT, 'modules/nar-diary/lib/generate.mjs'), 'utf8');
-    const chronSrc = readFileSync(join(ROOT, 'modules/nar-chronicle/lib/generate.mjs'), 'utf8');
-    const lifeModSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const diarySrc = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-diary/lib/generate.mjs'), 'utf8');
+    const chronSrc = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-chronicle/lib/generate.mjs'), 'utf8');
+    const lifeModSrc = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8');
     if (!diarySrc.includes('writeDiary(')) problems6.push('diary 任务没走 writeDiary');
     if (!chronSrc.includes('appendEvents(')) problems6.push('chronicle 任务没走 appendEvents');
     if (!lifeModSrc.includes('appendLifeRow(')) problems6.push('life 任务没走 appendLifeRow');
@@ -1453,7 +1489,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const problems24 = [];
 
     for (const m of ['play-rps', 'play-dice']) {
-      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
       mod.default.register({
         base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
@@ -1957,7 +1993,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const ws = mkdtempSync(j(os.tmpdir(), 'bnn-e2e-'));
     const base = initBase({ workspace: ws, logger: quiet });
     for (const m of ['play-rps', 'play-dice']) {
-      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
       mod.default.register({
         base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
@@ -2086,7 +2122,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (ex(j(lib, 'lunar.js'))) problems37.push('lunar 还是 .js（会被当 ESM）');
 
     // ③ 模块存在且能算出已知日期
-    const mod = await import(j(ROOT, 'modules/play-calendar/index.mjs'));
+    const mod = await import(j(ROOT, 'modules/play-pack/engines/play-calendar/index.mjs'));
     const out = mod.buildCalendar(Date.UTC(2026, 11, 13, 4), j(ROOT));
     if (!out || out.ok !== true) problems37.push('buildCalendar 失败：' + ((out && out.error) || '未知'));
     else {
@@ -2149,7 +2185,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (bad.ok !== false) problems38.push('切到不存在的人格没被拒');
 
     // ⑤ 模块必须做主人校验（管理门禁走 canManage 或 policy.isOwner）
-    const mod = readFileSync(j(ROOT, 'modules/mem-persona/index.mjs'), 'utf8');
+    const mod = readFileSync(j(ROOT, 'modules/mem-pack/engines/mem-persona/index.mjs'), 'utf8');
     if (!/canManage|isOwner/.test(mod)) problems38.push('模块没做主人校验');
 
     rm(tmpWs, { recursive: true, force: true });
@@ -2192,7 +2228,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!called || called.peerId !== 'U2' || called.text !== '在吗') problems39.push('唤醒参数没传到 manager');
 
     // ⑤ 模块存在
-    const mod = readFileSync(j(ROOT, 'modules/mem-wake/index.mjs'), 'utf8');
+    const mod = readFileSync(j(ROOT, 'modules/mem-pack/engines/mem-wake/index.mjs'), 'utf8');
     if (!/base\.wake/.test(mod)) problems39.push('唤醒模块没调 base.wake');
 
     if (problems39.length === 0) pass('wake', 'findByPeer + 注入式唤醒链路');
@@ -2426,7 +2462,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         try { return st(j(ROOT, 'modules', n)).isDirectory(); } catch { return false; }
       });
 
-    if (dirs.length < 10) problems44.push('模块数异常少（' + dirs.length + '）');
+    if (dirs.length < 4) problems44.push('模块数异常少（' + dirs.length + '）');
 
     for (const d of dirs) {
       const dir = j(ROOT, 'modules', d);
@@ -2458,7 +2494,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/register\s*\(\s*ctx\s*\)/.test(src)) problems44.push(d + ' 缺 register(ctx)');
 
       // example-ping 是给新模块抄的示例，允许不碰 ctx.base
-      if (d !== 'example-ping' && !src.includes('ctx.base')) {
+      // 合并包（*-pack）用 ctx.scope 聚合子引擎，不直接碰 ctx.base
+      const isPack = Object.prototype.hasOwnProperty.call(CHECK_PACKS, d);
+      if (isPack && !/ctx\.scope\s*\(/.test(src)) problems44.push(d + ' 没用 ctx.scope');
+      else if (!isPack && d !== 'example-ping' && !src.includes('ctx.base')) {
         problems44.push(d + ' 没用 ctx.base');
       }
     }
@@ -2538,7 +2577,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     const cmds = [];
     for (const m of ['play-hub', 'play-checkin']) {
-      const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+      const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
       mod.default.register({
         base, logger: quiet, ...ctxShims(),
         data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
@@ -2579,7 +2618,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (bad !== false) problems46.push('不存在的命令没被拒');
 
     // ④ play-hub 的按钮必须全部用 cmd: 形式
-    const hubSrc = readFileSync(j(ROOT, 'modules/play-hub/index.mjs'), 'utf8');
+    const hubSrc = readFileSync(j(ROOT, 'modules/play-pack/engines/play-hub/index.mjs'), 'utf8');
     if (/cmd: '\//.test(hubSrc)) problems46.push('play-hub 还有 type 2 指令按钮');
 
     try { rmSync(ws, { recursive: true, force: true }); } catch {}
@@ -2605,7 +2644,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
     const base = initBase({ workspace: ws, logger: quiet });
 
-    const mod = await import(j(ROOT, 'modules/play-dice/index.mjs'));
+    const mod = await import(j(ROOT, 'modules/play-pack/engines/play-dice/index.mjs'));
     const cmds = [];
     mod.default.register({
       base, logger: quiet, ...ctxShims(),
@@ -2671,7 +2710,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ① readModuleVersion 必须真能读到（曾经因为忘了 import readFileSync
     //    被 catch 静默吞掉，永远返回空，导致升级永远不触发）
-    const realVer = readModuleVersion(j(ROOT, 'modules/play-hub/module.prop'));
+    const realVer = readModuleVersion(j(ROOT, 'modules/play-pack/engines/play-hub/module.prop'));
     if (!/^\d+\.\d+\.\d+/.test(realVer)) problems48.push('readModuleVersion 读不到版本：' + JSON.stringify(realVer));
     // ② 版本比较
     if (compareVersion('1.0.0', '0.0.1') !== 1) problems48.push('版本比较错（1.0.0 vs 0.0.1）');
@@ -2683,8 +2722,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const quiet = { info() {}, warn() {}, error() {}, debug() {} };
     autoInstallBuiltinModules({ workspace: ws, logger: quiet });
     const modRoot = modulesRootOf(ws);
-    const target = j(modRoot, 'play-hub');
-    if (!ex2(target)) problems48.push('首次安装没落地 play-hub');
+    const target = j(modRoot, 'play-pack');
+    if (!ex2(target)) problems48.push('首次安装没落地 play-pack');
     else {
       // 把本地版本改低 + 代码换成假的
       const propFile = j(target, 'module.prop');
@@ -2864,7 +2903,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const base = initBase({ workspace: ws, logger: quiet });
     base.policy.isOwner = () => true;
     const cmds = [];
-    const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
+    const mod = await import(j(ROOT, 'modules/play-pack/engines/play-checkin/index.mjs'));
     mod.default.register({
       base, logger: quiet, ...ctxShims(),
       data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
@@ -2901,8 +2940,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ① 收集所有模块里 action: 'cmd:/xxx'
     const modDir = j(ROOT, 'modules');
     const targets = new Map();   // cmd → [模块]
-    for (const m of rd2(modDir)) {
-      const p = j(modDir, m, 'index.mjs');
+    for (const m of moduleEntryFiles().map((x) => x.id)) {
+      const p = j(ROOT, moduleRelPath(m), 'index.mjs');
       let src = '';
       try { src = rf2(p, 'utf8'); } catch { continue; }
       for (const mt of src.matchAll(/action: 'cmd:(\/[^']+)'/g)) {
@@ -2923,10 +2962,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const base = initBase({ workspace: ws, logger: quiet });
 
     const cmds = [];
-    for (const m of rd2(modDir)) {
+    for (const m of moduleEntryFiles().map((x) => x.id)) {
       if (m.endsWith('.md') || m.startsWith('_')) continue;
       try {
-        const mod = await import(j(modDir, m, 'index.mjs'));
+        const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
         mod.default.register({
           base, logger: quiet, ...ctxShims(),
           data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
@@ -2966,8 +3005,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ① 收集所有 cmd 按钮
     const modDir = j(ROOT, 'modules');
     const buttons = new Map();
-    for (const m of rd3(modDir)) {
-      const p = j(modDir, m, 'index.mjs');
+    for (const m of moduleEntryFiles().map((x) => x.id)) {
+      const p = j(ROOT, moduleRelPath(m), 'index.mjs');
       let src = '';
       try { src = rf3(p, 'utf8'); } catch { continue; }
       for (const mt of src.matchAll(/action: 'cmd:(\/[^']+)'/g)) {
@@ -2986,10 +3025,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     base.policy.isOwner = () => true;
 
     const cmds = [];
-    for (const m of rd3(modDir)) {
+    for (const m of moduleEntryFiles().map((x) => x.id)) {
       if (m.endsWith('.md') || m.startsWith('_')) continue;
       try {
-        const mod = await import(j(modDir, m, 'index.mjs'));
+        const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
         mod.default.register({
           base, logger: quiet, ...ctxShims(),
           data: createModuleData({ dataRoot: base.dataRoot, moduleId: m }),
@@ -3073,7 +3112,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const base = initBase({ workspace: ws, logger: quiet });
     base.policy.isOwner = () => true;
     const cmds = [];
-    const mod = await import(j(ROOT, 'modules/play-checkin/index.mjs'));
+    const mod = await import(j(ROOT, 'modules/play-pack/engines/play-checkin/index.mjs'));
     mod.default.register({
       base, logger: quiet, ...ctxShims(),
       data: createModuleData({ dataRoot: base.dataRoot, moduleId: 'play-checkin' }),
@@ -3313,7 +3352,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
 
     // ③ /来张图 必须是「先发图、再发按钮卡片」两条
-    const hubSrc = readFileSync(j(ROOT, 'modules/play-hub/index.mjs'), 'utf8');
+    const hubSrc = readFileSync(j(ROOT, 'modules/play-pack/engines/play-hub/index.mjs'), 'utf8');
     if (/!\[来张图\]\(/.test(hubSrc)) problems58.push('还在用 markdown 内嵌图片（实测不渲染）');
     if (!/sendImage\(c, path\)/.test(hubSrc)) problems58.push('来张图没发独立图片');
     if (!/sendCard\(c, \{[\s\S]{0,200}再来一张/.test(hubSrc)) {
@@ -3356,10 +3395,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
       const { createModuleData } = await import(j(ROOT, 'lib/data/module-data.js'));
       const b = initBase({ workspace: ws, logger: quiet });
-      for (const m of rd8(j(ROOT, 'modules'))) {
+      for (const m of moduleEntryFiles().map((x) => x.id)) {
         if (m.endsWith('.md') || m.startsWith('_')) continue;
         try {
-          const mod = await import(j(ROOT, 'modules', m, 'index.mjs'));
+          const mod = await import(j(ROOT, moduleRelPath(m), 'index.mjs'));
           mod.default.register({
             base: b, logger: quiet, ...ctxShims(),
             data: createModuleData({ dataRoot: b.dataRoot, moduleId: m }),
@@ -3828,7 +3867,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const problems69 = [];
 
     // ① 生活流读取必须按日期过滤 today.jsonl（旧实现 readLife 无日期过滤 → 跨天死锁）
-    const tickSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/tick.mjs'), 'utf8');
+    const tickSrc = readFileSync(j(ROOT, 'modules/nar-pack/engines/nar-life/lib/tick.mjs'), 'utf8');
     if (!/dayKey\(Number\(x\.at\)\) === date/.test(tickSrc)) {
       problems69.push('life-sim/tick 没有按 at 过滤今天的行');
     }
@@ -3837,14 +3876,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
 
     // ② 生活流统计任务（nar-life 模块）必须传 dayKey（不是 date），并按时段去重
-    const lifeModSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const lifeModSrc = readFileSync(j(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8');
     const lifeJob = lifeModSrc.slice(lifeModSrc.indexOf("id: 'life'"));
     if (/\bdate: day\b/.test(lifeJob.slice(0, 2500))) problems69.push('life 任务仍传 date 而非 dayKey');
     if (!/dayKey: day/.test(lifeJob)) problems69.push('life 任务没传 dayKey');
     if (!/seenHours/.test(lifeJob)) problems69.push('life 任务没有按小时去重');
 
     // ③ 心跳冒泡不能借用 roam.dailyProactive 配额，必须有自己的冒泡账
-    const hbSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/heartbeat.mjs'), 'utf8');
+    const hbSrc = readFileSync(j(ROOT, 'modules/nar-pack/engines/nar-life/lib/heartbeat.mjs'), 'utf8');
     if (/roam\.dailyProactive/.test(hbSrc)) {
       problems69.push('生活心跳仍用 roam.dailyProactive 当配额（会被逛B站吃光）');
     }
@@ -4010,7 +4049,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
     if (!/tool\.result\.error/.test(fn)) problems73.push('工具失败没有记 diag');
     // 卡片降级不许带 ![]()
-    const cardSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/card.mjs'), 'utf8');
+    const cardSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/card.mjs'), 'utf8');
     const fallback = cardSrc.slice(cardSrc.indexOf('降级'));
     if (!/replyFormat: 'text'/.test(cardSrc)) problems73.push('卡片降级没强制文本模式');
     if (/!\[\]\(/.test(cardSrc.slice(cardSrc.lastIndexOf('降级'), cardSrc.lastIndexOf('降级') + 2500))) {
@@ -4019,7 +4058,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // 去重
     if (!/shouldSkipDuplicate/.test(cardSrc)) problems73.push('卡片没有去重');
     // roam 提示词不再让模型自己发卡
-    const roamSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
+    const roamSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/index.mjs'), 'utf8');
     if (/必须加 share:true/.test(roamSrc)) problems73.push('roam 提示词仍让模型自己发卡（会重复）');
     if (problems73.length === 0) pass('no-leak', '工具错误不外发 + 卡片降级纯文本 + 去重');
     else fail('no-leak', problems73.slice(0, 2).join(' | '));
@@ -4052,7 +4091,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const id of ['a', 'b', 'c']) if (!st[id] || !st[id].lastRunAt) problems74.push('并发后丢了 ' + id + ' 的记账');
     fsx.rmSync(root, { recursive: true, force: true });
     // ③ 生活模拟不能把 'chat' 统计行算进自己的生活/展示
-    const nlSrc = readFileSync(j(ROOT, 'modules/nar-life/lib/tick.mjs'), 'utf8');
+    const nlSrc = readFileSync(j(ROOT, 'modules/nar-pack/engines/nar-life/lib/tick.mjs'), 'utf8');
     if (!/!== 'chat'/.test(nlSrc)) problems74.push('生活模拟把 chat 统计算进生活流（会顶掉她自己的活动）');
     if (problems74.length === 0) pass('sched-account', '并发记账不丢 + 生活流配额只算自己');
     else fail('sched-account', problems74.slice(0, 2).join(' | '));
@@ -4066,7 +4105,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems75 = [];
-    const proSrc = readFileSync(j(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const proSrc = readFileSync(j(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8');
 
     // ① 命令与工具都在
     if (!/name: \['主动', '一键主动', '主动起来'\]/.test(proSrc)) problems75.push('/主动 命令缺失');
@@ -4092,15 +4131,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
 
     // ③ force 必须真的传到 shouldRoam
-    const coreSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/core.mjs'), 'utf8');
+    const coreSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/core.mjs'), 'utf8');
     if (!/input\?\.force === true/.test(coreSrc)) problems75.push('core.shouldRoam 不支持 force');
-    const roamSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
+    const roamSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/index.mjs'), 'utf8');
     if (!/force: input\?\.force === true/.test(roamSrc)) problems75.push('proactiveRoam 没把 force 传进 shouldRoam');
-    const roamMod = readFileSync(j(ROOT, 'modules/misc-roam/index.mjs'), 'utf8');
+    const roamMod = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/index.mjs'), 'utf8');
     if (!/async run\(opts = \{\}\)/.test(roamMod)) problems75.push('roam-scheduler 不接受参数（force 传不进去）');
 
     // ④ force 行为：真跑 shouldRoam
-    const { shouldRoam } = await import(new URL('../modules/misc-roam/lib/core.mjs', import.meta.url).href);
+    const { shouldRoam } = await import(new URL('../modules/misc-pack/engines/misc-roam/lib/core.mjs', import.meta.url).href);
     const cfg = { enabled: true, timezone: 'Asia/Shanghai', dailyProactiveCap: 2, roamIntervalMs: 6 * 3600e3, sleepWindow: { start: 0, end: 8 }, requireActiveGroup: true, activeLookbackMs: 30 * 60e3 };
     // ⚠️ 必须用**固定**的「北京时间中午 12 点」时间戳，不能用 Date.now()：
     //    测试在凌晨跑时 Date.now() 落在睡眠窗口（0-8 点）里，
@@ -4191,13 +4230,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems77 = [];
-    const apiSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/bili-api.mjs'), 'utf8');
+    const apiSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/bili-api.mjs'), 'utf8');
     const needDeps = [...apiSrc.matchAll(/export async function (\w+)\(deps/g)].map((m) => m[1]);
     if (needDeps.length === 0) problems77.push('没解析到需要 deps 的函数（正则失效？）');
     for (const name of needDeps) {
-      for (const f of readdirSync(j(ROOT, 'modules/misc-roam/lib'))) {
+      for (const f of readdirSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib'))) {
         if (!f.endsWith('.mjs')) continue;
-        const src = readFileSync(j(ROOT, 'modules/misc-roam/lib', f), 'utf8');
+        const src = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib', f), 'utf8');
         const re = new RegExp('\\b' + name + '\\(([^)]{0,40})', 'g');
         let m;
         while ((m = re.exec(src)) !== null) {
@@ -4211,9 +4250,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
     }
     // 字幕失败原因必须透传（否则模型会盲目换视频重试）
-    const watchSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/watch.mjs'), 'utf8');
+    const watchSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/watch.mjs'), 'utf8');
     if (!/subsReason/.test(watchSrc)) problems77.push('watch.mjs 没有透传 subsReason');
-    const bwSrc = readFileSync(j(ROOT, 'modules/misc-roam/index.mjs'), 'utf8');
+    const bwSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/index.mjs'), 'utf8');
     if (!/login-required/.test(bwSrc)) problems77.push('bili_watch 没告知「字幕需登录」');
     if (problems77.length === 0) pass('roam-signature', needDeps.length + ' 个带 deps 函数调用参数齐全');
     else fail('roam-signature', problems77.slice(0, 2).join(' | '));
@@ -4227,7 +4266,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const { join: j } = await import('node:path');
     const problems78 = [];
-    const apiSrc = readFileSync(j(ROOT, 'modules/misc-roam/lib/bili-api.mjs'), 'utf8');
+    const apiSrc = readFileSync(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/bili-api.mjs'), 'utf8');
     // ① 必须支持文件读取
     if (!/sessdataFromFile/.test(apiSrc)) problems78.push('没有从文件读 SESSDATA');
     if (!/qqbot-bilibili\.json/.test(apiSrc)) problems78.push('没有约定的 SESSDATA 文件名');
@@ -4639,7 +4678,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       fail('card-send', '卡片链路失败：' + (line || out.slice(-120)));
     } else {
       // 额外静态检查：roam 提示词必须真的让模型传 share:true
-      const roamSrc = readFileSync(join(ROOT, 'modules/misc-roam/lib/index.mjs'), 'utf8');
+      const roamSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-roam/lib/index.mjs'), 'utf8');
       const probs = [];
       if (!/并加 share:true/.test(roamSrc)) probs.push('roam 提示词没有要求 share:true（卡片发不出来）');
       // 只看 L.push('...') 的**实际提示词字符串**，忽略解释性注释
@@ -4659,7 +4698,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   try {
     const problems84 = [];
     const soSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
-    const cardSrc = readFileSync(join(ROOT, 'modules/misc-roam/lib/card.mjs'), 'utf8');
+    const cardSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-roam/lib/card.mjs'), 'utf8');
     const baseSrc = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
     const bsSrc = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
 
@@ -4876,7 +4915,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const insSrc = readFileSync(join(ROOT, 'lib/prompt/install.js'), 'utf8');
     if (!/turnContexts\(\)/.test(insSrc)) problems87.push('install 没消费模块 turn contexts');
     if (/qqbot:life/.test(insSrc) || /moodText/.test(insSrc)) problems87.push('install 仍写死生活/情绪段（应走模块）');
-    const modSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
+    const modSrc = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8');
     if (!/ctx\.turnContext\(/.test(modSrc)) problems87.push('nar-life 没注册动态上下文（生活状态不会注入）');
     if (!/name: 'qqbot:life'/.test(modSrc)) problems87.push('nar-life 没注册 qqbot:life');
     if (!/order: 160/.test(modSrc)) problems87.push('qqbot:life 顺序不是 160');
@@ -4903,7 +4942,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     installFakeLifeLLM(base);
     const dr = base.deps.dataRoot;
     const problems88 = [];
-    const { applyLifeMood, dimsOf, writeDayDims, DIM_KEYS, eventDeltas } = await import(join(ROOT, 'modules/nar-life/lib/mood.mjs'));
+    const { applyLifeMood, dimsOf, writeDayDims, DIM_KEYS, eventDeltas } = await import(join(ROOT, 'modules/nar-pack/engines/nar-life/lib/mood.mjs'));
     const { readMoodAxes } = await import(join(ROOT, 'lib/base/kinds/mood.js'));
     const { loadRegistry } = await import(join(ROOT, 'lib/base/store.js'));
 
@@ -5046,8 +5085,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 {
   try {
     const problems90 = [];
-    const modSrc = readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8');
-    const prop = readFileSync(join(ROOT, 'modules/nar-life/module.prop'), 'utf8');
+    const modSrc = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8');
+    const prop = readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/module.prop'), 'utf8');
 
     // ① 合并后的模块：命令/工具/任务/提示都在
     if (!/name: \['生活流'\]/.test(modSrc)) problems90.push('/生活流 缺失');
@@ -5070,7 +5109,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ② 旧件已归档、不再加载
     if (existsSync(join(ROOT, 'modules/misc-proactive'))) problems90.push('旧模块 misc-proactive 还在仓库里');
     if (existsSync(join(ROOT, 'lib/base/life'))) problems90.push('旧 lib/base/life 还在');
-    if (existsSync(join(ROOT, 'modules/nar-life/gen.mjs'))) problems90.push('旧模板生成器 gen.mjs 还在');
+    if (existsSync(join(ROOT, 'modules/nar-pack/engines/nar-life/gen.mjs'))) problems90.push('旧模板生成器 gen.mjs 还在');
     const archDir = join(resolve(ROOT, '..', '..'), 'archive', 'modules-20261216');
     for (const must of ['repo-modules-misc-proactive', 'lib-base-life', 'repo-modules-nar-life-gen.mjs']) {
       if (!existsSync(join(archDir, must))) problems90.push('归档缺 ' + must);
@@ -5087,7 +5126,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     } finally { fx.cleanup(); }
 
     // ④ 数据层仍兼容：read_life 工具还在（阶段 5 起由 nar-life 模块注册，工具名不变）
-    const toolsSrc = readFileSync(join(ROOT, 'lib/base/tools/index.js'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-life/index.mjs'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-life/lib/read-life.mjs'), 'utf8');
+    const toolsSrc = readFileSync(join(ROOT, 'lib/base/tools/index.js'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/index.mjs'), 'utf8') + readFileSync(join(ROOT, 'modules/nar-pack/engines/nar-life/lib/read-life.mjs'), 'utf8');
     if (!/'read_life'/.test(toolsSrc)) problems90.push('read_life 工具被误删');
 
     // ⑤ 模块内不 import 宿主内部路径（模块装在 Bot/modules 下）
@@ -5274,14 +5313,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     caller = { system: true, senderId: '' };
     if ((await ownerTool.execute({}, {})).kind !== 'no_caller') problems92.push('系统回合没拒');
     // 真实调用者优先：模型传 requested_by=主人 无效（write_memory 阶段 5 迁到 mem-memory 模块）
-    const { setCaps: setMemCaps } = await import(j(ROOT, 'modules/mem-memory/lib/caps.mjs'));
+    const { setCaps: setMemCaps } = await import(j(ROOT, 'modules/mem-pack/engines/mem-memory/lib/caps.mjs'));
     const memKinds = await import(j(ROOT, 'lib/base/kinds/memory.js'));
     const memValid = await import(j(ROOT, 'lib/base/valid.js'));
     const memPolicy = await import(j(ROOT, 'lib/base/policy.js'));
     const memActor = await import(j(ROOT, 'lib/base/tools/actor.js'));
     const memRegistry = await import(j(ROOT, 'lib/base/registry.js'));
     setMemCaps({ kinds: { memory: memKinds }, valid: memValid, dataPolicy: memPolicy, actor: memActor, registry: memRegistry });
-    const { makeWriteMemoryTool } = await import(j(ROOT, 'modules/mem-memory/lib/write-memory.mjs'));
+    const { makeWriteMemoryTool } = await import(j(ROOT, 'modules/mem-pack/engines/mem-memory/lib/write-memory.mjs'));
     const wt = makeWriteMemoryTool({ ...b.deps, getCaller: (a) => a?.caller ?? null, isOwner: (id) => b.isOwner(id), ownerIds: () => b.ownerIds(), rules: () => b.rules() });
     const spoof = await wt.execute(
       { group_id: '0123456789ABCDEF0123456789ABCDEF', text: '测试', requested_by: 'OWNER1' },
@@ -5345,7 +5384,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (ex(j(ROOT, old))) problems93.push('旧业务路径还在：' + old);
     }
     // ② 模块内引擎与 caps 必须存在（迁入模块的落点）
-    for (const f of ['modules/nar-life/lib/index.mjs', 'modules/nar-life/lib/caps.mjs', 'modules/nar-mood/lib/engine.mjs', 'modules/nar-mood/lib/caps.mjs', 'modules/misc-roam/lib/index.mjs', 'modules/misc-roam/lib/caps.mjs', 'modules/nar-chronicle/lib/generate.mjs', 'modules/nar-diary/lib/generate.mjs', 'modules/nar-memoir/lib/memoir.mjs', 'modules/mem-people/lib/people.mjs', 'modules/mem-slang/lib/slang.mjs', 'modules/play-pairing/lib/pairing.mjs', 'modules/play-lottery/lib/lottery.mjs', 'modules/play-fortune/lib/fortune.mjs']) {
+    for (const f of ['modules/nar-pack/engines/nar-life/lib/index.mjs', 'modules/nar-pack/engines/nar-life/lib/caps.mjs', 'modules/nar-mood/lib/engine.mjs', 'modules/nar-mood/lib/caps.mjs', 'modules/misc-pack/engines/misc-roam/lib/index.mjs', 'modules/misc-pack/engines/misc-roam/lib/caps.mjs', 'modules/nar-pack/engines/nar-chronicle/lib/generate.mjs', 'modules/nar-pack/engines/nar-diary/lib/generate.mjs', 'modules/nar-pack/engines/nar-memoir/lib/memoir.mjs', 'modules/mem-pack/engines/mem-people/lib/people.mjs', 'modules/mem-pack/engines/mem-slang/lib/slang.mjs', 'modules/play-pack/engines/play-pairing/lib/pairing.mjs', 'modules/play-pack/engines/play-lottery/lib/lottery.mjs', 'modules/play-pack/engines/play-fortune/lib/fortune.mjs']) {
       if (!ex(j(ROOT, f))) problems93.push('模块引擎缺失：' + f);
     }
     // ③ 模块代码不得 import 插件 lib/（Bot/modules 下解析不到）
@@ -5414,14 +5453,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const { autoInstallBuiltinModules } = await import(j(ROOT, 'lib/modules/index.js'));
     const ws2 = mkt(j(os.tmpdir(), 'bnn-s5up-'));
     const dstRoot = j(ws2, 'Bot', 'modules');
-    mkdirSync(j(dstRoot, 'nar-life'), { recursive: true });
-    writeFileSync(j(dstRoot, 'nar-life', 'module.prop'), 'id=nar-life\nname=旧版\nversion=0.1.0\napiVersion=1\nbuiltin=true\n');
-    writeFileSync(j(dstRoot, 'nar-life', 'index.mjs'), 'export default {};');
-    writeFileSync(j(dstRoot, 'nar-life', 'old-stale.mjs'), '// stale');
+    // 本地是旧版合并包（缺 engines 下的引擎文件）→ 升级必须整树同步 engines/<id>/lib/
+    mkdirSync(j(dstRoot, 'nar-pack', 'engines', 'nar-life', 'lib'), { recursive: true });
+    writeFileSync(j(dstRoot, 'nar-pack', 'module.prop'), 'id=nar-pack\nname=旧版\nversion=0.1.0\napiVersion=1\nbuiltin=true\n');
+    writeFileSync(j(dstRoot, 'nar-pack', 'index.mjs'), 'export default {};');
+    writeFileSync(j(dstRoot, 'nar-pack', 'engines', 'nar-life', 'lib', 'index.mjs'), '// stale');
+    writeFileSync(j(dstRoot, 'nar-pack', 'old-stale.mjs'), '// stale');
+    // 旧散装模块（合并前留下的 nar-life/play-hub 等）必须被退役，不能重复加载
+    mkdirSync(j(dstRoot, 'play-hub'), { recursive: true });
+    writeFileSync(j(dstRoot, 'play-hub', 'module.prop'), 'id=play-hub\nname=旧散装\nversion=9.9.9\napiVersion=1\nbuiltin=true\n');
+    writeFileSync(j(dstRoot, 'play-hub', 'index.mjs'), 'export default {};');
     const up = autoInstallBuiltinModules({ workspace: ws2, logger: quiet });
-    if (!ex(j(dstRoot, 'nar-life', 'lib', 'index.mjs'))) problems93.push('内置模块升级没同步 lib/ 子目录');
-    if (ex(j(dstRoot, 'nar-life', 'old-stale.mjs'))) problems93.push('内置模块升级没清掉旧代码文件');
+    if (!ex(j(dstRoot, 'nar-pack', 'engines', 'nar-life', 'lib', 'index.mjs'))) problems93.push('内置模块升级没同步 engines 下的引擎文件');
+    if (ex(j(dstRoot, 'nar-pack', 'old-stale.mjs'))) problems93.push('内置模块升级没清掉旧代码文件');
+    if (ex(j(dstRoot, 'play-hub'))) problems93.push('旧散装模块没退役（会重复加载）');
     if (!(up.updated >= 1)) problems93.push('内置模块升级计数不对');
+    if (!(up.retired >= 1)) problems93.push('退役计数不对');
     rmt(ws2, { recursive: true, force: true });
     rmt(ws, { recursive: true, force: true });
 

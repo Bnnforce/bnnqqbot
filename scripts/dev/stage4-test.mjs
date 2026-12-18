@@ -164,14 +164,14 @@ const st = await import(NEW + '/lib/rules/store.js');
 // 6. 真实调用者优先（write 工具）：模型传 requested_by=主人 无效
 {
   const { initBase } = await import(NEW + '/lib/base/index.js');
-  const { setCaps: setMemCaps } = await import(NEW + '/modules/mem-memory/lib/caps.mjs');
+  const { setCaps: setMemCaps } = await import(NEW + '/modules/mem-pack/engines/mem-memory/lib/caps.mjs');
   const memKinds = await import(NEW + '/lib/base/kinds/memory.js');
   const memValid = await import(NEW + '/lib/base/valid.js');
   const memPolicy = await import(NEW + '/lib/base/policy.js');
   const memActor = await import(NEW + '/lib/base/tools/actor.js');
   const memRegistry = await import(NEW + '/lib/base/registry.js');
   setMemCaps({ kinds: { memory: memKinds }, valid: memValid, dataPolicy: memPolicy, actor: memActor, registry: memRegistry });
-  const { makeWriteMemoryTool } = await import(NEW + '/modules/mem-memory/lib/write-memory.mjs');
+  const { makeWriteMemoryTool } = await import(NEW + '/modules/mem-pack/engines/mem-memory/lib/write-memory.mjs');
   const ws = mkdtempSync(join(tmpdir(), 'bnn-rules-ws2-'));
   const quiet = { info() {}, warn() {}, error() {}, debug() {} };
   const b = initBase({ workspace: ws, logger: quiet, config: { ownerIds: ['OWNER1'] } });

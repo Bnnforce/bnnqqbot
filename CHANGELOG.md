@@ -1,3 +1,25 @@
+### 3.2.0 — 内置模块按大分类合并为整合包
+
+26 个内置模块按大类合并成 4 个整合包（+ 情绪引擎 + 示例），模块页从 26 行变成 6 行：
+
+| 整合包 | 收录（原模块 id） |
+|---|---|
+| **记忆合成包** `mem-pack` | mem-memory / mem-people / mem-slang / mem-birthday / mem-relation / mem-events / mem-persona / mem-wake / mem-thisday |
+| **叙事整合包** `nar-pack` | nar-chronicle / nar-diary / nar-memoir / nar-life |
+| **玩法整合包** `play-pack` | play-checkin / play-dice / play-fortune / play-lottery / play-rps / play-pairing / play-hub / play-calendar |
+| **杂项整合包** `misc-pack` | misc-roam / misc-selfcheck / misc-weekly |
+
+情绪引擎 `nar-mood` 独立保留（它有面板可调的声明式配置，合并后配置入口会丢），示例模块 `example-ping` 也保留。
+
+**实现（不丢数据、不改行为）**
+- 新增模块系统 API `ctx.scope(subId)`：命令/工具/任务/能力注册进**同一个模块 sink**，但数据目录、配置、日志前缀按原 id 解析 ——
+  原模块整体搬进 `pack/engines/<原 id>/`，升级后 `content/modules/<原 id>/` 与 `config/modules/<原 id>.json` 继续可用，**无需迁移**。
+- 命令（37）、工具（57）、任务（11）、动态上下文（mood 150 / life 160）、能力门面（lifeSim/mood/bilibili）全部由子引擎注册，行为不变、id 不变。
+- 旧散装内置模块退役：`modulesAutoInstall` 与 `dev-sync` 会把「仓库已不再内置、但本地 builtin=true」的目录移到 `Bot/modules/_retired/`（`_` 开头不会被扫描加载），避免同命令/工具重复注册。
+- 模块质量自检改为递归扫描（支持 `engines/` 结构），并校验整合包必须用 `ctx.scope`；升级自检覆盖「整树同步 engines 下的引擎文件 + 旧散装退役」。
+
+验证：check 116/116、e2e 22/22、card 21/21、stage 218。
+
 ### 3.1.7 — 热修：面板白屏（hook 顺序 + TDZ）
 
 3.1.6 打开设置页一片空白。两个真因：
