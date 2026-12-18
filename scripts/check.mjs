@@ -387,19 +387,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_IN_2') problems.push('@ 消息没引用本条（引用块要指向被动锚点）');
     if (quotedBot.mentionPrefix !== '' || quotedBot.shouldMention !== false) problems.push('带引用时仍拼了 @ 前缀（会导致引用不渲染）');
 
-    // ③ 引用普通成员消息且没 @ → 不带引用（平台不支持）
+    // ③ 普通成员消息（没 @）也引用本条 —— 「回复谁就引用谁」
     const quotedPlain = rs.replyStyleOf({
       message: { kind: 'group', groupOpenid: 'G-Q2', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_3' },
       senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_2', text: '别人说的' },
     });
-    if (quotedPlain.messageReference) problems.push('普通成员消息误带 messageReference（平台不支持）');
+    if (!quotedPlain.messageReference || quotedPlain.messageReference.message_id !== 'REFIDX_IN_3') problems.push('普通成员消息没引用本条');
 
-    // ④ C2C 不引用用户消息（单聊没有「@机器人产生的消息」这种形态）
+    // ④ C2C 同样引用本条（官方示例也是「回复并引用当前事件」）
     const c2c = rs.replyStyleOf({
       message: { kind: 'c2c', senderId: 'U9', rawEventType: 'C2C_MESSAGE_CREATE', msgIdx: 'REFIDX_IN_4' },
       senderId: 'U9', config: {}, force: true,
     });
-    if (c2c.messageReference) problems.push('C2C 误引用用户消息');
+    if (!c2c.messageReference || c2c.messageReference.message_id !== 'REFIDX_IN_4') problems.push('C2C 没引用本条');
 
     // ⑤ 配置关闭时一律不带
     const quotedOff = rs.replyStyleOf({
@@ -5638,10 +5638,16 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ② reply-style：被引用索引对不上，但正文是机器人发过的 → 用那条的 ref_idx 引用
     const { replyStyleOf } = await import(j(ROOT, 'lib/base/reply-style.js'));
     const st = replyStyleOf({
-      message: { kind: 'group', groupOpenid: 'G-T1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN' },
+      message: { kind: 'group', groupOpenid: 'G-T1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
       senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_USER_SIDE', text: '是在说我没说到点子上吗？' },
     });
     if (!st.messageReference || st.messageReference.message_id !== 'REFIDX_SENT_A') problems115.push('正文命中后没改用机器人那条 ref_idx');
+    // 没有 msg_idx 的旧事件才走反查；有 msg_idx 时优先引用本条
+    const stSelf = replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-T1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN' },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_USER_SIDE', text: '是在说我没说到点子上吗？' },
+    });
+    if (!stSelf.messageReference || stSelf.messageReference.message_id !== 'REFIDX_IN') problems115.push('有 msg_idx 时没优先引用本条');
 
     // ③ addressee：只引用机器人消息（不 @）也算在叫机器人 → 能入站
     const { createAddressedBy } = await import(j(ROOT, 'lib/middleware/addressee.js'));
