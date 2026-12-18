@@ -5656,6 +5656,23 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     });
     if (miss !== false) problems115.push('引用别人消息误判成叫机器人');
 
+    // ④ 持久化：进程 A 写入 → 进程 B 启动后仍能反查（重启不丢引用识别）
+    {
+      const { spawnSync: sp } = await import('node:child_process');
+      const os2 = await import('node:os');
+      const { mkdtempSync: mkt2, rmSync: rm2 } = await import('node:fs');
+      const dirP = mkt2(j(os2.tmpdir(), 'bnn-sentref-'));
+      const file = j(dirP, 'sent-refs.json');
+      const mod = j(ROOT, 'lib/transport/msgid-cache.js');
+      const writeCode = 'import(' + JSON.stringify(mod) + ').then((m) => { m.initSentRefStore(' + JSON.stringify(file) + '); m.cacheSentRef("group", "G-P1", "REFIDX_PERSIST", "持久化测试的一句话"); m.flushSentRefStore(); })';
+      const readCode = 'import(' + JSON.stringify(mod) + ').then((m) => { m.initSentRefStore(' + JSON.stringify(file) + '); const r = m.findSentRefByText("group", "G-P1", "持久化测试的一句话"); console.log("HIT=" + r); })';
+      const a = sp(NODE_BIN, ['-e', writeCode], { env: { ...process.env, BNN_DIAG_TEST: '1' }, encoding: 'utf8' });
+      if (a.status !== 0) problems115.push('持久化写入进程失败：' + String(a.stderr || '').slice(0, 80));
+      const b = sp(NODE_BIN, ['-e', readCode], { env: { ...process.env, BNN_DIAG_TEST: '1' }, encoding: 'utf8' });
+      if (!String(b.stdout || '').includes('HIT=REFIDX_PERSIST')) problems115.push('重启后正文反查失效：' + String(b.stdout || b.stderr || '').slice(0, 80));
+      rm2(dirP, { recursive: true, force: true });
+    }
+
     if (problems115.length === 0) pass('quote-text-match', '正文反查命中机器人消息 → 引用正确索引 + 引用即称呼');
     else fail('quote-text-match', problems115.slice(0, 3).join(' | '));
   } catch (error) {
