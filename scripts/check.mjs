@@ -5729,7 +5729,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const label of ['访问与权限', '回复行为', '会话与追问', '运行与排查', '模型与提示词', '视觉与附件']) {
       if (!cliSrc.includes(label)) problems116.push('配置分类缺「' + label + '」');
     }
-    if (!/imqb-cfg-catbar/.test(cliSrc) || !/imqb-cfg-catBtn/.test(cliSrc)) problems116.push('配置分类导航样式/组件缺失');
+    if (!/imqb-cfg-actionbar/.test(cliSrc)) problems116.push('配置保存栏不是固定吸顶栏');
+    if (!/CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置分类没有子页签接线');
+    if (!/category: CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置面板没按子页签分类渲染');
 
     // ② schema 键全部可编辑（凭据与access/ownerIds 走专门入口）
     const keys = [...cfgSrc.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => m[1]);
