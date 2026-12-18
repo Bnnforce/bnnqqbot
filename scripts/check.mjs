@@ -5967,6 +5967,49 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 120. 性能基线可复跑 + 长跑缓存有界 ── */
+{
+  try {
+    const problems120 = [];
+    const benchSrc = readFileSync(join(ROOT, 'scripts/bench.mjs'), 'utf8');
+    const docSrc = readFileSync(join(ROOT, 'docs/性能基线.md'), 'utf8');
+    const pkg120 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!/buildPersonaCached/.test(benchSrc) || !/isBotSentRef/.test(benchSrc)) problems120.push('bench 没覆盖热路径关键调用');
+    if (!pkg120.scripts || !/bench/.test(pkg120.scripts.bench || '')) problems120.push('package.json 没有 bench 脚本');
+    if (!/基线数据/.test(docSrc)) problems120.push('性能基线文档缺数据');
+
+    const mcSrc = readFileSync(join(ROOT, 'lib/transport/msgid-cache.js'), 'utf8');
+    // 引用缓存必须：按会话上限 + 总上限 + TTL + 落盘上限
+    for (const [re, why] of [[/SENT_KEY_MAX = 200/, '会话上限'], [/list\.length > 20/, '每会话上限'], [/SENT_REF_TTL = 60 \* 60 \* 1000/, 'TTL'], [/SENT_REF_FILE_MAX = 200/, '落盘上限']]) {
+      if (!re.test(mcSrc)) problems120.push('引用缓存缺' + why);
+    }
+    // 查询函数必须是 O(1)（有明确 chat 时按 key 取）；落盘遍历不算查询
+    const fnBody = (name) => {
+      const at = mcSrc.indexOf('export function ' + name + '(');
+      if (at < 0) return '';
+      const nextExport = mcSrc.indexOf('export function ', at + 10);
+      return mcSrc.slice(at, nextExport < 0 ? mcSrc.length : nextExport);
+    };
+    for (const name of ['isBotSentRef', 'findSentRefByText']) {
+      const body = fnBody(name);
+      if (!body.includes('sentRefs.get(cacheKey(scope, targetId))')) problems120.push(name + ' 没按 key 取（仍全表扫）');
+      if (/for \(const \[key, list\] of sentRefs\)/.test(body)) problems120.push(name + ' 残留全表遍历');
+    }
+    // 归一化结果写时预计算（读时不再重复 normText）
+    if (!/norm: normText\(raw\)/.test(mcSrc)) problems120.push('正文反查没有预归一');
+
+    const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/failureNoticeAt\.size > 200/.test(smSrc)) problems120.push('failureNoticeAt 没有上限清理');
+    const diagSrc = readFileSync(join(ROOT, 'lib/transport/diag.js'), 'utf8');
+    if (!/cachedBytes/.test(diagSrc)) problems120.push('diag 没有文件大小缓存');
+
+    if (problems120.length === 0) pass('perf-guard', 'bench 可复跑 + 引用缓存 O(1)/有界 + diag/通知无界增长已收口');
+    else fail('perf-guard', problems120.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('perf-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -64,11 +64,12 @@
     "version": "node scripts/version.mjs",
     "version:check": "node scripts/version.mjs --check",
     "prepack": "node scripts/version.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "bench": "node scripts/bench.mjs"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Bnnforce/bnnqqbot.git"
+    "url": "git+https://github.com/Bnnforce/bnnqqbot.git"
   },
   "keywords": [
     "dsh",

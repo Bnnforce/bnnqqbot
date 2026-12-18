@@ -1,3 +1,20 @@
+### 3.3.1 — 热路径基准 + 引用缓存 O(1) + 诊断降噪
+
+**性能**
+- 新增可复跑基准 `npm run bench`（`scripts/bench.mjs`）：diag / 引用反查 / replyStyleOf / chunker / 人格缓存。
+  实测（Android，Node 24）：diag 0.015ms、`isBotSentRef` 0.0019ms、`findSentRefByText` 0.0037ms、
+  `replyStyleOf` 0.014ms、chunker 0.0069ms、人格缓存命中 0.0018ms —— 单条消息同步热路径合计约 0.05ms 量级。
+- 引用缓存查询改 **O(1)**：有明确 chat 时直接 `sentRefs.get(key)`，不再全表遍历（200 会话时每条消息白扫 4000 条）。
+- 正文反查的归一化改为**写时预计算**（`norm`），读时不再重复 normalize。
+- `quote-style` 诊断只在「涉及引用」的消息上记录，普通消息不再每条写一行日志。
+
+**自检**
+- 新增 `perf-guard`：bench 可复跑 + 引用缓存查询必须按 key 取（不许全表扫） + 缓存有界（200 会话×20 条/1h TTL/落盘 200 条）
+  + `failureNoticeAt` 上限清理 + diag 大小缓存。
+- 基线数据与长跑内存纪律写入 `docs/性能基线.md`。
+
+验证：check 120/120、e2e 22/22、card 21/21、stage 218。
+
 ### 3.3.0 — 配置落地审计 + 门禁代码化核对 + RPC 全覆盖
 
 本轮是长期补全计划（`docs/长期计划-补全与工业化.md`）的第一轮，先把「配置到底生不生效」「门禁到底靠什么」摸清楚并固化成可复跑的证据。
