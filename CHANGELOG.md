@@ -1,3 +1,21 @@
+### 3.0.13 — 引用回敬真正接通（修 outbound 的 sender 缺 send）
+
+**根因（真机抓 REST body 定位）**：`createOutboundHandler(manager, sender, …)` —— 出站路由把 `sender`
+当 `bot` 用，而 `sender` 只有 `sendMarkdown` / `openStream`，**没有 `send`**。
+`sendOutgoing` 里 `typeof bot.send === 'function'` 为 false → 所有真实回复走 `sendMarkdown` 分支，
+而 `sendMarkdown` 不接受 `message_reference` → 引用被**静默丢弃**（日志 `hasQuote:true` 只是发送层的判断）。
+直发路径用的是真 `bot.send`，所以只有直发能渲染引用。
+
+**修法**
+- `bootstrap` 的 `sender` 补 `send(opts)`：先过被动回复限额解析（`resolveReplyTarget`），再交给官方 `bot.send`，
+  `message_reference` 不再丢。真实回复从此与直发走同一条正文出口。
+- 引用与 @ 二选一：带引用时不拼 `@` 前缀 —— 真机确认带 `message_reference` 的消息里
+  `<qqbot-at-user id="…" />` 不会被解析、会原样显示成文本；引用块已指明对象。不带引用的回复照常 @ 回敬。
+- 引用规则保持「回复谁就引用谁」：`message_id = 本条事件的 msg_idx`；带引用时 `why=inbound`。
+
+**清理**：移除临时诊断命令 `/qdebug`、REST 抓包与哈希诊断，发布包保持干净。
+验证：check 115/115、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.12 — 引用规则统一为「回复谁就引用谁」
 
 3.0.11 只在 @ 消息上引用本条，其余（普通群消息、单聊、免 @ 追问）走「引用机器人更早那条」——真机证明后者不渲染。

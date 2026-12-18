@@ -385,7 +385,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '我说的' }, force: true,
     });
     if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_IN_2') problems.push('@ 消息没引用本条（引用块要指向被动锚点）');
-    if (quotedBot.mentionPrefix !== '' || quotedBot.shouldMention !== false) problems.push('带引用时仍拼了 @ 前缀（会导致引用不渲染）');
+    if (quotedBot.mentionPrefix !== '' || quotedBot.shouldMention !== false) problems.push('带引用时仍拼 @ 前缀（平台会原样显示 @ 标签）');
 
     // ③ 普通成员消息（没 @）也引用本条 —— 「回复谁就引用谁」
     const quotedPlain = rs.replyStyleOf({

@@ -132,7 +132,7 @@ dsh plugin --profile web add dsh-bnnqqbot
 | `requireMention` | true | 群里是否只回 @ / 叫名字 / 追问窗口内的消息（回复判定硬门控；全量放开用 `replyGate: all`） |
 | `replyFormat` | text | 对话格式：text 纯文本 / markdown 卡片 |
 | `mentionReply` | true | 被 @ 时是否 @ 回去 |
-| `quoteReply` | true | 引用回敬：回复谁就引用谁（用本条事件的 `msg_idx`），群聊/单聊一致；带引用时不拼 @ 前缀 |
+| `quoteReply` | true | 引用回敬：回复谁就引用谁（用本条事件的 `msg_idx`），群聊/单聊一致；带引用时不拼 @（带引用消息里平台不解析 @ 标签） |
 | `messageSplit` | true | 长回复是否自动分条 |
 | `messageSplitMax` | 4 | 最多分几条 |
 | `textChunkBytes` | 3500 | 单条上限（UTF-8 字节） |
