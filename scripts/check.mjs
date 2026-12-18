@@ -379,12 +379,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     });
     if (!atIdx.messageReference || atIdx.messageReference.message_id !== 'REFIDX_IN_AT') problems.push('@ 消息没引用本条 msg_idx');
 
-    // ② @ 并引用机器人消息：被引用的那条确属机器人 → 引用它（ref_idx 缓存反查）
+    // ② @ 消息一律引用本条（真机验证过唯一会渲染的形态），且带引用时不加 @ 前缀
     const quotedBot = rs.replyStyleOf({
       message: { kind: 'group', groupOpenid: 'G-Q3', rawEventType: 'GROUP_AT_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_2' },
       senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '我说的' }, force: true,
     });
-    if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_BOT_SENT_1') problems.push('引用机器人消息没优先引用被引用消息');
+    if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_IN_2') problems.push('@ 消息没引用本条（引用块要指向被动锚点）');
+    if (quotedBot.mentionPrefix !== '' || quotedBot.shouldMention !== false) problems.push('带引用时仍拼了 @ 前缀（会导致引用不渲染）');
 
     // ③ 引用普通成员消息且没 @ → 不带引用（平台不支持）
     const quotedPlain = rs.replyStyleOf({
