@@ -51,11 +51,11 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 ## 安装
 
 ```bash
-# 从本地 tgz
-dsh plugin --profile web add ./dsh-bnnqqbot-2.1.7.tgz
-
-# 或从 npm（已发布）
+# 从 npm（已发布，推荐）
 dsh plugin --profile web add dsh-bnnqqbot
+
+# 或从 GitHub Release 里的 tgz（离线/内网）
+dsh plugin --profile web add ./dsh-bnnqqbot-3.2.0.tgz
 ```
 
 装完**重启 DSH**（模块和面板在启动时加载）。
@@ -77,14 +77,14 @@ dsh plugin --profile web add dsh-bnnqqbot
 
 ### 面板入口
 
-左侧栏只有一个 **BnnBot** 入口。面板分三个一级区（**管理 / 特色 / 总览**），
+左侧栏只有一个 **BnnBot** 入口；首次打开会自动弹一份 5 步新手指引（右上角「使用引导」可重看）。面板分三个一级区（**总览 / 功能 / 管理**），
 每区下面一排二级页签（见上表）；切换一级区时自动落到该区第一个子页。
 
 ## 使用
 
 ### 对话
 
-群里 @ 机器人，或私聊（需在面板开白名单）。被 @ 时回复会带上 @ 回敬。
+群里 @ 机器人，或私聊（需在面板开白名单）。被 @ 时回复会引用你那条消息（引用回敬）。
 长回复按句子自动分成多条，像人一样一条条发。
 
 ### 内置命令

@@ -5837,6 +5837,41 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 117. 新手指引：首次自动弹一次 + 可重看 + 未绑定提示 ── */
+{
+  try {
+    const problems117 = [];
+    const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+
+    // ① 指引组件与步骤文案
+    if (!/function OnboardingGuide\(/.test(cliSrc)) problems117.push('没有新手指引组件');
+    if (!/const GUIDE_STEPS = \[/.test(cliSrc)) problems117.push('没有指引步骤文案');
+    const stepCount = (cliSrc.match(/\n\t\t\t\{\n\t\t\t\ttitle: "/g) || []).length;
+    if (stepCount < 4) problems117.push('指引步骤过少（' + stepCount + '）');
+    for (const kw of ['绑定', '保存', '主人', '模块']) if (!cliSrc.includes(kw)) problems117.push('指引缺关键主题：' + kw);
+
+    // ② 首次自动弹 + 记住看过 + 可重看
+    if (!/const GUIDE_STORAGE_KEY = "bnnqqbot\.guide\.v1"/.test(cliSrc)) problems117.push('指引没有独立的存储键');
+    if (!/react\.useState\(\(\) => !guideSeen\(\)\)/.test(cliSrc)) problems117.push('首次进入不会自动弹指引');
+    if (!/markGuideSeen\(\)/.test(cliSrc)) problems117.push('看完没有记住（会每次弹）');
+    if (!/className: "imqb-guideLink"/.test(cliSrc)) problems117.push('没有「使用引导」重看入口');
+    // 只存是否看过，不写任何业务数据
+    if (/localStorage\.setItem\(GUIDE_STORAGE_KEY, JSON/.test(cliSrc)) problems117.push('指引存储写了业务数据');
+
+    // ③ 未绑定提示 + 一键跳转
+    if (!/imqb-notice--warn/.test(cliSrc)) problems117.push('未绑定没有提示条');
+    if (!/goTo\("manage", "connect"\)/.test(cliSrc)) problems117.push('未绑定提示没有跳转连接页');
+
+    // ④ 样式齐全（client-classes 也会查，这里只确认指引有自己的卡片样式）
+    if (!/\.imqb-guideOverlay\s*\{/.test(cliSrc) || !/\.imqb-guideCard\s*\{/.test(cliSrc)) problems117.push('指引缺少浮层/卡片样式');
+
+    if (problems117.length === 0) pass('onboarding', '首次自动弹 ' + stepCount + ' 步指引 + 可重看 + 未绑定提示与跳转');
+    else fail('onboarding', problems117.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('onboarding', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
