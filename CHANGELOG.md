@@ -1,3 +1,16 @@
+### 3.1.7 — 热修：面板白屏（hook 顺序 + TDZ）
+
+3.1.6 打开设置页一片空白。两个真因：
+
+1. **hook 顺序违规**：全局保存栏的 `useRef`/`useEffect` 写在了 `if (draft === null) return …` 之后，
+   首帧（还没拉到配置）不执行、次帧执行 → React 抛 "Rendered more hooks than during the previous render"，整个面板崩掉。
+   → 把 hooks 全部移到 early return 之前，草稿用 ref 读取。
+2. **TDZ**：`useBnnSnapshot(section === …)` 被放在 `const [section, setSection] = useState(…)` 之前，
+   渲染时读未初始化 const → ReferenceError。→ 恢复声明顺序。
+
+自检新增两条守门：hooks 必须在 early return 之前、`useBnnSnapshot` 必须在 section 声明之后。
+验证：check 116/116、e2e 22/22、card 21/21、stage 218。
+
 ### 3.1.6 — 保存栏全局化（任何页签可保存）+ 左右留白
 
 - 保存栏从「只出现在配置页签」改为**面板级全局栏**：挂在面板根部，切到连接/主人/规则/模块/总览/功能任何页签都可见；

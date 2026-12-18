@@ -5729,6 +5729,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const label of ['访问与权限', '回复行为', '会话与追问', '运行与排查', '模型与提示词', '视觉与附件']) {
       if (!cliSrc.includes(label)) problems116.push('配置分类缺「' + label + '」');
     }
+    // 全局保存栏 hooks 必须在 `if (draft === null) return` 之前（否则 hook 顺序违规 → 白屏）
+    const hookAt = cliSrc.indexOf('const formRef = react.useRef(null);');
+    const earlyAt = cliSrc.indexOf('if (draft === null) return (0, react.createElement)');
+    if (hookAt < 0 || earlyAt <= 0 || hookAt > earlyAt) problems116.push('保存栏 hooks 放在 early return 之后（hook 顺序违规会白屏）');
+    // 面板渲染顺序：section/tab 必须先声明，再用于 useBnnSnapshot（否则 TDZ 白屏）
+    const declAt = cliSrc.indexOf('const [section, setSection] = react.useState');
+    const useAt = cliSrc.indexOf('useBnnSnapshot(section ===');
+    if (declAt < 0 || useAt < 0 || useAt < declAt) problems116.push('useBnnSnapshot 在 section 声明之前调用（TDZ 会白屏）');
     if (!/imqb-cfg-actionbar/.test(cliSrc)) problems116.push('配置保存栏不是固定吸顶栏');
     if (!/CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置分类没有子页签接线');
     if (!/category: CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置面板没按子页签分类渲染');
