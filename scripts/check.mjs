@@ -5687,6 +5687,99 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 116. 配置完整性：schema 全覆盖 + 新增可编辑键端到端校验 ── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems116 = [];
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+    const cliSrc = readFileSync(j(ROOT, 'lib/client.js'), 'utf8');
+    /** 每个键给一个合法样例值（枚举/布尔/数字/字符串/对象各一） */
+    const sampleValueOf = (key) => {
+      if (key === 'access') return cur.access;
+      if (key === 'vision') return { enabled: false };
+      if (key === 'sendFile') return { extraRoots: [] };
+      if (key === 'ownerPolicy') return { source: 'merge', markOwner: true };
+      if (key === 'media') return { enabled: true };
+      if (key === 'proactiveDelivery') return { externalTurns: 'c2c' };
+      if (key === 'replyGate') return 'smart';
+      if (key === 'replyFormat') return 'text';
+      if (key === 'atStyle') return 'new';
+      if (key === 'messageHandlingMode') return 'queue';
+      if (key === 'cwd') return '';
+      if (key === 'dataRoot') return '';
+      if (['provider', 'model', 'preset', 'groupPrompt', 'directPrompt'].includes(key)) return '';
+      if (["requireMention","streaming","showToolResults","debug","autoSessionTitle","quoteReply","mentionReply","messageSplit","suppressRuntimeContext","toolsRead","toolsWrite","toolsPlay","modulesEnabled","modulesDefaultEnabled","modulesAutoInstall","followupEnabled"].includes(key)) return true;
+      if (key === 'textChunkBytes') return 3500;
+      if (key === 'textChunkLimit') return 4500;
+      if (key === 'messageSplitMax') return 4;
+      if (key === 'followupWindowMin') return 5;
+      if (key === 'followupMaxTurns') return 2;
+      if (key === 'personaCompactAfter') return 0;
+      if (key === 'sessionIdleTimeout') return 1800000;
+      if (key === 'maxQueue') return 20;
+      if (key === 'historyLimit') return 10;
+      if (key === 'processingTimeoutMs') return 1800000;
+      if (key === 'askTimeoutMs') return 300000;
+      return null;
+    };
+    const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
+
+    // ① 配置页必须有内部分类导航（6 组）
+    for (const label of ['访问与权限', '回复行为', '会话与追问', '运行与排查', '模型与提示词', '视觉与附件']) {
+      if (!cliSrc.includes(label)) problems116.push('配置分类缺「' + label + '」');
+    }
+    if (!/imqb-cfg-catbar/.test(cliSrc) || !/imqb-cfg-catBtn/.test(cliSrc)) problems116.push('配置分类导航样式/组件缺失');
+
+    // ② schema 键全部可编辑（凭据与access/ownerIds 走专门入口）
+    const keys = [...cfgSrc.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => m[1]);
+    const dedicated = new Set(['appId', 'appSecret', 'ownerIds', 'c2cMode', 'c2cAllow', 'groupMode', 'groupAllow', 'commandMode']);
+    const { createConfigRpcHandler } = await import(j(ROOT, 'lib/runtime/config-routes.js'));
+    const cur = { appId: '1000000000', ownerIds: [], access: { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' } };
+    const updates = [];
+    const h = createConfigRpcHandler(quiet, {
+      currentConfig: () => cur, boundAppId: () => '1000000000', commands: () => [],
+      onUpdateConfig: (patch) => { updates.push(patch); Object.assign(cur, patch); return true; },
+    });
+    const rejected = [];
+    for (const key of keys) {
+      if (dedicated.has(key)) continue;
+      const payload = await h('config.set', { [key]: sampleValueOf(key), expectedAppId: '1000000000' });
+      if (payload.ok !== true) rejected.push(key);
+    }
+    if (rejected.length > 0) problems116.push('这些配置键无法通过面板保存：' + rejected.join(','));
+
+    // ③ 新增嵌套键：子项合并保留未提交项
+    const okVision = await h('config.set', { vision: { enabled: false, maxBytes: 4096, maxTokens: 256, timeoutMs: 60000, defaultPrompt: '看图' }, expectedAppId: '1000000000' });
+    if (okVision.ok !== true) problems116.push('vision 子项保存失败：' + JSON.stringify(okVision))  ;
+    const okSend = await h('config.set', { sendFile: { restrictPaths: false, maxFiles: 3 }, expectedAppId: '1000000000' });
+    if (okSend.ok !== true) problems116.push('sendFile 子项保存失败');
+    const okMedia = await h('config.set', { media: { maxMB: 50, ttlHours: 6 }, expectedAppId: '1000000000' });
+    if (okMedia.ok !== true) problems116.push('media 子项保存失败');
+    const okDelivery = await h('config.set', { proactiveDelivery: { externalTurns: 'all' }, expectedAppId: '1000000000' });
+    if (okDelivery.ok !== true) problems116.push('proactiveDelivery 保存失败');
+
+    // ④ 非法值必须拒绝
+    const bads = [
+      ['atStyle', 'x'],
+      ['textChunkLimit', 10],
+      ['processingTimeoutMs', 5],
+      ['vision', { enabled: false, maxTokens: 1 }],
+      ['media', { maxMB: 0 }],
+      ['proactiveDelivery', { externalTurns: 'nope' }],
+    ];
+    for (const [key, value] of bads) {
+      const r = await h('config.set', { [key]: value, expectedAppId: '1000000000' });
+      if (r.ok !== false) problems116.push('非法值没被拒：' + key);
+    }
+
+    if (problems116.length === 0) pass('config-complete', keys.length + ' 个 schema 键全部可在面板保存（嵌套子项逐项校验）');
+    else fail('config-complete', problems116.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('config-complete', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

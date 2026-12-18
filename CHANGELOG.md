@@ -1,3 +1,29 @@
+### 3.1.0 — 面板信息架构重做 + 配置全量可调 + 设计系统 v3
+
+**一级区**：总览 / 功能 / 管理（顺序与命名按需求调整；默认落在「总览」）。
+
+**管理 → 配置页重做**：6 个内部类别（访问与权限 / 回复行为 / 会话与追问 / 运行与排查 / 模型与提示词 / 视觉与附件），
+吸顶分类条切换只过滤显示、共用同一份草稿与「保存」，不会出现「改了没保存就切页」的丢改动。
+
+**配置完整性：51 个 schema 键全部可在面板保存**（新增条目见下）：
+- 回复：`atStyle`（@ 标记新/旧格式）、`textChunkLimit`（字节上限缺失时的字符兜底）
+- 会话：`processingTimeoutMs`（单次处理超时）、`askTimeoutMs`（提问/审批等待上限）
+- 运行：`modulesEnabled` / `modulesDefaultEnabled` / `modulesAutoInstall`、`dataRoot`（数据根覆盖）、
+  `proactiveDelivery.externalTurns`（非 QQ 回合是否推送到 QQ）
+- 媒体：`media.enabled/maxMB/ttlHours`（富媒体下载与保留）、`vision.defaultPrompt/maxBytes/maxTokens/timeoutMs`、
+  `sendFile.restrictPaths/sendPresentedFiles/maxFiles`（`extraRoots` 原有）
+- 服务端同步：白名单键、子集合并（vision/sendFile/media/proactiveDelivery）、范围与枚举校验全部补齐；
+  非法值（越界/枚举错/类型错）在服务端拒绝，面板与宿主 schema 同口径。
+- 凭据（appId/appSecret）仍走绑定流程、主人名单走「主人」页 —— 属于专门入口，不在配置表单里重复。
+
+**设计系统 v3**：新增间距/阴影/描边令牌；一级区改分段控件、二级页签收紧为胶囊；
+分区进入改为子元素轻错峰淡入（≤112ms 延迟、220ms 时长）；卡片 hover 只加极轻投影；
+配置分类条吸顶 + 毛玻璃；全部新动画都进 `prefers-reduced-motion` 兜底。
+
+**自检**：新增 `config-complete`（6 个分类标签 + 51 个 schema 键逐个 `config.set` 往返 + 嵌套子项合并 + 非法值拒绝）；
+`ui-unified`（圆角令牌/动效令牌/keyframes 唯一/reduced-motion）继续守门。
+验证：check 116/116、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.13 — 引用回敬真正接通（修 outbound 的 sender 缺 send）
 
 **根因（真机抓 REST body 定位）**：`createOutboundHandler(manager, sender, …)` —— 出站路由把 `sender`

@@ -1,5 +1,14 @@
 # 交付前审查记录
 
+## 3.1.0（2026-12-19 凌晨/2026-12-18 深夜）
+
+- 信息架构：一级区 总览/功能/管理（默认总览）；功能=人格/玩法/任务/记忆；管理=连接/配置/主人/规则/模块。
+- 配置页内部 6 分类 + 吸顶分类条；51 个 schema 键全部可面板保存（新增 atStyle/textChunkLimit/超时/模块开关/dataRoot/proactiveDelivery/media/vision 子项/sendFile 子项）。
+- config-routes：白名单、嵌套子集合并（vision/sendFile/media/proactiveDelivery）、范围/枚举校验补齐。
+- 设计系统 v3：令牌化间距/阴影/描边，分段控件 + 胶囊页签 + 子元素错峰淡入 + 卡片极轻投影，全部进 reduced-motion。
+- 自检：新增 config-complete；check 116/116、e2e 22/22、card 21/21、stage 218。
+- 发布：3.1.0。
+
 ## 3.0.13（2026-12-18）
 
 - 根因修复：outbound 的 sender 缺 send → 真实回复走 sendMarkdown，message_reference 被静默丢弃；补 sender.send。
