@@ -1,3 +1,16 @@
+### 3.1.5 — 保存栏真正固定（修 `will-change: transform` 造成的定位错位）
+
+**根因**：面板分区动画给 `.imqb-pane-wrap--active` 加了 `will-change: opacity, transform`。
+`will-change: transform` 会为 fixed 定位建立**新的包含块** —— 保存栏的 `position: fixed` 不再是“贴视口底部”，
+而是相对整个分区内容底部定位，表现就是「保存栏不固定 / 跑到下面去」。
+
+**改法**
+- `.imqb-pane-wrap--active` 只保留 `will-change: opacity`（动画仍走 transform，只不在静止态声明）。
+- 保存栏改为 `position: fixed` 浮动条：水平居中、宽 `min(680px, 100vw-28px)`、距底部 14px、圆角 + 描边 + 投影，
+  滚动任何位置都固定可见；窄屏宽度自适应。
+- 表单底部补 66px 留白，避免最后一行配置被浮动栏压住。
+- 验证：check 116/116、e2e 22/22、card 21/21、stage 218。
+
 ### 3.1.4 — 面板全页签懒挂载（开面板不再并发一堆 RPC）
 
 以前打开面板时所有页签同时挂载：连接、配置、主人、规则、模块、人格、玩法、任务、记忆、日志……
