@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.3.0（2026-12-19）
+
+- 新增长期计划文档与配置矩阵（84 键读取点、0 死配置、默认值三处一致、RPC 全覆盖证据）。
+- README 默认值修正（streaming=true / showToolResults=false）。
+- 新增自检 config-defaults / rpc-coverage；check 119/119、e2e 22/22、card 21/21、stage 218。
+- 发布：3.3.0。
+
 ## 3.2.1（2026-12-19）
 
 - 新手指引：首次自动弹 5 步 + 右上角「使用引导」重看 + 未绑定提示条（一键去连接）；localStorage 只记看过标记。

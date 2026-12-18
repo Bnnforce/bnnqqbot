@@ -136,12 +136,12 @@ dsh plugin --profile web add ./dsh-bnnqqbot-3.2.0.tgz
 | `messageSplit` | true | 长回复是否自动分条 |
 | `messageSplitMax` | 4 | 最多分几条 |
 | `textChunkBytes` | 3500 | 单条上限（UTF-8 字节） |
-| `streaming` | false | 流式输出（仅单聊有效） |
+| `streaming` | true | 流式输出（仅单聊有效；群聊平台不支持流式） |
 | `followupEnabled` | true | 免 @ 追问窗口（@ 一次后同群同人可接着聊） |
 | `followupWindowMin` / `followupMaxTurns` | 5 / 2 | 追问窗口时长（分钟）/ 最多续聊轮数 |
 | `autoSessionTitle` | true | 会话标题自动用群名 |
 | `personaCompactAfter` | 0 | 聊满 N 轮后人格卡切压缩版（0 = 不切） |
-| `showToolResults` | true | 是否显示工具调用结果 |
+| `showToolResults` | false | 是否显示工具调用结果（默认只显示失败信息） |
 | `messageHandlingMode` | queue | queue 排队 / interrupt 插话 |
 | `access` | — | 私聊/群/命令的开放、白名单、禁用 |
 | `cwd` | — | 工作目录（Bot 根由其推导） |

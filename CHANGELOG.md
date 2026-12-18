@@ -1,3 +1,22 @@
+### 3.3.0 — 配置落地审计 + 门禁代码化核对 + RPC 全覆盖
+
+本轮是长期补全计划（`docs/长期计划-补全与工业化.md`）的第一轮，先把「配置到底生不生效」「门禁到底靠什么」摸清楚并固化成可复跑的证据。
+
+**轨道 A：配置落到实处**
+- 新增 `docs/配置矩阵.md`：84 个 schema 键（含嵌套）逐个列读取点 —— **0 个死配置**，每个键都有运行时读取。
+- 默认值三处对齐：schema / 面板 fallback / README 表格。修正 README 两处过期默认值（`streaming` 实为 true、`showToolResults` 实为 false）。
+- 新增自检 `config-defaults`：解析 schema 默认值，与 README 表格、面板 fallback 逐一比对（数字表达式按算术比较），不一致直接 fail。
+
+**轨道 B：门禁代码化核对**
+- 审计结论：主人门禁（`ownerGuard`）、管理员预检（`adminPreflight`）、数据写入（`canWrite`）、玩法只能给自己（`canPlaySelf` + 模块工具包装）、斜杠命令门禁、撤回锚点，**全部在代码层强制执行**，提示词只承担「怎么拒绝、别硬试」的行为说明。
+- `buildGatePrompt` 已不含内部文件路径等对模型无用的实现细节；门禁表与提示词同源（`lib/rules/engine.js`），规则 Tab 改完即时生效。
+
+**轨道 C：链路与 RPC**
+- 新增自检 `rpc-coverage`：面板 34 个方法全部有服务端实现、无未声明实现；bind 4 / config 5 / account 6 三条附属通道全部有 handler。
+- 结论写入 `docs/配置矩阵.md`（一致性结论 + RPC 覆盖）。
+
+验证：check 119/119、e2e 22/22、card 21/21、stage 218。
+
 ### 3.2.1 — 新手指引
 
 - **首次进入面板自动弹 5 步指引**（只讲第一次该做什么）：① 先绑定机器人 ② 认路（总览/功能/管理）

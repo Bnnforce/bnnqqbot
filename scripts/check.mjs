@@ -5872,6 +5872,101 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 118. 配置默认值三处一致（schema / 面板 / README 表格） ── */
+{
+  try {
+    const problems118 = [];
+    const cfgSrc = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+
+    // schema 默认值（按顶层键切块，取块内第一个 .default(...)）
+    const marks = [...cfgSrc.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => ({ key: m[1], at: m.index }));
+    const defaults = {};
+    marks.forEach((m, i) => {
+      const text = cfgSrc.slice(m.at, i + 1 < marks.length ? marks[i + 1].at : cfgSrc.length);
+      const d = /\.default\(([^)]*)\)/.exec(text);
+      if (!d) return;
+      let v = d[1].trim().replace(/^['"]|['"]$/g, '');
+      if (/^\d/.test(v)) v = v.replace(/_/g, '');
+      defaults[m.key] = v;
+    });
+    if (Object.keys(defaults).length < 20) problems118.push('schema 默认值解析失败（' + Object.keys(defaults).length + '）');
+
+    // ① README 配置表里写出的默认值必须与 schema 一致
+    const readmeDiffs = [];
+    for (const [k, v] of Object.entries(defaults)) {
+      const m = new RegExp('\\| `' + k + '` \\| ([^|]+?) \\|').exec(readme);
+      if (!m) continue;
+      const rv = m[1].trim();
+      if (rv === v) continue;
+      if (rv === '—' || v === '') continue;
+      readmeDiffs.push(k + '（schema=' + v + ' / README=' + rv + '）');
+    }
+    if (readmeDiffs.length > 0) problems118.push('README 默认值与 schema 不一致：' + readmeDiffs.slice(0, 3).join('、'));
+
+    // ② 面板 fallback 必须与 schema 语义一致（数字表达式按算术比较）
+    const evalNum = (s) => {
+      try { return Function('return (' + s.replace(/_/g, '') + ')')(); } catch { return NaN; }
+    };
+    const uiDiffs = [];
+    for (const [k, v] of Object.entries(defaults)) {
+      const i = cliSrc.indexOf('fieldKey: "' + k + '"');
+      if (i < 0) continue;
+      const seg = cliSrc.slice(i, i + 600);
+      const m = /\?\? ([^,\n)]{1,40})/.exec(seg);
+      if (!m) continue;
+      let uv = m[1].trim().replace(/^['"]|['"]$/g, '');
+      if (uv === v) continue;
+      if (Number.isFinite(evalNum(uv)) && Number.isFinite(evalNum(v)) && evalNum(uv) === evalNum(v)) continue;
+      if (/^(true|false)$/.test(uv) && uv === v) continue;
+      uiDiffs.push(k + '（schema=' + v + ' / 面板=' + uv + '）');
+    }
+    if (uiDiffs.length > 0) problems118.push('面板默认值与 schema 不一致：' + uiDiffs.slice(0, 3).join('、'));
+
+    if (problems118.length === 0) pass('config-defaults', Object.keys(defaults).length + ' 个默认值与 README/面板一致');
+    else fail('config-defaults', problems118.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('config-defaults', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 119. 面板 RPC 全覆盖：声明的方法都必须有服务端实现，服务端不许有未声明方法 ── */
+{
+  try {
+    const problems119 = [];
+    const rpcSrc = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    const svcSrc = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+    const protoSrc = readFileSync(join(ROOT, 'lib/shared/rpc-protocol.js'), 'utf8');
+    const declared = [...rpcSrc.matchAll(/^  ([a-zA-Z0-9]+): '([a-zA-Z0-9.]+)'/gm)].map((m) => m[1]);
+    const handled = new Set([...svcSrc.matchAll(/method === BNN_METHODS\.([a-zA-Z0-9]+)/g)].map((m) => m[1]));
+    const unhandled = declared.filter((k) => !handled.has(k));
+    if (unhandled.length > 0) problems119.push('声明了但服务端没实现：' + unhandled.join(','));
+    const undeclared = [...handled].filter((k) => !declared.includes(k));
+    if (undeclared.length > 0) problems119.push('服务端实现了未声明方法：' + undeclared.join(','));
+
+    // 其余三条通道：协议常量必须有对应路由 handler
+    const groups = [
+      ['BIND_METHODS', 'lib/setup/bind-routes.js'],
+      ['CONFIG_METHODS', 'lib/runtime/config-routes.js'],
+      ['ACCOUNT_METHODS', 'lib/runtime/account-routes.js'],
+    ];
+    for (const [name, file] of groups) {
+      const decl = new RegExp('export const ' + name + ' = \\{([\\s\\S]*?)\\};').exec(protoSrc);
+      if (!decl) { problems119.push(name + ' 未在协议常量里声明'); continue; }
+      const keys = [...decl[1].matchAll(/([a-zA-Z0-9]+): '([a-zA-Z0-9.]+)'/g)].map((m) => [m[1], m[2]]);
+      const src = readFileSync(join(ROOT, file), 'utf8');
+      const miss = keys.filter(([k, v]) => !src.includes(name + '.' + k) && !src.includes('"' + v + '"')).map(([k]) => k);
+      if (miss.length > 0) problems119.push(file + ' 缺 handler：' + miss.join(','));
+    }
+
+    if (problems119.length === 0) pass('rpc-coverage', declared.length + ' 个面板方法 + 3 条通道全部有服务端实现');
+    else fail('rpc-coverage', problems119.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('rpc-coverage', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
