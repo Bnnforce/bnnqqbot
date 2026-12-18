@@ -1,3 +1,21 @@
+### 3.0.9 — 引用机器人消息按正文反查（引用即称呼 + 引用能渲染）
+
+真机实测（09:34）证明两件事：
+1. 用户侧引用事件里的 `ref_msg_idx` ≠ 机器人发送响应里的 `ext_info.ref_idx` —— 拿前者当 `message_reference.message_id` 平台能收（不报错、消息照发）但客户端不渲染引用。
+2. 因此「只引用机器人消息、不 @」也判不出来 → 不入站、不回复。
+
+**修法：发出记录带正文，按正文反查。**
+- `msgid-cache.cacheSentRef(scope, targetId, ref, text)` 记正文；新增 `findSentRefByText()`
+  （归一化去 @ 标记 / 空白 / 引号，支持引用侧 200 字截断的公共前缀匹配）。
+- `reply-style`：引用机器人消息的索引对不上时，用被引用正文反查，命中则用**那条**的 `ref_idx` 做引用
+  （官方认可的取值），诊断 `why=quoted-bot:text-match`。
+- `addressee`：引用正文命中机器人发过的消息 → 视为在跟机器人说话，**不用 @ 也能入站**
+  （修「只引用不@不入站」）。
+- `send-out`：缓存发出记录时同时存本条正文。
+
+**自检**：新增 `quote-text-match`（归一化反查 / 跨群不误命中 / reply-style 改用机器人那条 ref_idx / 只引用不 @ 能识别）。
+验证：check 115/115、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.8 — 引用回敬按官方规则重写（修「带了引用但不显示」）
 
 **问题**：3.0.5 的引用回敬把「被引用消息的 refKey」直接当 `message_reference.message_id`，

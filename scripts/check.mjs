@@ -5617,6 +5617,52 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 115. 引用机器人消息：索引对不上时按正文反查（引用即称呼，不用 @）── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems115 = [];
+
+    const mc = await import(j(ROOT, 'lib/transport/msgid-cache.js'));
+    if (typeof mc.findSentRefByText !== 'function') problems115.push('msgid-cache 没有正文反查');
+    const mcSrc = readFileSync(j(ROOT, 'lib/transport/msgid-cache.js'), 'utf8');
+    if (!/function normText\(/.test(mcSrc)) problems115.push('正文反查没有归一化');
+
+    // ① 正文反查：精确 / 去 @ 前缀 / 不同群 / 不相关
+    mc.cacheSentRef('group', 'G-T1', 'REFIDX_SENT_A', '<qqbot-at-user id="U1" /> 是在说我没说到点子上吗？');
+    if (mc.findSentRefByText('group', 'G-T1', '是在说我没说到点子上吗？') !== 'REFIDX_SENT_A') problems115.push('去掉 @ 前缀后反查失败');
+    if (mc.findSentRefByText('group', 'G-T1', '完全是另一句话的内容') !== '') problems115.push('不相关正文误命中');
+    if (mc.findSentRefByText('group', 'G-T2', '是在说我没说到点子上吗？') !== '') problems115.push('跨群误命中');
+
+    // ② reply-style：被引用索引对不上，但正文是机器人发过的 → 用那条的 ref_idx 引用
+    const { replyStyleOf } = await import(j(ROOT, 'lib/base/reply-style.js'));
+    const st = replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-T1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN' },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_USER_SIDE', text: '是在说我没说到点子上吗？' },
+    });
+    if (!st.messageReference || st.messageReference.message_id !== 'REFIDX_SENT_A') problems115.push('正文命中后没改用机器人那条 ref_idx');
+
+    // ③ addressee：只引用机器人消息（不 @）也算在叫机器人 → 能入站
+    const { createAddressedBy } = await import(j(ROOT, 'lib/middleware/addressee.js'));
+    const addressee = createAddressedBy({ workspace: ROOT, appId: 'BOT-TEST' });
+    const hit = addressee({
+      message: { kind: 'group', groupOpenid: 'G-T1', content: '嗯' },
+      state: { quote: { refKey: 'REFIDX_USER_SIDE', text: '是在说我没说到点子上吗？' } },
+    });
+    if (hit !== true) problems115.push('只引用不 @ 没被识别成在叫机器人');
+    const miss = addressee({
+      message: { kind: 'group', groupOpenid: 'G-T1', content: '嗯' },
+      state: { quote: { refKey: 'REFIDX_OTHER', text: '别人说的话' } },
+    });
+    if (miss !== false) problems115.push('引用别人消息误判成叫机器人');
+
+    if (problems115.length === 0) pass('quote-text-match', '正文反查命中机器人消息 → 引用正确索引 + 引用即称呼');
+    else fail('quote-text-match', problems115.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('quote-text-match', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
