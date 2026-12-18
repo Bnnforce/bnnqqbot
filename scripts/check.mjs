@@ -6003,6 +6003,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const diagSrc = readFileSync(join(ROOT, 'lib/transport/diag.js'), 'utf8');
     if (!/cachedBytes/.test(diagSrc)) problems120.push('diag 没有文件大小缓存');
 
+    // 长跑残留：免@窗口 / 新人每日计数必须有上限清理
+    const fwSrc = readFileSync(join(ROOT, 'lib/middleware/followup-window.js'), 'utf8');
+    if (!/MAX_WINDOWS = 512/.test(fwSrc) || !/sweepExpired\(/.test(fwSrc)) problems120.push('免@窗口没有上限清理');
+    const wcSrc = readFileSync(join(ROOT, 'lib/newcomer/welcome.js'), 'utf8');
+    if (!/MAX_DAY_COUNTS = 200/.test(wcSrc) || !/pruneDayCounts\(/.test(wcSrc)) problems120.push('新人每日计数没有跨天清理');
     if (problems120.length === 0) pass('perf-guard', 'bench 可复跑 + 引用缓存 O(1)/有界 + diag/通知无界增长已收口');
     else fail('perf-guard', problems120.slice(0, 3).join(' | '));
   } catch (error) {
@@ -6010,6 +6015,44 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 121. 仓库卫生：无真实 AppID/openid/密钥，许可文件齐全 ── */
+{
+  try {
+    const problems121 = [];
+    const { execFileSync: ex121 } = await import('node:child_process');
+    // 已知的真实标识（本机开发时用过的）一个都不许出现在仓库里
+    // 用拼接避免自检文件本身被 git grep 命中（真实值不出现在明文里）
+    const FORBIDDEN = ['1905' + '796406', '8648A8EF' + '4FEDE474' + '70A8C3B3' + 'F4F812D1', '688E3805' + '510AD91D' + '9276932A' + '301A9747', 'D227D378' + '030BB321' + '215B8526' + 'BE90F513'];
+    let hits = '';
+    try {
+      hits = ex121('git', ['grep', '-n', '-F', '-e', FORBIDDEN[0], '-e', FORBIDDEN[1], '-e', FORBIDDEN[2], '-e', FORBIDDEN[3]], { cwd: ROOT, encoding: 'utf8' });
+    } catch { hits = ''; }
+    if (hits.trim()) problems121.push('仓库里出现真实 AppID/openid（示例必须用占位值）');
+    // 32 位 openid 里只允许两种：全占位 0123... 或全字母 ABCDEF；其它视为疑似真实
+    const { execFileSync: ex121b } = await import('node:child_process');
+    let hexHits = '';
+    try { hexHits = ex121b('git', ['grep', '-nE', '[0-9A-F]{32}', '--', ':!lib/vendor'], { cwd: ROOT, encoding: 'utf8' }); } catch { hexHits = ''; }
+    const badHex = hexHits.split('\n').filter(Boolean).filter((line) => !/0123456789ABCDEF|FEDCBA9876543210/.test(line)).filter((line) => !/CHANGELOG|REVIEW\.md|wbi\.mjs|README/.test(line));
+    if (badHex.length > 0) problems121.push('疑似真实 openid：' + badHex[0].slice(0, 90));
+    // 许可文件
+    if (!existsSync(join(ROOT, 'LICENSE'))) problems121.push('缺 LICENSE');
+    if (!existsSync(join(ROOT, 'THIRD_PARTY.md'))) problems121.push('缺 THIRD_PARTY.md');
+    const license = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+    if (!/MIT License|Apache License|GNU/.test(license)) problems121.push('LICENSE 内容不认识');
+    const pkg121 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg121.license) problems121.push('package.json 缺 license 字段');
+    if (!pkg121.repository || !/\.git$/.test(pkg121.repository.url || '')) problems121.push('package.json 的 repository.url 不规范');
+    // 发布物不许带测试/开发脚本
+    const files121 = pkg121.files || [];
+    if (files121.some((f) => /^(scripts|docs|tests|dist|archive)/.test(f))) problems121.push('package.json files 混入开发目录');
+    if (!files121.includes('lib') || !files121.includes('modules')) problems121.push('package.json files 缺运行时目录');
+
+    if (problems121.length === 0) pass('repo-hygiene', '无真实标识/密钥，LICENSE + THIRD_PARTY + files 白名单齐全');
+    else fail('repo-hygiene', problems121.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('repo-hygiene', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

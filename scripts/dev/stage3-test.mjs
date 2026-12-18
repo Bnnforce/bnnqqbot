@@ -38,7 +38,7 @@ const ok = (n, c, d='') => { if (c) { pass++; console.log('  ✓', n, d); } else
 // 2. member-owners 读取（独立 PLUGIN_HOME 临时目录不可注入，用真实文件结构验证路径函数与容错）
 {
   const mo = await import(NEW + '/lib/shared/member-owners.js');
-  const p = mo.memberStorePath('/home/x/.dsh-qqbot', '1905796406');
+  const p = mo.memberStorePath('/home/x/.dsh-qqbot', '1000000000');
   ok('路径含 sha256(appId)', /members-[0-9a-f]{64}\.json$/.test(p), p);
   ok('缺参数返回空', mo.memberStorePath('', '1') === '' && mo.memberStorePath('/x', '') === '');
   ok('读不存在→空名单', JSON.stringify(mo.readMemberOwners('/tmp/no-such-dir-xyz', '123')) === JSON.stringify({ owners: [], profiles: {} }));

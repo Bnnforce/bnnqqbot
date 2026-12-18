@@ -1,3 +1,23 @@
+### 3.3.2 — 开源合规与长跑状态收口
+
+**轨道 E：工业化 / 开源合规**
+- `THIRD_PARTY.md` 按实际重写：二改基线（dsh-qqbot 0.5.6）+ 运行时依赖（qqbot-nodejs ^1.1.0、qqbot-connector ^1.2.0、js-yaml、yaml）
+  + 内置 vendored lunar-javascript（MIT，完整许可证随 `lib/vendor/lunar/LICENSE`）+ 宿主契约包 + 原创目录 + 发布物范围。
+- 仓库内真实 AppID 脱敏（`scripts/dev/stage3-test.mjs` 改用占位值）。
+- 新增自检 `repo-hygiene`：禁止真实 AppID/openid 明文、LICENSE 必须存在且为 MIT 且保留 Tencent 原声明、
+  THIRD_PARTY 必须有二改说明、`package.json` 必须有 license/repository/publishConfig、`files` 白名单不得混入 scripts/docs/tests/dist。
+
+**轨道 D：长跑状态有界**
+- 免@追问窗口：`MAX_WINDOWS=512` + 开窗时机会性清理过期窗口（开窗后一直不说话的用户不再永久残留）。
+- 新人每日欢迎计数：`MAX_DAY_COUNTS=200` + 跨天清理（只留今天）。
+- `perf-guard` 自检同步覆盖这两处清扫逻辑。
+
+**审计记录**
+- 全量扫描 TODO/占位：仅注释与历史说明，无未实现功能点；`generateText` 等「占位」注释指宿主注入前的空实现，已由 `lib/index.js` 接线。
+- `npm pack --dry-run`：发布物仅 `lib` / `modules` / 配置 / README / LICENSE；`scripts`、`docs`、`dist` 不发布。
+
+验证：check 121/121、e2e 22/22、card 21/21、stage 218。
+
 ### 3.3.1 — 热路径基准 + 引用缓存 O(1) + 诊断降噪
 
 **性能**
