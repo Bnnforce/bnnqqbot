@@ -1,3 +1,25 @@
+### 3.0.8 — 引用回敬按官方规则重写（修「带了引用但不显示」）
+
+**问题**：3.0.5 的引用回敬把「被引用消息的 refKey」直接当 `message_reference.message_id`，
+真机实测群里回复带了 `message_reference` 但客户端不渲染引用（09:08 日志 `hasQuote:true`，界面无引用）。
+
+**根因（对照官方 v2 群消息 API · MessageReference）**：
+- `message_id` 取值：非机器人消息取事件的 `MessageScene.ext.msg_idx`；**机器人自己发的消息**取**发消息响应**的 `ext_info.ref_idx`。
+- 引用只支持「机器人自己发送的消息」与「**用户 @ 机器人产生的消息**」。
+- 我们此前只用用户侧报上来的 `ref_msg_idx`（被引用消息的索引）——它不等于机器人自己那条消息的 `ref_idx`，
+  平台解析不到 → 静默不渲染。
+
+**修法（按官方两种可引用形态各走一条确定路径）**：
+- ① 被引用的消息**确属机器人**（SDK store 的 `isBot` 或我们发消息时缓存的 `ext_info.ref_idx`）→ 引用它。
+- ② 本条消息是 **@ 机器人产生的**（`GROUP_AT_MESSAGE_CREATE` / content 带 at 标记）且有 `msg_idx` → 引用**本条消息**。
+  「用户引用机器人 + @ 机器人」这种场景走这条（唯一可靠形态）。
+- 其余情况（普通成员消息、免@追问、C2C 无 @）不带引用 —— 平台不支持。
+- 新增 `send-out.quote-rejected`：平台若拒绝引用（官方语义是整条不发），去掉引用重发一次并留痕，
+  回答不会因为引用形态丢掉；`send-out.quote` / `send-out.ref` / `quote-style` 三条诊断记录引用链路。
+
+**自检**：`smoke` 按新规则重写 6 个分支；新增 `quote-reject-retry`（正常带引用 / 被拒去引用重发 / 只带第一条）。
+验证：check 114/114、e2e 22/22、card 21/21、stage 218。
+
 ### 3.0.7 — 人格解析 / 访问配置热路径再省两次 fs
 
 - `resolvePersona` 加 2s TTL 缓存：每轮 prompt 组装不再读 `persona-config.json` + 3 次 `existsSync`；与 `mtimeKey` 共用 `resetPersonaCache()`（面板写/删/导入/切换、`setPersonaFor` 立即清）。实测人格热路径 **0.93ms → 0.016ms/轮**。

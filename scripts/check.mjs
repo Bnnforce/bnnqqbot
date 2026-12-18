@@ -366,30 +366,44 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (none.shouldMention !== false) problems.push('普通消息分支异常');
 
     // ── 引用回敬（message_reference）──
-    // 引用 @ 机器人的消息 → 回复带 messageReference.message_id = 被引用消息的 refKey
-    const quotedAt = rs.replyStyleOf({
-      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
-      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_1', text: '原话' }, force: true,
-    });
-    if (!quotedAt.messageReference || quotedAt.messageReference.message_id !== 'REFIDX_TEST_1') problems.push('引用 @ 消息没带 messageReference');
-    // 引用普通成员消息（非机器人、非 @）→ 不该带引用回敬
-    const quotedPlain = rs.replyStyleOf({
-      message: { kind: 'group', groupOpenid: 'G-Q2', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
-      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_2', text: '别人说的' },
-    });
-    if (quotedPlain.messageReference) problems.push('引用普通成员消息误带 messageReference（平台不支持）');
-    // 引用机器人自己发的消息（发出缓存 ref_idx 反查）→ 带引用回敬
+    // 官方规则：只支持引用「机器人自己发的消息」与「用户 @ 机器人产生的消息」。
+    //   · 机器人自己的消息 → 引用索引来自发消息响应 ext_info.ref_idx（我们缓存的）
+    //   · 用户 @ 机器人产生的消息 → 引用索引就是本条消息的 msg_idx
     const mc = await import(join(ROOT, 'lib/transport/msgid-cache.js'));
     mc.cacheSentRef('group', 'G-Q3', 'REFIDX_BOT_SENT_1');
-    const quotedBot = rs.replyStyleOf({
-      message: { kind: 'group', groupOpenid: 'G-Q3', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
-      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '我说的' },
+
+    // ① @ 机器人的消息：引用本条（msg_idx）
+    const atIdx = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_AT_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_AT' },
+      senderId: 'U1', config: {}, force: true,
     });
-    if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_BOT_SENT_1') problems.push('引用机器人消息没带 messageReference');
-    // 配置关闭时不给
+    if (!atIdx.messageReference || atIdx.messageReference.message_id !== 'REFIDX_IN_AT') problems.push('@ 消息没引用本条 msg_idx');
+
+    // ② @ 并引用机器人消息：被引用的那条确属机器人 → 引用它（ref_idx 缓存反查）
+    const quotedBot = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q3', rawEventType: 'GROUP_AT_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_2' },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '我说的' }, force: true,
+    });
+    if (!quotedBot.messageReference || quotedBot.messageReference.message_id !== 'REFIDX_BOT_SENT_1') problems.push('引用机器人消息没优先引用被引用消息');
+
+    // ③ 引用普通成员消息且没 @ → 不带引用（平台不支持）
+    const quotedPlain = rs.replyStyleOf({
+      message: { kind: 'group', groupOpenid: 'G-Q2', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_3' },
+      senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_TEST_2', text: '别人说的' },
+    });
+    if (quotedPlain.messageReference) problems.push('普通成员消息误带 messageReference（平台不支持）');
+
+    // ④ C2C 不引用用户消息（单聊没有「@机器人产生的消息」这种形态）
+    const c2c = rs.replyStyleOf({
+      message: { kind: 'c2c', senderId: 'U9', rawEventType: 'C2C_MESSAGE_CREATE', msgIdx: 'REFIDX_IN_4' },
+      senderId: 'U9', config: {}, force: true,
+    });
+    if (c2c.messageReference) problems.push('C2C 误引用用户消息');
+
+    // ⑤ 配置关闭时一律不带
     const quotedOff = rs.replyStyleOf({
-      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_MESSAGE_CREATE', mentions: [] },
-      senderId: 'U1', config: { quoteReply: false }, quoteState: { refKey: 'REFIDX_TEST_1', text: '原话' }, force: true,
+      message: { kind: 'group', groupOpenid: 'G-Q1', rawEventType: 'GROUP_AT_MESSAGE_CREATE', mentions: [], msgIdx: 'REFIDX_IN_AT' },
+      senderId: 'U1', config: { quoteReply: false }, quoteState: { refKey: 'REFIDX_BOT_SENT_1', text: '原话' }, force: true,
     });
     if (quotedOff.messageReference) problems.push('quoteReply=false 没关掉引用回敬');
   } catch (error) {
@@ -5550,6 +5564,56 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('perf-caches', problems113.slice(0, 3).join(' | '));
   } catch (error) {
     fail('perf-caches', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 114. 引用回敬：平台拒绝时去引用重发（回答不能因引用形态丢掉）── */
+{
+  try {
+    const { join: j } = await import('node:path');
+    const problems114 = [];
+    const soSrc = readFileSync(j(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    if (!/send-out\.quote-rejected/.test(soSrc)) problems114.push('引用被拒没有诊断记录');
+    if (!/const sendOne = async \(ref\) =>/.test(soSrc)) problems114.push('发送没有抽成可重发的 sendOne');
+
+    const { sendOutgoing } = await import(j(ROOT, 'lib/transport/send-out.js'));
+    const target = { scope: 'group', targetId: 'G1', msgId: 'M1', replyStyle: { mentionPrefix: '', messageReference: { message_id: 'REF_X' } } };
+
+    // ① 正常：带引用，且发出响应的 ref_idx 会被缓存（供后续「引用机器人消息」反查）
+    {
+      const calls = [];
+      const bot = { send: async (p) => { calls.push(p); return { ext_info: { ref_idx: 'REF_FROM_SERVER' } }; } };
+      await sendOutgoing({ bot, target, text: '正常回复。', config: {} });
+      if (calls.length !== 1) problems114.push('正常发送次数不对：' + calls.length);
+      if (calls[0] && (!calls[0].messageReference || calls[0].messageReference.message_id !== 'REF_X')) problems114.push('正常发送没带引用');
+      const mc = await import(j(ROOT, 'lib/transport/msgid-cache.js'));
+      if (mc.isBotSentRef('group', 'G1', 'REF_FROM_SERVER') !== true) problems114.push('响应 ref_idx 没进缓存');
+    }
+
+    // ② 平台拒绝引用：去掉引用重发一次，回答仍然送达
+    {
+      const calls = [];
+      const bot = { send: async (p) => { calls.push(p); if (p.messageReference) throw new Error('quote rejected'); return {}; } };
+      const r = await sendOutgoing({ bot, target, text: '被拒后重发。', config: {} });
+      if (calls.length !== 2) problems114.push('引用被拒后没有重发（calls=' + calls.length + '）');
+      if (calls[1] && calls[1].messageReference) problems114.push('重发仍带引用');
+      if (!r || r.sent !== 1) problems114.push('重发结果不对：' + JSON.stringify(r));
+    }
+
+    // ③ 分条：引用只带第一条，后续条无引用
+    {
+      const calls = [];
+      const bot = { send: async (p) => { calls.push(p); return {}; } };
+      await sendOutgoing({ bot, target, text: '第一句。第二句。第三句。'.repeat(60), config: { messageSplit: true, messageSplitMax: 4 } });
+      if (calls.length < 2) problems114.push('分条未生效');
+      if (!calls[0].messageReference) problems114.push('分条第一条没带引用');
+      if (calls.slice(1).some((c) => c.messageReference)) problems114.push('分条后续消息也带了引用');
+    }
+
+    if (problems114.length === 0) pass('quote-reject-retry', '引用正常带、被拒去引用重发、只带第一条');
+    else fail('quote-reject-retry', problems114.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('quote-reject-retry', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 

@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.0.8（2026-12-18）
+
+- 引用回敬按官方 MessageReference 规则重写：机器人消息走 ext_info.ref_idx 缓存；@ 机器人的消息引用本条 msg_idx；
+  普通成员消息/C2C/免@追问不带引用。修「有 message_reference 但客户端不渲染」。
+- 拒绝兜底：send-out.quote-rejected 去引用重发（回答不丢）+ quote/send-out.ref/quote-style 诊断。
+- 自检：smoke 重写 + 新增 quote-reject-retry；check 114/114、e2e 22/22、card 21/21、stage 218。
+- 发布：3.0.8。
+
 ## 3.0.7（2026-12-18）
 
 - 性能：resolvePersona TTL（0.016ms/轮热路径）、access 指纹检查节流（1.5s）。
