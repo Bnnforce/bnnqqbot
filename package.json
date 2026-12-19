@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.18",
+  "version": "3.7.19",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -175,6 +175,18 @@
             "plugin"
           ],
           "view": "views/status.json"
+        },
+        {
+          "id": "settings-hint",
+          "title": {
+            "zh": "配置说明",
+            "en": "Config Help"
+          },
+          "icon": "settings",
+          "placement": [
+            "plugin"
+          ],
+          "view": "views/settings.json"
         }
       ],
       "composer.strip": [

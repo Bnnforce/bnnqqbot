@@ -1,0 +1,40 @@
+{
+  "type": "stack",
+  "title": "配置入口",
+  "children": [
+    {
+      "type": "callout",
+      "tone": "info",
+      "text": "完整配置在网页版面板：插件详情「在网页版设置」，或 DSH Web → 设置 → BnnBot。"
+    },
+    {
+      "type": "list",
+      "items": [
+        {
+          "title": "总览",
+          "subtitle": "机器人状态/自检/日志/备份导出",
+          "icon": "chart"
+        },
+        {
+          "title": "管理 › 连接",
+          "subtitle": "扫码或填 QQ 机器人凭据",
+          "icon": "link"
+        },
+        {
+          "title": "管理 › 配置",
+          "subtitle": "访问/回复/模型/媒体/运行（52 项）",
+          "icon": "settings"
+        },
+        {
+          "title": "管理 › 路径",
+          "subtitle": "目录推导 / 缺失补全",
+          "icon": "folder"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "如果原生设置页显示异常，重启引擎后再试；网页版面板始终可用。"
+    }
+  ]
+}
