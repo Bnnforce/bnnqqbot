@@ -6149,6 +6149,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     ]) {
       if (!cli124.includes(kw)) problems124.push('缺' + why + '（' + kw + '）');
     }
+    // 记忆/数据面板：文件筛选（类别里文件多时按名字过滤，含空态与截断提示）
+    for (const kw of ['筛选文件名', '没有匹配的文件', '只显示前 50 条', 'openKindEntries(entries, file, busy, pickFile, fileEditor, filter']) {
+      if (!cli124.includes(kw)) problems124.push('数据面板缺筛选能力（' + kw + '）');
+    }
     if (problems124.length === 0) pass('ui-copy', '无旧导航/吸顶文案，底部固定栏与内容留白正确，5 个面板空态齐全');
     else fail('ui-copy', problems124.slice(0, 3).join(' | '));
   } catch (error) {
@@ -6518,6 +6522,32 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     rm136(ws138, { recursive: true, force: true });
   } catch (error) {
     fail('backup-export', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 137. 白名单/主人名单导出与批量导入（官方 whitelist-export 对齐） ── */
+{
+  try {
+    const problems137 = [];
+    const cli137 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    // ① 复制全部（OpenID:昵称，每行一个，可直接粘回批量添加）
+    if (!/function whitelistEntries\(/.test(cli137)) problems137.push('缺 whitelistEntries（复制全部）');
+    if (!/copyOpenIds\(whitelistEntries\(members\)/.test(cli137)) problems137.push('「复制全部」没接到剪贴板');
+    if (!/OpenID:昵称，每行一个/.test(cli137)) problems137.push('复制内容格式说明缺失');
+    // ② 导出 CSV（BOM + 引号转义 + 公式中和，Excel 打开不乱码不执行公式）
+    if (!/function whitelistCsv\(/.test(cli137)) problems137.push('缺 CSV 导出实现');
+    if (!cli137.includes('replace(/\"/g')) problems137.push('CSV 没有引号转义');
+    if (!cli137.includes('[=+@-]')) problems137.push('CSV 没有中和电子表格公式');
+    if (!/"\uFEFF"|\uFEFF/.test(cli137)) problems137.push('CSV 缺 BOM（Excel 中文会乱码）');
+    if (!/downloadWhitelist\(/.test(cli137)) problems137.push('缺 CSV 下载入口');
+    if (!/导出 CSV/.test(cli137)) problems137.push('面板没有「导出 CSV」按钮');
+    // ③ 批量导入（每行 OpenID[:昵称]，与复制格式互逆）
+    if (!/每行一个 OpenID/.test(cli137)) problems137.push('缺批量导入说明');
+    if (!/imqb-pairManual/.test(cli137)) problems137.push('缺批量导入输入区');
+
+    if (problems137.length === 0) pass('whitelist-export', '名单可直接复制/导出 CSV（BOM+转义+公式中和），复制格式与批量导入互逆');
+    else fail('whitelist-export', problems137.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('whitelist-export', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
