@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.29",
+  "version": "3.7.30",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

@@ -7372,6 +7372,53 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('selfcheck-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 156. 命令引用完整性：卡片按钮 cmd:/X 与 dshGo 动作必须指向真实命令 ── */
+{
+  try {
+    const problems156 = [];
+    const { mkdtempSync: mk156, rmSync: rm156, readdirSync: rd156, statSync: st156 } = await import('node:fs');
+    const os156 = await import('node:os');
+    const ws156 = mk156(join(os156.tmpdir(), 'bnn-cmdrefs-'));
+    const quiet156 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib156 } = await import(join(ROOT, 'lib/base/index.js'));
+    const base156 = ib156({ workspace: ws156, logger: quiet156 });
+    const { initModules: im156 } = await import(join(ROOT, 'lib/modules/index.js'));
+    const mods156 = await im156({ workspace: ws156, logger: quiet156, base: base156 });
+    const { buildCommandList: bcl156 } = await import(join(ROOT, 'lib/commands/index.js'));
+    const dummyManager = { accountAccess: null };
+    const baseCmds156 = bcl156({ manager: dummyManager, config: { access: { commandMode: 'open' } }, logger: quiet156, moduleCommands: () => [], isOwner: () => false });
+    const names156 = new Set();
+    const addNames = (cmd) => { const n = Array.isArray(cmd.name) ? cmd.name : [cmd.name]; for (const x of n) if (x) names156.add(String(x)); };
+    for (const c of baseCmds156) addNames(c);
+    for (const c of mods156.commands || []) addNames(c);
+    const files156 = [];
+    const walk156 = (d) => { for (const n of rd156(d)) { const p = join(d, n); const st = st156(p); if (st.isDirectory()) walk156(p); else if (p.endsWith('.js')) files156.push(p); } };
+    walk156(join(ROOT, 'lib')); walk156(join(ROOT, 'modules'));
+    const refs156 = new Map();
+    for (const f of files156) {
+      const body = readFileSync(f, 'utf8');
+      for (const piece of body.split('cmd:/').slice(1)) {
+        const m = piece.match(/^([^\s'"),}]+)/);
+        const name = m ? String(m[1]).trim().split(/\s+/)[0] : '';
+        // 只认合法命令名（跳过注释里的『cmd:/xxx」』这类文案）
+        if (name && /^[\w\u4e00-\u9fa5]+$/.test(name)) refs156.set(name, f.replace(ROOT + '/', ''));
+        else if (name) { /* 非命令名，忽略 */ }
+      }
+    }
+    for (const [name, file] of refs156) if (!names156.has(name)) problems156.push('卡片按钮指向不存在的命令 /' + name + '（' + file + '）');
+    // dshGo 面板/胶囊动作里用到的命令名
+    const idx156 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    for (const m of idx156.matchAll(/command: '([^']+)'/g)) {
+      if (!names156.has(m[1])) problems156.push('dshGo 动作用的命令 /' + m[1] + ' 不存在');
+    }
+    // 命令数申报（README/文档）与实际一致：只校验模块命令数（内置数量随官方对齐变化）
+    rm156(ws156, { recursive: true, force: true });
+    if (problems156.length === 0) pass('command-refs', '卡片按钮 cmd:/X 与 dshGo 动作全部指向真实命令（命令表 ' + names156.size + ' 个名字）');
+    else fail('command-refs', problems156.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('command-refs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
