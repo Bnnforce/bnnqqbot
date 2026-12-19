@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.5.0（2026-12-19）
+
+- 破坏性操作二次确认（数据删除/人格移除/名单移除）+ ops-guard 自检。
+- 发版收敛为 node scripts/ship.mjs（自检→打包→npm→提交→release→推送，dry-run/指定版本/--no-publish）。
+- check 139/139、e2e 22/22、card 21/21、stage 218。
+- 发布：3.5.0（用 ship 脚本发布）。
+
 ## 3.4.4（2026-12-19）
 
 - 新增 media-audit（10 项）与自检；修复 deliverables 缺 sendOutgoing 导入、交付原因判断顺序错误。

@@ -6570,6 +6570,61 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('media-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 139. 破坏性操作二次确认 + 一条命令发版 ── */
+{
+  try {
+    const problems139 = [];
+    const cli139 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    // ① 删除/移除/解除都要二次确认（不是一点就执行）
+    for (const [kw, why] of [
+      ['const [confirmDel, setConfirmDel] = react.useState(false);', '数据文件删除确认'],
+      ['onClick: () => { setConfirmDel(true); }', '删除按钮先进确认'],
+      ['确认删除', '数据删除确认按钮'],
+      ['const [removePending, setRemovePending] = react.useState("");', '人格文件移除确认'],
+      ['removePending === f.name ?', '人格移除二次确认渲染'],
+      ['const [confirmRevoke, setConfirmRevoke] = react.useState("");', '名单成员移除确认'],
+      ['onClick: () => setConfirmRevoke(m.openid)', '名单移除先进确认'],
+      ['确认移除', '名单移除确认按钮'],
+      ['setConfirmDel(false); void remove();', '确认后才真正删除'],
+    ]) {
+      if (!cli139.includes(kw)) problems139.push('缺' + why + '（' + kw + '）');
+    }
+    // ② 删除必须说明「可恢复」（后端归档）
+    if (!/移到 archive，可恢复/.test(cli139)) problems139.push('数据删除没有说明可恢复');
+    if (!/已移到归档/.test(cli139)) problems139.push('人格删除没有说明移到归档');
+    const svc139 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+    if (!/'archive'/.test(svc139)) problems139.push('后端删除没有归档目录');
+
+    // ③ 一条命令发版：顺序必须 自检→打包→发布→提交→release→推送
+    const shipPath = join(ROOT, 'scripts/ship.mjs');
+    if (!existsSync(shipPath)) problems139.push('缺 scripts/ship.mjs');
+    else {
+      const shipSrc = readFileSync(shipPath, 'utf8');
+      const order = ["run('自检'", "run('打包'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
+      let last = -1;
+      for (const key of order) {
+        const at = shipSrc.indexOf(key);
+        if (at < 0) { problems139.push('ship 缺步骤：' + key); break; }
+        if (at < last) { problems139.push('ship 步骤顺序错：' + key); break; }
+        last = at;
+      }
+      const pkgShip = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+      if (!pkgShip.scripts || !/ship/.test(pkgShip.scripts.ship || '')) problems139.push('package.json 缺 ship 脚本');
+      const { spawnSync: sp139 } = await import('node:child_process');
+      const NODE_BIN139 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+      const dry = sp139(NODE_BIN139, [shipPath, '--dry-run', 'patch'], { cwd: ROOT, stdio: 'pipe', encoding: 'utf8', timeout: 60000 });
+      const dryOut = String(dry.stdout || '') + String(dry.stderr || '');
+      if (dry.status !== 0 || !/dry-run/.test(dryOut) || !/自检/.test(dryOut)) problems139.push('ship --dry-run 不可用');
+      const bad = sp139(NODE_BIN139, [shipPath, 'bogus'], { cwd: ROOT, stdio: 'pipe', encoding: 'utf8', timeout: 60000 });
+      if (bad.status === 0) problems139.push('ship 接受非法版本参数（应拒绝）');
+    }
+
+    if (problems139.length === 0) pass('ops-guard', '删除/移除/解绑 二次确认且说明可恢复；ship 一条命令（自检→打包→npm→提交→release→推送，dry-run/非法版本防护）');
+    else fail('ops-guard', problems139.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('ops-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

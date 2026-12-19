@@ -400,17 +400,13 @@ node scripts/pack.mjs       # 验证能打包
 
 ## 发版 / Release
 
-发版流程（每个版本）：
+一条命令：自检 → 打包 → 发布 npm → 提交 → GitHub Release → 推送快照。
 
 ```bash
-node scripts/version.mjs      # 同步版本号（package.json / lib/index.js / lib/client.js）
-node scripts/check.mjs        # 自检（103 项）
-node scripts/pack.mjs         # 打当前版本 tgz 到 dist/
-node scripts/release.mjs      # 创建 GitHub Release + 上传 tgz 附件
+node scripts/ship.mjs patch --msg "修复 xxx"
+node scripts/ship.mjs minor --msg "新能力 xxx"
+node scripts/ship.mjs 3.5.0 --msg "..."   # 指定版本
+node scripts/ship.mjs --dry-run patch    # 只看步骤，不动任何东西
 ```
 
-- `scripts/release.mjs --all`：给 dist/ 里所有版本补 Release（幂等，已存在会跳过）
-- `scripts/pack-release.mjs`：从 git tag 还原历史版本并打包（用于补历史发行包）
-- 每个版本的 Release 都带 `dsh-bnnqqbot-<version>.tgz` 附件，也可从 npm 安装
-
-**历史版本**：v2.1.5 ~ v2.3.12 的 tag / Release / 发行包均已补齐。
+任何一步失败立即停（不会带着坏状态继续发）。只发 GitHub 不发布 npm 加 `--no-publish`。
