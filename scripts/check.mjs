@@ -6982,7 +6982,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 {
   try {
     const problems149 = [];
-    const { buildStatusView } = await import(join(ROOT, 'lib/dshgo/view.js'));
+    const { buildStatusView, buildStatusData } = await import(join(ROOT, 'lib/dshgo/view.js'));
     const view149 = buildStatusView({ modules: 6, commands: 37, tools: 57, tasks: 11 });
     const ALLOWED = new Set(['stack', 'row', 'metric', 'text', 'options']);
     let nodes = 0;
@@ -6997,7 +6997,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         else for (const child of node.children) walk149(child, depth + 1);
       }
       if (node.type === 'metric') {
-        if (!String(node.label || '').trim() || !String(node.value || '').trim()) problems149.push('metric 缺 label/value');
+        const valueOk = (typeof node.value === 'string' && node.value.trim() !== '') || (node.value && typeof node.value === 'object' && typeof node.value.$ === 'string');
+        if (!String(node.label || '').trim() || !valueOk) problems149.push('metric 缺 label/value（或绑定格式不对）');
       }
       if (node.type === 'text') {
         if (typeof node.text !== 'string' || node.text.length === 0 || node.text.length > 2000) problems149.push('text 长度非法');
@@ -7011,6 +7012,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     walk149(view149);
     if (nodes > 40) problems149.push('节点过多（' + nodes + ' > 40）');
     if (maxDepth > 4) problems149.push('嵌套过深（' + maxDepth + '）');
+    const worse149 = buildStatusData({ modules: 6, commands: 37, tools: 57, tasks: 11, version: '3.7.15' });
+    for (const k of ['modules', 'commands', 'tools', 'tasks', 'version']) if (!(k in worse149)) problems149.push('面板数据缺字段：' + k);
+    if (typeof worse149.modules !== 'number') problems149.push('面板数据 modules 不是数字');
     const size149 = Buffer.byteLength(JSON.stringify(view149), 'utf8');
     if (size149 > 32 * 1024) problems149.push('视图超过 32KiB（' + size149 + '）');
     // 面板里 options 的 action id 必须在宿主 actions 表里有处理

@@ -1,3 +1,12 @@
+### 3.7.15 — dsh-Go 原生面板实时数据
+
+- 状态面板从「每次打开现算一次」升级为**实时数据**：`ctx.dshGo.panel('status', { data })` 注册时推一次，之后每 5 秒推**完整对象**（协议要求推全量，桥接自己算差量/限 4Hz）；
+- 视图里的指标改成绑定 `{ "$": "data.modules" }` 等，App 按推送值实时刷新；
+- 数据函数返回取消函数（`clearInterval`），桥接取消订阅时清理；定时器 `unref()`，不阻止进程退出；
+- `buildStatusData()` 抽成纯函数；自检校验数据字段/类型与视图绑定格式（metric 的 value 允许字符串或 `{$:...}` 绑定）。
+
+验证：check 153/153、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.14 — 性能基线刷新（实测数据）
 
 - 按 v3.7.13 重新跑 `npm run bench` / `npm run stress`，刷新 [docs/性能基线.md](./docs/性能基线.md)：
