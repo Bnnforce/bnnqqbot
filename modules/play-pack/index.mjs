@@ -50,8 +50,14 @@ export default {
         sub.logger.warn('缺少 register，跳过 ' + legacyId);
         continue;
       }
-      await register(sub);
-      sub.logger.info('已并入 ' + legacyId);
+      // 单引擎失败隔离：一个引擎注册抛错不能把同包其它引擎一起拖垮
+      // （与模块加载器「单模块失败隔离」同一原则）。
+      try {
+        await register(sub);
+        sub.logger.info('已并入 ' + legacyId);
+      } catch (error) {
+        sub.logger.error('引擎注册失败（已跳过）：' + (error instanceof Error ? error.message : String(error)));
+      }
     }
   },
 };

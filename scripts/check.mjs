@@ -6053,6 +6053,65 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('repo-hygiene', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 122. 出站频控重试：只重试「确定没发出」的频控，不重试超时（防重复消息） ── */
+{
+  try {
+    const problems122 = [];
+    const retrySrc = readFileSync(join(ROOT, 'lib/transport/retry.js'), 'utf8');
+    const sendOutSrc = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    const mediaSrc = readFileSync(join(ROOT, 'lib/media/send-media.js'), 'utf8');
+    if (!/export function isRateLimitError/.test(retrySrc) || !/export async function withRateLimitRetry/.test(retrySrc)) {
+      problems122.push('缺频控重试模块');
+    }
+    if (!/withRateLimitRetry\(\s*doSend/.test(sendOutSrc)) problems122.push('send-out 没有接入频控重试');
+    if (!/withRateLimitRetry\(/.test(mediaSrc)) problems122.push('媒体发送没有接入频控重试');
+    if (!/RETRY_DELAYS_MS = \[700, 2000\]/.test(retrySrc)) problems122.push('退避参数不是 700/2000ms');
+
+    // 行为验证：频控 → 重试到成功；普通错误 → 不重试（只调用一次）
+    const { isRateLimitError, withRateLimitRetry } = await import(join(ROOT, 'lib/transport/retry.js'));
+    if (isRateLimitError({ code: 40034100 }) !== true) problems122.push('40034100 没被识别为频控');
+    if (isRateLimitError({ status: 429 }) !== true) problems122.push('HTTP 429 没被识别为频控');
+    if (isRateLimitError(new Error('内容包含非法字符')) !== false) problems122.push('内容错误被误判为频控');
+    if (isRateLimitError(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })) !== false) problems122.push('超时被误判为频控（重试会重复发送）');
+
+    let tries = 0;
+    const ok = await withRateLimitRetry(async () => {
+      tries += 1;
+      if (tries < 3) throw Object.assign(new Error('限流'), { code: 40034100 });
+      return 'sent';
+    }, { delays: [1, 1], sleep: async () => {} });
+    if (ok !== 'sent' || tries !== 3) problems122.push('频控重试次数不对（tries=' + tries + '）');
+
+    let tries2 = 0;
+    let threw = false;
+    try {
+      await withRateLimitRetry(async () => { tries2 += 1; throw new Error('内容非法'); }, { delays: [1, 1], sleep: async () => {} });
+    } catch { threw = true; }
+    if (!threw || tries2 !== 1) problems122.push('普通错误被重试了（tries=' + tries2 + '，会产生重复消息）');
+
+    // 合并包必须隔离单个引擎注册失败（一个引擎炸不能拖垮同包其它引擎）
+    for (const pack of ['mem-pack', 'nar-pack', 'play-pack', 'misc-pack']) {
+      const src = readFileSync(join(ROOT, 'modules', pack, 'index.mjs'), 'utf8');
+      if (!/try \{[\s\S]{0,80}await register\(sub\);[\s\S]{0,200}catch \(error\)/.test(src)) problems122.push(pack + ' 没有隔离引擎注册失败');
+    }
+    if (problems122.length === 0) pass('send-retry', '频控自动退避（700/2000ms，最多 3 次），超时/内容错误不重试');
+    else fail('send-retry', problems122.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('send-retry', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 123. 失败路径文档覆盖关键场景 ── */
+{
+  try {
+    const doc = readFileSync(join(ROOT, 'docs/失败路径.md'), 'utf8');
+    const need = ['回合失败', '频控', '引用被平台拒', '超时不重试', '附件下载失败', '单个模块加载失败', 'RPC 方法不存在', '磁盘'];
+    const miss = need.filter((k) => !doc.includes(k));
+    if (miss.length > 0) fail('failure-doc', '失败路径文档缺：' + miss.join('、'));
+    else pass('failure-doc', '失败路径文档覆盖 ' + need.length + ' 类关键场景（含已知限制）');
+  } catch (error) {
+    fail('failure-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
