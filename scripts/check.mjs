@@ -7510,6 +7510,24 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('error-docs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 159. /路径 命令（QQ 内只读路径概览/推导） ── */
+{
+  try {
+    const problems159 = [];
+    const p = join(ROOT, 'lib/commands/paths.js');
+    if (!existsSync(p)) problems159.push('缺 lib/commands/paths.js');
+    else {
+      const src = readFileSync(p, 'utf8');
+      for (const kw of ["name: ['路径', 'bot-paths']", 'derivePath', 'base.dataRoot', '缺失数据目录', '只读']) if (!src.includes(kw)) problems159.push('/路径 命令缺：' + kw);
+    }
+    if (!/pathsCommand\(/.test(readFileSync(join(ROOT, 'lib/commands/index.js'), 'utf8'))) problems159.push('/路径 命令没有注册');
+    if (!readFileSync(join(ROOT, 'README.md'), 'utf8').includes('/路径')) problems159.push('README 命令表没有 /路径');
+    if (problems159.length === 0) pass('paths-command', '/路径 已注册（概览 + 推导），README/路径文档已同步');
+    else fail('paths-command', problems159.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('paths-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
