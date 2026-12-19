@@ -31,6 +31,7 @@ check('模块系统初始化', Boolean(mods && Array.isArray(mods.loaded) && mod
 const { createAdminHandler } = await import(R + 'lib/ui/service.js');
 const { BNN_METHODS: M } = await import(R + 'lib/ui/rpc.js');
 const h = createAdminHandler({ getBase: () => base, getModules: () => mods, getCtx: () => null, logger: quiet });
+const raw = async (method, payload = {}) => h(method, payload);
 const call = async (name, method, payload = {}) => {
   const r = await h(method, payload);
   if (!r || r.ok !== true) { bad(name, JSON.stringify(r && r.error).slice(0, 120)); return null; }
@@ -58,6 +59,31 @@ const cfgHandler = createConfigRpcHandler(quiet, { currentConfig: () => ({ appId
 const cfg = await cfgHandler('config.get', {}).then((r) => (r && r.ok ? r.value : null)).catch(() => null);
 check('配置回显端点', Boolean(cfg && cfg.config && typeof cfg.config === 'object'), 'keys=' + (cfg && cfg.config ? Object.keys(cfg.config).length : '?'));
 
+
+// 配置：非法值必须被拒（防止面板保存坏数据），合法值可回显
+const cfgBad = await cfgHandler('config.set', { replyFormat: 'nope', expectedAppId: '1000000000' });
+check('配置非法值被拒', Boolean(cfgBad && cfgBad.ok === false), cfgBad ? (cfgBad.error && cfgBad.error.code) : 'no response');
+const cfgOk = await cfgHandler('config.set', { replyFormat: 'markdown', expectedAppId: '1000000000' });
+check('配置合法值可保存', Boolean(cfgOk && cfgOk.ok === true), 'replyFormat=markdown');
+
+// 备份：空工作区应该明确回 backup-empty（而不是生成空 zip）
+const bkEmpty = await raw(M.dataBackup);
+check('备份空工作区提示', Boolean(bkEmpty && bkEmpty.ok === false && String(bkEmpty.error && bkEmpty.error.code).includes('backup-empty')), bkEmpty && bkEmpty.error ? bkEmpty.error.code : 'no error');
+
+// 内容读写删：面板里的内容编辑走一遍（先写一条，顺便给备份造数据）
+const reg = base.registryOf();
+const kindEntry = Object.entries(reg.kinds || {}).find(([, k]) => String(k.path || '').startsWith('content/')) || Object.entries(reg.kinds || {})[0];
+const kindId = kindEntry ? kindEntry[0] : '';
+if (!kindId) bad('内容读写删', '找不到数据类别');
+else {
+  const w = await call('内容写入', M.contentWrite, { kind: kindId, name: 'smoke/nested.json', text: JSON.stringify({ ok: true }) });
+  const rr = await call('内容读取', M.contentRead, { kind: kindId, name: 'smoke/nested.json' });
+  check('内容读写端点', Boolean(w && rr && /ok/.test(String(rr.text))), kindId + '/smoke/nested.json');
+  const bk = await call('备份导出', M.dataBackup);
+  check('备份导出端点', Boolean(bk && bk.path && Number(bk.bytes) > 0), bk ? (bk.files + ' 文件 / ' + bk.bytes + 'B') : 'no value');
+  const del = await call('内容删除', M.contentDelete, { kind: kindId, name: 'smoke/nested.json' });
+  check('内容删除端点', Boolean(del && del.archivedTo), del && del.archivedTo ? '已归档' : 'no value');
+}
 rmSync(ws, { recursive: true, force: true });
 console.log('');
 if (problems.length === 0) { console.log('✓ 冒烟通过：全新工作区下插件初始化 + 面板主要端点全部可用'); process.exit(0); }
