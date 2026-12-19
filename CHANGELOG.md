@@ -1,3 +1,21 @@
+### 3.4.1 — SDK 能力清单全覆盖 + 模块安装体验与内置保护
+
+**同款对照（轨道 C）：SDK 能力清单**
+- 新增 `docs/SDK-能力清单.md`：官方 SDK 1.1.0 的 **24 个公开方法全部登记**，逐个写清「用在哪 / 为什么不用」。
+- 已用：start / send / sendMarkdown / sendImage·Video·Voice·File / uploadMedia / recallMessage / apiRequest /
+  acknowledgeInteraction / openStream / sendTyping（中间件）/ use / stop / emit。
+- 明确不用：sendChannelMessage·sendDmMessage（QQ 频道场景）、**sendWakeup**（30 天窗口+频控，滥用会被判骚扰；评估后不接入）、
+  sendText·sendTextWithKeyboard·sendMedia（统一走 `send` 组合参数，避免两套口径）、startWebhook（手机侧无公网回调）、startCustomTransport。
+- 自检 `sdk-install` 对着 d.ts 核对：SDK 新增方法没登记会直接红。
+
+**模块安装体验 + 内置保护（轨道 A/E）**
+- 安装弹窗常驻 zip 结构说明（目录树 + 「可包一层文件夹」+ 8MB 上限 + 不依赖系统 unzip）；
+- 安装失败给可照做的提示：zip-slip / 缺 module.prop / 缺 index.mjs / 超 8MB / 加密 zip / 损坏 zip 分别对应不同文案（保留技术原因）；
+- **内置模块保护**：同名 id 是内置模块时，预览标记 `existingBuiltin`、安装按钮禁用并显示「内置模块不可覆盖」；
+  提交层同样拒绝（不能用 zip 覆盖随插件发布的代码）。安全审计新增对应断言（现 28 项）。
+
+验证：check 135/135、e2e 22/22、card 21/21、stage 218。
+
 ### 3.4.0 — 安全审计 + 内置安全解包（不再依赖系统 unzip）
 
 **安全审计（新）**

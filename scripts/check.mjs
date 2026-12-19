@@ -6421,6 +6421,35 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('security-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 135. SDK 能力清单全覆盖 + 模块安装 UI 体验/内置保护 ── */
+{
+  try {
+    const problems135 = [];
+    const { readFileSync: rf135 } = await import('node:fs');
+    const dts135 = rf135(join(ROOT, 'node_modules/@tencent-connect/qqbot-nodejs/dist/QQBot.d.ts'), 'utf8');
+    const sdkDoc = rf135(join(ROOT, 'docs/SDK-能力清单.md'), 'utf8');
+    const methods = [...new Set([...dts135.matchAll(/^    (?:async )?([a-zA-Z][a-zA-Z0-9]*)\(/gm)].map((m) => m[1]))];
+    const missingSdk = methods.filter((m) => !new RegExp('`' + m + '`').test(sdkDoc));
+    if (missingSdk.length > 0) problems135.push('SDK 能力清单缺方法：' + missingSdk.join(', '));
+    if (!/未使用（明确决策）/.test(sdkDoc)) problems135.push('SDK 清单没有「未使用及原因」小节');
+
+    // 模块安装：内置保护 + UI 体验（格式说明/友好错误/按钮禁用）
+    const instSrc135 = rf135(join(ROOT, 'lib/modules/install.js'), 'utf8');
+    if (!/existingBuiltin/.test(instSrc135)) problems135.push('安装预览没有内置模块标记');
+    if (!/是内置模块，不能用 zip 覆盖/.test(instSrc135)) problems135.push('安装提交没有内置模块保护');
+    const cli135 = rf135(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/imqb-install-help/.test(cli135) || !/imqb-install-tree/.test(cli135)) problems135.push('安装弹窗没有 zip 格式说明');
+    if (!/installErrHint/.test(cli135)) problems135.push('安装失败没有可照做的提示');
+    if (!/内置模块不可覆盖/.test(cli135)) problems135.push('安装按钮没有内置模块禁用文案');
+    if (!/installPrev\.existingBuiltin === true/.test(cli135)) problems135.push('安装按钮没有按内置模块禁用');
+    if (!/\.imqb-install-help\s*\{/.test(cli135) || !/\.imqb-install-tree\s*\{/.test(cli135)) problems135.push('安装说明缺样式');
+
+    if (problems135.length === 0) pass('sdk-install', methods.length + ' 个 SDK 方法全部登记（用/不用及原因）+ 安装弹窗格式说明/友好错误/内置模块保护');
+    else fail('sdk-install', problems135.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('sdk-install', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

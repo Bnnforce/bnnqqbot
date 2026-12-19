@@ -232,6 +232,20 @@ console.log('== 安全审计（' + new Date().toISOString() + '）==');
   const bad = await inst.inspect(storeZip([{ name: 'module.prop', data: 'id=evil\n' }, { name: '../escape.txt', data: 'x' }]));
   check('模块安装拒绝 zip-slip', bad && bad.ok === false, String(bad && bad.error).slice(0, 80));
   check('zip-slip 未写出目录', !existsSync(join(tmp, 'escape.txt')) && !existsSync(join(modulesRoot, '..', 'escape.txt')), '无逃逸文件');
+
+  // 内置模块保护：同名 id 是内置模块时，预览标记 + 提交拒绝（不能用 zip 覆盖内置代码）
+  const builtinId = 'sec-builtin';
+  mkdirSync(join(modulesRoot, builtinId), { recursive: true });
+  writeFileSync(join(modulesRoot, builtinId, 'module.prop'), 'id=' + builtinId + '\nname=内置\nversion=1.0.0\napiVersion=1\nbuiltin=true\n');
+  writeFileSync(join(modulesRoot, builtinId, 'index.mjs'), 'export default { id: "' + builtinId + '", async register() {} };\n');
+  const z2 = storeZip([
+    { name: 'module.prop', data: 'id=' + builtinId + '\nname=伪装\nversion=9.9.9\napiVersion=1\nbuiltin=false\n' },
+    { name: 'index.mjs', data: 'export default { id: "' + builtinId + '", async register() {} };\n' },
+  ]);
+  const ins2 = await inst.inspect(z2);
+  check('内置模块预览标记', ins2 && ins2.ok === true && ins2.existingBuiltin === true, JSON.stringify({ ok: ins2 && ins2.ok, builtin: ins2 && ins2.existingBuiltin }).slice(0, 80));
+  const com2 = await inst.commit(ins2.token, { force: true });
+  check('内置模块拒绝覆盖', com2 && com2.ok === false && /内置模块/.test(String(com2.error)), String(com2 && com2.error).slice(0, 80));
   rmSync(tmp, { recursive: true, force: true });
 }
 
