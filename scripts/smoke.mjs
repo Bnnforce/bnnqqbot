@@ -70,6 +70,17 @@ check('配置非法值被拒', Boolean(cfgBad && cfgBad.ok === false), cfgBad ? 
 const cfgOk = await cfgHandler('config.set', { replyFormat: 'markdown', expectedAppId: '1000000000' });
 check('配置合法值可保存', Boolean(cfgOk && cfgOk.ok === true), 'replyFormat=markdown');
 
+// 模块详情 + 启停：运行时装配安装器后，内置模块详情能列文件、启停能落状态
+try {
+  const { createInstaller } = await import(R + 'lib/modules/install.js');
+  base.installer = createInstaller({ modulesRoot: mods.root, archiveRoot: join(base.dataRoot, 'archive', 'modules'), logger: quiet, getMount: () => base.mount });
+  const det = await call('模块详情', M.modulesDetail, { id: 'mem-pack' });
+  check('模块详情端点', Boolean(det && Array.isArray(det.files) && det.files.length > 0), det ? (det.files.length + ' 文件 / ' + det.bytes + 'B') : 'no value');
+  const off = await raw(M.modulesToggle, { id: 'nar-mood', enabled: false });
+  const on = await raw(M.modulesToggle, { id: 'nar-mood', enabled: true });
+  check('模块启停端点', Boolean(off && off.ok && on && on.ok), 'nar-mood off→on');
+}
+catch (error) { bad('模块详情/启停', error instanceof Error ? error.message : String(error)); }
 // 人格：首次使用就能新建规则文件 → 读回 → 删除（归档）
 const pw = await raw(M.personaWrite, { dir: '规则', name: 'smoke-规则.md', text: '# 冒烟规则\n只用于用户旅程冒烟。' });
 const pr = pw && pw.ok ? await raw(M.personaRead, { dir: '规则', name: 'smoke-规则.md' }) : null;

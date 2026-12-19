@@ -1,3 +1,12 @@
+### 3.7.27 — 冒烟加模块详情与启停
+
+- 冒烟里按运行时的方式装配安装器（`createInstaller({ modulesRoot, archiveRoot, getMount })`），然后：
+  - `modules.detail`：内置模块 `mem-pack` 能列 **45 个文件 / 139625B**；
+  - `modules.toggle`：`nar-mood` 停用 → 启用，状态正常落盘（跑完在临时工作区）；
+- 冒烟现 **21 项断言**；`smoke-suite` 自检关键字补 modulesDetail / modulesToggle。
+
+验证：check 155/155、smoke 21 项通过、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.26 — 冒烟扩到人格与模块配置
 
 - 人格：首次使用就能**新建规则文件 → 读回校验 → 删除（归档）**（面板人格页的三条主链路）；
