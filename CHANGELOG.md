@@ -1,3 +1,13 @@
+### 3.5.4 — 静态残留扫描与 import 清理
+
+- 新增 `npm run deadcode`（`scripts/deadcode-audit.mjs`）：扫描未使用具名 import、TODO/未实现标记、仅本文件引用的 export，
+  生成 [docs/静态扫描.md](./docs/静态扫描.md)。
+- **清理 35 个文件里的 51 个未使用 import**（多为重构后遗留）；全量回归（check 145 / e2e / card / stress / longrun / security / media / stage）全部通过。
+- TODO 标记仅剩注释里的历史说明（如「官方 TODO split-2 已接上」），无真实未实现分支；未引用 export 报告供评审（公共 API/测试入口不阻断）。
+- 自检 `deadcode-clean`：未使用 import 必须为 0，扫描报告必须存在且已进文档索引。
+
+验证：check 145/145、e2e 22/22、card 21/21、stress/longrun/security/media 全绿、stage 218。
+
 ### 3.5.3 — README 声明确认 + 发布前核对流程
 
 **README 全文与实现逐条终检（新自检 `readme-claims`）**

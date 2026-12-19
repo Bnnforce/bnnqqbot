@@ -25,6 +25,22 @@ const run = (name, script, required = true) => {
   return ok;
 };
 
+// 先写一份「进行中」占位：check 里的 release-doc 断言会读这份文档，
+// 若沿用上一次失败的结果会变成「因旧失败而永远失败」的死锁。
+writeFileSync(join(ROOT, 'docs/发布核对.md'), [
+  '# 发布核对（自动生成）',
+  '',
+  '- 插件版本：v' + pkg.version,
+  '- 生成时间：' + new Date().toISOString(),
+  '',
+  '自动核对进行中……（脚本结束后会覆盖为最终结果）',
+  '',
+  '## 手动核对（需要维护者操作）',
+  '',
+  '- ⬜ 待确认（真机回归项见最终结果）',
+  '',
+].join('\n'));
+
 console.log('== 发布前核对 v' + pkg.version + ' ==');
 run('自检（全部断言）', 'scripts/check.mjs');
 run('端到端链路', 'scripts/e2e-check.mjs');

@@ -13,11 +13,8 @@
  * @module dsh-bnnqqbot/life-sim
  */
 import { join } from 'node:path';
-import { dayKey, shParts } from './util.mjs';
-import {
-  readConfig, readMaterials, readSettings, lifeRoot, pickSceneName,
-  ACTIVITY_LABELS, TAG_LABELS, ACTIVITY_KINDS, TAG_KINDS,
-} from './materials.mjs';
+import { dayKey } from './util.mjs';
+import { readConfig, readMaterials, readSettings, lifeRoot, pickSceneName, ACTIVITY_LABELS } from './materials.mjs';
 import { readPlan, writePlan, readState, writeState, prunePlans, plansDir, stateFile } from './store.mjs';
 import { ensureSettings, ensurePlan, materialPlan, validatePlan, buildPlanPrompt, buildSettingsPrompt } from './plan.mjs';
 import { tick, todayLife, currentBlockOf, prevBlockOf, eventOfBlock, knownGroups } from './tick.mjs';

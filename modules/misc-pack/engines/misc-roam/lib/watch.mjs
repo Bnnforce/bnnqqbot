@@ -16,7 +16,7 @@
  *   两个都失败 → 只用元数据（标题+简介）
  * ═══════════════════════════════════════════════════════════════════════════
  */
-import { fetchVideo, fetchSubtitleText, BiliError } from './bili-api.mjs';
+import { fetchVideo, fetchSubtitleText } from './bili-api.mjs';
 import { fetchFrames, describeFrames } from './videoshot.mjs';
 import { isWorthWatching, planChannels, boundText } from './core.mjs';
 import { readCache, writeCache, diag } from './store.mjs';

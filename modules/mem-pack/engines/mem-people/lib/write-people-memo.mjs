@@ -11,10 +11,7 @@
  * @module dsh-bnnbot/tools/write-people-memo
  */
 
-import {
-  readPeople, writePeople, appendProfile, summarizeFromHistory, stripDatedItems,
-  getEntry, canWrite, assertId, ownerIdsOf, rulesOf, resolveRequestedBy,
-} from './caps.mjs';
+import { writePeople, appendProfile, summarizeFromHistory, stripDatedItems, getEntry, canWrite, assertId, ownerIdsOf, rulesOf, resolveRequestedBy } from './caps.mjs';
 
 /**
  * 造工具。

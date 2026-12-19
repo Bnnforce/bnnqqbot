@@ -14,7 +14,7 @@
  *
  * @module misc-weekly
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** 上海时区的日期键 */

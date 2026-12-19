@@ -14,9 +14,7 @@
  * @module mem-people/lib/people
  */
 
-import {
-  readPeople, listPeople, writePeople, listHistoryDays, readHistoryRows, callText, dayKeyOf,
-} from './caps.mjs';
+import { readPeople, writePeople, listHistoryDays, readHistoryRows, callText, dayKeyOf } from './caps.mjs';
 
 /** 小传最大长度（字符）。 */
 export const MAX_PROFILE_CHARS = 1200;

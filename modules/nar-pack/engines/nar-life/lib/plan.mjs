@@ -15,10 +15,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { dayKey, shParts, hashText, clip, minutesOf, hhmmOf } from './util.mjs';
-import {
-  ACTIVITY_KINDS, ACTIVITY_LABELS, TAG_KINDS,
-  readConfig, readMaterials, parseSettings, lifeRoot,
-} from './materials.mjs';
+import { ACTIVITY_KINDS, ACTIVITY_LABELS, TAG_KINDS, readMaterials, parseSettings, lifeRoot } from './materials.mjs';
 import { readPlan, writePlan, readState, writeState } from './store.mjs';
 
 /** 设定文件路径。 */

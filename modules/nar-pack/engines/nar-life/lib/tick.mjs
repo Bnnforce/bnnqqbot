@@ -11,8 +11,8 @@
  * @module dsh-bnnqqbot/life-sim/tick
  */
 import { join } from 'node:path';
-import { readdirSync } from 'node:fs';
-import { dayKey, shParts, minutesOf, hhmmOf, clip } from './util.mjs';
+
+import { dayKey, shParts, minutesOf, clip } from './util.mjs';
 import { readPlan, readState, writeState } from './store.mjs';
 import { applyLifeMood, writeDayDims, currentAxes } from './mood.mjs';
 import { appendLifeRow, lifeDir } from './caps.mjs';

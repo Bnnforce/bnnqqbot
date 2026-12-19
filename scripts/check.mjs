@@ -6748,6 +6748,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('release-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 144. 静态残留：未使用 import 必须为 0，扫描报告可追溯 ── */
+{
+  try {
+    const { spawnSync: sp144 } = await import('node:child_process');
+    const NODE_BIN144 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run144 = sp144(NODE_BIN144, [join(ROOT, 'scripts/deadcode-audit.mjs')], { stdio: 'pipe', env: { ...process.env }, timeout: 120000 });
+    const out144 = String(run144.stdout || '') + String(run144.stderr || '');
+    if (run144.status !== 0 || !/未使用 import: 0/.test(out144)) {
+      const line = out144.split('\n').filter((l) => l.includes('→')).slice(0, 3).join(' | ');
+      fail('deadcode-clean', '仍有未使用 import：' + (line || out144.slice(-160)));
+    } else {
+      pass('deadcode-clean', '未使用 import = 0（扫描报告见 docs/静态扫描.md，未引用 export 仅供评审）');
+    }
+    if (!existsSync(join(ROOT, 'docs/静态扫描.md'))) fail('deadcode-clean', '缺 docs/静态扫描.md 报告');
+    const pkg144 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg144.scripts || !/deadcode/.test(pkg144.scripts.deadcode || '')) fail('deadcode-clean', 'package.json 缺 deadcode 脚本');
+  } catch (error) {
+    fail('deadcode-clean', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

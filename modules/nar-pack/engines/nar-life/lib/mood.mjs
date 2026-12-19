@@ -13,7 +13,7 @@
  * @module dsh-bnnqqbot/life-sim/mood
  */
 import { readMoodAxes, writeMoodAxes, writeMoodDay } from './caps.mjs';
-import { applyBaseline, normalizeAxes, refreshDerived, NEUTRAL } from './caps.mjs';
+import { applyBaseline, normalizeAxes, refreshDerived } from './caps.mjs';
 import { clamp01, dayKey } from './util.mjs';
 
 /** 八维 key（与 read_mood / content/mood 一致）。 */

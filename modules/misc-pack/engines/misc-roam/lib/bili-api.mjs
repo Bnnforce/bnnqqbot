@@ -23,7 +23,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { sign as wbiSign, signWithKeys, extractWbiKeys } from './wbi.mjs';
+import { sign as wbiSign, extractWbiKeys } from './wbi.mjs';
 import { withBackoff } from './ratelimit.mjs';
 
 /** B站 API 根。 */

@@ -12,7 +12,7 @@
  * @module nar-memoir
  */
 import { setCaps } from './lib/caps.mjs';
-import { buildMemoir, cleanRow, computeStats, MAX_SAMPLES, DEFAULT_DAYS } from './lib/memoir.mjs';
+import { cleanRow, computeStats, MAX_SAMPLES, DEFAULT_DAYS } from './lib/memoir.mjs';
 import { makeReadMemoirTool } from './lib/read-memoir.mjs';
 
 /** 默认回看天数（基础层 memoir.DEFAULT_DAYS 缺失时的兜底）。 */

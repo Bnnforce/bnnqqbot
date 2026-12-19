@@ -18,7 +18,7 @@
  *
  * @module mem-people
  */
-import { setCaps, readPeople, writePeople } from './lib/caps.mjs';
+import { setCaps, readPeople } from './lib/caps.mjs';
 import { appendProfile, summarizeFromHistory, stripDatedItems } from './lib/people.mjs';
 import { makeReadPeopleTool } from './lib/read-people.mjs';
 import { makeWritePeopleMemoTool } from './lib/write-people-memo.mjs';

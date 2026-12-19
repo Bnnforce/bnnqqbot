@@ -2,7 +2,7 @@
 import { fileURLToPath as __f2u } from 'node:url';
 import { dirname as __dn, resolve as __rs } from 'node:path';
 const __REPO__ = __rs(__dn(__f2u(import.meta.url)), '..', '..');
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync, cpSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const TEST_HOME = mkdtempSync(join(tmpdir(), 'bnn-mcfg-home-'));

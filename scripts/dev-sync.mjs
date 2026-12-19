@@ -13,10 +13,10 @@
  * 只同步源码与清单，不碰 node_modules / dist。
  */
 import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, existsSync, rmSync, realpathSync, renameSync } from 'node:fs';
-import { resolve, dirname, join, relative } from 'node:path';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { createRequire } from 'node:module';
+
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));

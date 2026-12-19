@@ -15,7 +15,7 @@
  * @module nar-chronicle
  */
 import { setCaps, readChronicle } from './lib/caps.mjs';
-import { refreshGroup, buildSessions, buildNarrativePrompt } from './lib/generate.mjs';
+import { refreshGroup } from './lib/generate.mjs';
 import { makeReadChronicleTool } from './lib/read-chronicle.mjs';
 
 /** 最近场次：命令默认看几场。 */

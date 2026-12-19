@@ -9,9 +9,7 @@
  * @module nar-diary/lib/generate
  */
 
-import {
-  readHistoryRows, writeDiary, listDiaryDays, callText, dayKeyOf,
-} from './caps.mjs';
+import { readHistoryRows, writeDiary, callText, dayKeyOf } from './caps.mjs';
 
 /** 一篇日记最多取多少条消息做素材。 */
 export const MAX_SAMPLES = 80;
