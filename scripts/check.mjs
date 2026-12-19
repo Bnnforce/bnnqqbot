@@ -6916,6 +6916,20 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const objDesc = (cfgSrc148.match(/description\(\{ zh:/g) || []).length;
     if (plainDesc > 0) problems148.push('还有 ' + plainDesc + ' 处裸字符串 description（dsh-Go 原生表单英文界面会回退中文）');
     if (objDesc < 60) problems148.push('中英双语 description 过少（' + objDesc + '）');
+    // 面板必须有静态 view 兜底（dsh-Go 规范：manifest 里带 view 文件即 ready，不依赖宿主注册）
+    const viewRel = dg && dg.contributes && Array.isArray(dg.contributes.panels) && dg.contributes.panels[0] ? dg.contributes.panels[0].view : undefined;
+    if (!viewRel) problems148.push('panels[0] 缺 view 静态文件声明（App 会显示「插件还没处理这一项」）');
+    else {
+      const viewPath = join(ROOT, String(viewRel));
+      if (!existsSync(viewPath)) problems148.push('静态视图文件不存在：' + viewRel);
+      else {
+        const st148 = await import('node:fs');
+        const size148 = st148.statSync(viewPath).size;
+        if (size148 > 32 * 1024) problems148.push('静态视图超过 32KiB（' + size148 + '）');
+        try { JSON.parse(readFileSync(viewPath, 'utf8')); } catch { problems148.push('静态视图不是合法 JSON：' + viewRel); }
+      }
+      if (!Array.isArray(pkg148.files) || !pkg148.files.includes('views')) problems148.push('package.json files 没有包含 views/（发布包会缺静态视图）');
+    }
     if (!existsSync(join(ROOT, 'docs/dsh-Go-适配.md'))) problems148.push('缺 dsh-Go 适配文档');
     const rdoc148 = readFileSync(join(ROOT, 'README.md'), 'utf8');
     if (!/dsh-Go/.test(rdoc148)) problems148.push('README 没有提到 dsh-Go 适配');
@@ -6967,6 +6981,29 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     JSON.stringify(view149).replace(/\"id\":\"([^\"]+)\"/g, (m, id) => { if (id === 'quick' || id === 'play') actionIds149.push(id); return m; });
     for (const id of new Set(actionIds149)) if (!new RegExp('\\b' + id + ': \\(_scope, event\\)').test(src149)) problems149.push('面板动作没有处理：' + id);
 
+    // 静态兜底视图（views/status.json）：组件白名单与节点/深度限制
+    const pkg149 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const viewRel149 = pkg149.dshGo && pkg149.dshGo.contributes && pkg149.dshGo.contributes.panels && pkg149.dshGo.contributes.panels[0] ? pkg149.dshGo.contributes.panels[0].view : undefined;
+    if (!viewRel149) problems149.push('panels[0] 缺静态 view');
+    else {
+      let sv149 = null;
+      try { sv149 = JSON.parse(readFileSync(join(ROOT, String(viewRel149)), 'utf8')); } catch { problems149.push('静态视图 JSON 解析失败'); }
+      if (sv149) {
+        const ALLOWED_STATIC = new Set(['stack', 'row', 'metric', 'text', 'options', 'callout', 'list']);
+        let sn = 0, sd = 0;
+        const walkS = (node, depth = 0) => {
+          sn += 1; sd = Math.max(sd, depth);
+          if (!node || typeof node !== 'object') { problems149.push('静态视图节点不是对象'); return; }
+          if (!ALLOWED_STATIC.has(node.type)) problems149.push('静态视图未知组件：' + node.type);
+          if (node.children !== undefined) { if (!Array.isArray(node.children)) problems149.push('静态视图 children 非数组'); else for (const c of node.children) walkS(c, depth + 1); }
+          if (node.type === 'text' && typeof node.text !== 'string') problems149.push('静态视图 text 非字符串');
+          if (node.type === 'callout' && typeof node.text !== 'string') problems149.push('静态视图 callout 缺 text');
+          if (node.type === 'list') { if (!Array.isArray(node.items) || node.items.length === 0) problems149.push('静态视图 list 缺 items'); }
+        };
+        walkS(sv149);
+        if (sn > 40 || sd > 4) problems149.push('静态视图过大（' + sn + ' 节点 / 深度 ' + sd + '）');
+      }
+    }
     if (problems149.length === 0) pass('dshgo-view-valid', '状态面板视图符合 dsh-Go 视图协议 v1（' + nodes + ' 节点 / ' + size149 + 'B / 动作接线齐全）');
     else fail('dshgo-view-valid', problems149.slice(0, 3).join(' | '));
   } catch (error) {

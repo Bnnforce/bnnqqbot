@@ -98,7 +98,10 @@ App「原生界面」页曾报：
 - `SKILL.md` 暂无（后续可补：让 App 的「技能」页出现用法说明）。
 
 ），中文命令名「签到」被拒。已改用命令别名 **`checkin`**。
-2. `/dshGo/contributes/panels/0` **插件还没处理这一项，暂不显示** —— 原因：当时引擎跑的插件是 **3.5.8**（面板代码 3.6.1 才加），需要**重启引擎**；重启后注册成功会写 `dshgo.panel-registered` 诊断，失败写 `dshgo.panel-failed`。
+2. `/dshGo/contributes/panels/0` **插件还没处理这一项，暂不显示** —— 查 dsh-Go 规范（`lib/native/manifest.js` 的 `renderPlugin`）确认判据是：
+   `ready = 宿主注册过 panel(id) || manifest 里声明了静态 view 文件`。当时引擎跑的还是 3.5.8（没有 `ctx.dshGo.panel` 调用）→ ready=false。
+   **已按规范补静态兜底**：`panels[0]` 声明 `"view": "views/status.json"`（只读说明/入口列表，≤32KiB），
+   这样即使宿主侧还没注册（未重启引擎）App 也能显示面板；重启后运行时会用动态视图（模块/命令/工具/任务数）覆盖兜底。
 
 ## 已知限制 / 待办
 

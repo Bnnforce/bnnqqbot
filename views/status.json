@@ -1,0 +1,35 @@
+{
+  "type": "stack",
+  "title": "BnnBot 状态",
+  "children": [
+    {
+      "type": "callout",
+      "tone": "info",
+      "text": "原生面板已就绪。动态数据（模块/命令/工具/任务数）由宿主侧注册后提供；未注册时显示本说明。"
+    },
+    {
+      "type": "list",
+      "items": [
+        {
+          "title": "查看全部指令",
+          "subtitle": "在输入框发送 /bot-help",
+          "icon": "list"
+        },
+        {
+          "title": "签到",
+          "subtitle": "在输入框发送 /签到",
+          "icon": "calendar"
+        },
+        {
+          "title": "完整面板",
+          "subtitle": "设置 › BnnBot（网页版）",
+          "icon": "settings"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "资料与日志入口：面板 › 总览 › 诊断日志；命令行入口：/自检、/状态。"
+    }
+  ]
+}

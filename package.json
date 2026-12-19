@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.6.4",
+  "version": "3.6.5",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -55,7 +55,8 @@
     "cordis.yml",
     "README.md",
     "LICENSE",
-    "!**/*.map"
+    "!**/*.map",
+    "views"
   ],
   "scripts": {
     "check": "node scripts/check.mjs",
@@ -171,7 +172,8 @@
             "session.tab",
             "features",
             "plugin"
-          ]
+          ],
+          "view": "views/status.json"
         }
       ]
     }

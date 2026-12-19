@@ -1,3 +1,17 @@
+### 3.6.5 — 按规范修「插件还没处理这一项」：静态 view 兜底
+
+**查规范（不是猜）**：dsh-Go `runtime/bridge/dsh-go-bridge/lib/native/manifest.js` 的 `renderPlugin` 对 panels 的判据是
+`ready = live.panels.has(id) || it.viewFile !== undefined`，不 ready 时才发 `no-handler` 警告，App 显示「插件还没处理这一项」。
+当前引擎跑的还是 3.5.8（没有 `ctx.dshGo.panel` 注册），所以 ready=false。
+
+**修复**：
+- `package.json` 的 `panels[0]` 增加 `"view": "views/status.json"`（静态兜底视图，只读：说明 + 指令/签到/完整面板入口，≤32KiB）；
+- `package.json files` 纳入 `views/`，保证发布包带这个文件；
+- 运行时注册照旧：重启引擎后 App 打开面板会走动态视图（模块/命令/工具/任务数），静态文件只在不支持/未注册时兜底；
+- 自检 `dshgo-adapter`：view 文件存在、合法 JSON、≤32KiB、files 包含 views；`dshgo-view-valid`：静态视图组件白名单（stack/row/metric/text/options/callout/list）+ 节点 ≤40/深度 ≤4。
+
+验证：check 150/150、e2e 22/22、card 21/21、stage 218。
+
 ### 3.6.4 — 原生面板视图可测试化（证据：面板未生效是引擎没重启）
 
 - 状态面板视图从 `lib/index.js` 抽成纯函数 `lib/dshgo/view.js`（`buildStatusView(stats)`），App 侧只做 JSON 渲染，逻辑可离线单测。
