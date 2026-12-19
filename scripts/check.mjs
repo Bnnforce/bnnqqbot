@@ -7202,6 +7202,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     let threw151 = false;
     try { await adapter151b.sessionExists('session-x'); } catch { threw151 = true; }
     if (!threw151) problems151.push('sessionExists 把后端故障吞成「不存在」（可能误删会话）');
+    // 存在性缓存：连续两次查询只 stat 一次（高频群消息不重复打持久化）
+    let statCalls = 0;
+    const cacheMgr = new SessionManager({ get: () => undefined, logger: quiet151 }, { get: () => undefined, create: async () => { throw new Error('no'); }, resume: async () => { throw new Error('no'); } }, { dataRoot: ws151, cwd: ws151, appId: '1000000000', sessionIdleTimeout: 0 }, quiet151);
+    cacheMgr.host = { sessionExists: async () => { statCalls += 1; return true; } };
+    const a1res = await cacheMgr.sessionAlive('session-cache-test');
+    const a2res = await cacheMgr.sessionAlive('session-cache-test');
+    if (a1res !== true || a2res !== true) problems151.push('sessionAlive 结果错误');
+    if (statCalls !== 1) problems151.push('存在性缓存没生效（stat 了 ' + statCalls + ' 次）');
     rm151(ws151, { recursive: true, force: true });
 
     if (problems151.length === 0) pass('session-delete-recovery', '外部删除会话后：旧 agent 取消、prefs 清理、换新 id 新建（不再每轮报错）');
