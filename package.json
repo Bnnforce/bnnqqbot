@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.3.4",
+  "version": "3.3.5",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -65,7 +65,8 @@
     "version:check": "node scripts/version.mjs --check",
     "prepack": "node scripts/version.mjs",
     "release": "node scripts/release.mjs",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "stress": "node scripts/stress.mjs"
   },
   "repository": {
     "type": "git",

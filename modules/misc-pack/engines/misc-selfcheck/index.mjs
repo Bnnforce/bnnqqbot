@@ -34,6 +34,7 @@ export default {
   register(ctx) {
     ctx.command({
       name: '自检',
+      ownerOnly: true,
       description: '运行时体检：数据/命令/任务/模型/权限',
       async run(c) {
         const who = String(c.senderId ?? '');
@@ -151,6 +152,7 @@ export default {
      */
     ctx.command({
       name: '任务',
+      ownerOnly: true,
       description: '列出/手动执行定时任务（仅主人）',
       async run(c) {
         const who = String(c.senderId ?? '');

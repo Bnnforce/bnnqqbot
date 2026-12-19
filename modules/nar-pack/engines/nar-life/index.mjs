@@ -240,6 +240,7 @@ export default {
     /* ── 命令：/主动（一键触发所有主动，仅主人） ── */
     ctx.command({
       name: ['主动', '一键主动', '主动起来'],
+      ownerOnly: true,
       description: '一键触发所有主动能力：生活心跳、逛B站、生日祝福、生活流、日记、群史、周报（仅主人）',
       async run(p) {
         const c = p || {};

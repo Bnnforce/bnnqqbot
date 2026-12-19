@@ -306,6 +306,7 @@ export default {
     /* ── 命令：/卡片测试 —— 实测各种 QQ 卡片格式哪种能发出去（仅主人） ── */
     ctx.command({
       name: ['卡片测试', 'cardtest'],
+      ownerOnly: true,
       description: '实测 5 种 QQ 卡片格式（text/markdown/ark/embed/media8），看哪种真能发（仅主人）',
       async run(c) {
         const who = String(c?.senderId ?? '');
@@ -373,6 +374,7 @@ export default {
     /* ── 命令：/bili登录 —— 配置 B站 SESSDATA（仅主人） ── */
     ctx.command({
       name: ['bili登录', 'bili-login'],
+      ownerOnly: true,
       description: '查看或设置 B站 SESSDATA（字幕需要登录；仅主人）',
       async run(c) {
         const who = String(c?.senderId ?? '');

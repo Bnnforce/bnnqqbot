@@ -24,6 +24,7 @@ export default {
 
     ctx.command({
       name: ['人格切换', '切换人格', 'persona'],
+      ownerOnly: true,
       description: '查看或切换人格（只影响本群）',
       async run(c) {
         const sender = String(c?.senderId ?? '');

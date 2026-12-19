@@ -180,6 +180,7 @@ export default {
 
     ctx.command({
       name: ['生日删'],
+      ownerOnly: true,
       description: '删一条生日记录：/生日删 名字 03-15',
       async run(c) {
         const groupId = String(c?.groupId ?? '');

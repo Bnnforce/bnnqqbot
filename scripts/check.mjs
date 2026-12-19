@@ -6146,6 +6146,84 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('ui-copy', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 125. 命令层：ownerOnly 结构化门禁 + 帮助可见 + 元数据规范 ── */
+{
+  try {
+    const problems125 = [];
+    const gw125 = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    const help125 = readFileSync(join(ROOT, 'lib/commands/help.js'), 'utf8');
+    const idx125 = readFileSync(join(ROOT, 'lib/commands/index.js'), 'utf8');
+
+    // ① 执行层必须有 ownerOnly 门禁（结构化，不靠每个命令内部各写一遍）
+    if (!/if \(c\.ownerOnly === true\)/.test(gw125)) problems125.push('模块命令包装器没有 ownerOnly 门禁');
+    if (!/base\.canManage\(authorId\(ctx\.message\)\)/.test(gw125)) problems125.push('ownerOnly 没按真实发送者判定');
+    // ② /bot-help 必须列出模块指令，且对非主人隐藏仅主人命令
+    if (!/moduleCommands/.test(help125)) problems125.push('帮助没接模块指令');
+    if (!/cmd\.ownerOnly !== true \|\| allOwner/.test(help125)) problems125.push('帮助没有隐藏仅主人指令');
+    if (!/模块指令/.test(help125)) problems125.push('帮助没有「模块指令」分组');
+    if (!/moduleCommands: \(\) => moduleCommands\(manager\)/.test(gw125)) problems125.push('网关构建命令没传模块指令 provider');
+    if (!/helpCommand\(\{ config: deps\.config, moduleCommands: deps\.moduleCommands/.test(idx125)) problems125.push('内置命令列表没把 provider 传给 help');
+
+    // ③ 模块命令元数据规范（真实加载后检查）
+    const os125 = await import('node:os');
+    const ws125 = mkdtempSync(join(os125.tmpdir(), 'bnn-cmds-'));
+    const quiet125 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initModules: init125 } = await import(join(ROOT, 'lib/modules/index.js'));
+    const mods125 = await init125({ workspace: ws125, logger: quiet125, defaultEnabled: true });
+    try { rmSync(ws125, { recursive: true, force: true }); } catch {}
+    const cmds125 = mods125.commands || [];
+    if (cmds125.length < 30) problems125.push('模块命令数异常少（' + cmds125.length + '）');
+
+    const seenAlias = new Map();
+    const ownerCmds = [];
+    for (const c of cmds125) {
+      const names = (Array.isArray(c.name) ? c.name : [c.name]).map((n) => String(n || '').trim()).filter(Boolean);
+      if (names.length === 0) { problems125.push('命令没有名字（module=' + (c.module || '?') + '）'); continue; }
+      for (const n of names) {
+        if (/\s/.test(n)) problems125.push('命令名含空格：' + n);
+        if (n.startsWith('/')) problems125.push('命令名自带斜杠：' + n);
+        const key = n.toLowerCase();
+        if (seenAlias.has(key)) problems125.push('命令名/别名重复：' + n + '（' + seenAlias.get(key) + ' 与 ' + c.module + '）');
+        else seenAlias.set(key, c.module);
+      }
+      const desc = String(c.description || '').trim();
+      if (desc.length < 4) problems125.push('命令缺描述：/' + names[0]);
+      if (desc.length > 100) problems125.push('命令描述过长：/' + names[0]);
+      if (c.ownerOnly === true) ownerCmds.push(names[0]);
+      // 描述里写了「仅主人」就必须有结构化 ownerOnly（否则执行层不会拦）
+      if (/仅主人|只有主人/.test(desc) && c.ownerOnly !== true) problems125.push('/' + names[0] + ' 描述说仅主人但没有 ownerOnly 标记');
+    }
+    const expectOwner = ['黑话加', '自检', '任务', '卡片测试', 'bili登录', '主动', '生日删', '人格切换'];
+    for (const n of expectOwner) if (!ownerCmds.includes(n)) problems125.push('缺少 ownerOnly 标记：/' + n);
+
+    if (problems125.length === 0) pass('command-gates', cmds125.length + ' 个模块命令元数据规范、' + ownerCmds.length + ' 个仅主人命令执行层强制、/bot-help 可见');
+    else fail('command-gates', problems125.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('command-gates', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 126. 长跑压测可复跑（真实执行 stress，断言全部有界） ── */
+{
+  try {
+    const { spawnSync: sp126 } = await import('node:child_process');
+    const NODE_BIN126 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run126 = sp126(NODE_BIN126, [join(ROOT, 'scripts/stress.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 120000 });
+    const out126 = String(run126.stdout || '') + String(run126.stderr || '');
+    const parsed = /全部有界/.test(out126);
+    if (run126.status !== 0 || !parsed) {
+      const line = out126.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('stress-guard', '压测发现无界增长或执行失败：' + (line || out126.slice(-160)));
+    } else {
+      const hits = out126.split('\n').filter((l) => l.startsWith('✓')).length;
+      pass('stress-guard', '压测真实执行通过：' + hits + ' 项状态全部有界（引用缓存/免@窗口/新人计数/最近图片/诊断日志）');
+    }
+    // npm script 必须存在，方便复跑
+    const pkg126 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg126.scripts || !/stress/.test(pkg126.scripts.stress || '')) fail('stress-guard', 'package.json 缺 stress 脚本');
+  } catch (error) {
+    fail('stress-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

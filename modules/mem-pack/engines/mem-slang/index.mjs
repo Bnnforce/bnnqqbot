@@ -173,6 +173,7 @@ export default {
     /* ── 命令：/黑话加 <词> <释义>（仅主人） ── */
     ctx.command({
       name: ['黑话加', 'slang-add'],
+      ownerOnly: true,
       description: '往本群黑话本加一个词（仅主人）：/黑话加 <词> <释义>',
       usage: '/黑话加 <词> <释义>',
       run: async (p) => {
