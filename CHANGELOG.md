@@ -1,3 +1,17 @@
+### 3.7.20 — 项目状态与上架就绪度（目标 → 证据）
+
+- 新增 [docs/项目状态.md](./docs/项目状态.md)：把长期目标逐条映射到可复跑证据：
+  - 配置 UI 对齐（`config-complete` 52 键 / `config-defaults` 45 默认值 / `config-behavior` 28 项）；
+  - 门禁代码化 + 提示词精简（9 条代码门禁、`prompt-budget` 3.5KB）；
+  - 功能链路（37 命令 / 57 工具 / 6 模块 + 官方能力对照 / SDK 清单）；
+  - 性能（热路径 ~0.02ms/条、bench/stress/longrun）；
+  - 工业化合规（LICENSE / THIRD_PARTY / SECURITY / 隐私 / 发布核对 / 质量报告 / ship / package-audit）；
+  - dsh-Go 适配（胶囊/状态条/加号工具/实时面板/配置说明/命令门禁）；
+- **如实列出剩余缺口**：真机回归 7 项未勾选、dsh-Go 实机验证待引擎重启后确认、上游官方版本跟进；
+- 自检 `project-status`：目标→证据小节齐全、必须写明剩余缺口（禁止宣称全部完成）；docs-links 115 条全可达。
+
+验证：check 154/154、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.19 — dsh-Go「配置说明」原生面板
 
 - 新增第二个原生面板 **配置说明**（只出现在插件详情页 `placement: ["plugin"]`）：静态视图列出完整配置入口 ——

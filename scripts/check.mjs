@@ -7300,6 +7300,25 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('quality-report', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 153. 项目状态文档（目标→证据 + 剩余缺口，不许吹完成） ── */
+{
+  try {
+    const problems153 = [];
+    const p = join(ROOT, 'docs/项目状态.md');
+    if (!existsSync(p)) problems153.push('缺 docs/项目状态.md');
+    else {
+      const doc = readFileSync(p, 'utf8');
+      for (const kw of ['配置 UI', '门禁', '性能', '开源合规', '剩余缺口', '真机回归']) if (!doc.includes(kw)) problems153.push('项目状态缺小节：' + kw);
+      if (!/dsh-Go/.test(doc)) problems153.push('项目状态没有 dsh-Go 适配状态');
+      if (!/未勾选|等待实机/.test(doc)) problems153.push('剩余缺口没有如实写明（不能宣称全部完成）');
+    }
+    if (!readFileSync(join(ROOT, 'docs/README.md'), 'utf8').includes('](./项目状态.md)')) problems153.push('文档索引漏了项目状态');
+    if (problems153.length === 0) pass('project-status', '目标→证据映射齐全 + 剩余缺口如实列出（真机/dsh-Go 实机待确认）');
+    else fail('project-status', problems153.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('project-status', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
