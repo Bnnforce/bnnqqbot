@@ -1,3 +1,15 @@
+### 3.7.18 — 删会话与回合并发：自动失效 + 重试一次
+
+之前删会话的恢复都发生在「下一条消息」：如果删除与当前回合并发，用户还会先看到一次错误。
+
+- 新增 `manager.invalidatePeer(scope, peerId)`：取消旧 agent、丢记录、清 prefs 指向、清存在性缓存；
+- bootstrap 的回合异常里识别 **「cannot append outside a SessionStore / session \"…\" not found / SessionPersistenceNotFound」**：
+  失效本 peer 的记录并**自动重试一次** `handleInbound`（诊断事件 `handler.retry` / `handler.retry-ok`；重试再失败记录 `handler.retry-fail`）；
+- 用户侧效果：删会话与回合并发时，这条消息自己就能落到新会话上，不用再补发。
+- 自检 `session-delete-recovery` 增加 `invalidatePeer` 行为断言（丢记录/取消 agent/清缓存）。
+
+验证：check 153/153、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.17 — 模块命令的 QQ 上下文门禁
 
 - 模块命令（签到/抽签/积分/记忆/叙事等）全部按 QQ 会话语义实现（senderId/groupId/QQ 卡片推送）；

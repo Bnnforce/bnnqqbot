@@ -2227,6 +2227,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!okR || okR.ok !== true) problems39.push('注入 manager 后唤醒失败');
     if (!called || called.peerId !== 'U2' || called.text !== '在吗') problems39.push('唤醒参数没传到 manager');
 
+    // ④c 回合撞上「会话不存在」：失效记录 + 自动重试一次
+    const bsSrc = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/invalidatePeer\(rt\.scope, rt\.targetId\)/.test(bsSrc)) problems39.push('回合错误没有失效会话记录并重试');
+    if (!/handler\.retry-ok/.test(bsSrc)) problems39.push('重试结果没有诊断事件');
+    if (!/cannot append outside a SessionStore/.test(bsSrc)) problems39.push('没有识别「会话已不存在」错误');
     // ④b 模块命令必须有 QQ 上下文门禁（dsh-Go/DSH Web 会话里不能写 QQ 数据）
     const mwSrc = readFileSync(j(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
     if (!/这是 QQ 机器人命令，只在 QQ 会话里生效/.test(mwSrc)) problems39.push('模块命令缺少 QQ 上下文门禁');
@@ -7226,6 +7231,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const rec152 = await manager152.getOrCreate('c2c', 'U2', 'U2', {});
     // 设计上允许沿用「合法形态但已删除」的 session id 重新 create（宿主无墓碑），关键是必须真的重建、换掉旧 agent
     if (!created || !rec152 || rec152.agent === staleAgent) problems151.push('活体记录指向已删会话时没有重建（仍复用旧 agent）');
+    // invalidatePeer：回合撞上「会话不存在」时入口（取消 agent/丢记录/清 prefs/清缓存）
+    const agent3 = { status: 'running', cancel() { cancelled = true; }, followup() {}, whenIdle: async () => {} };
+    manager152.sessions.set('qqbot:1000000000:c2c:U3', { sessionKey: 'qqbot:1000000000:c2c:U3', sessionId: 'session-33333333-3333-3333-3333-333333333333', agent: agent3, handle: { dispose: async () => {} }, scope: 'c2c', peerId: 'U3', senderId: 'U3', replyTarget: {}, lastActivity: Date.now(), turnCaller: {} });
+    manager152.existsCache.set('session-33333333-3333-3333-3333-333333333333', { at: Date.now(), exists: true });
+    const dropped3 = manager152.invalidatePeer('c2c', 'U3');
+    if (dropped3 !== true) problems151.push('invalidatePeer 没有丢弃记录');
+    if (manager152.sessions.get('qqbot:1000000000:c2c:U3')) problems151.push('invalidatePeer 后记录仍存在');
+    if (manager152.existsCache.has('session-33333333-3333-3333-3333-333333333333')) problems151.push('invalidatePeer 没有清存在性缓存');
+
     rm151(ws151, { recursive: true, force: true });
 
     // sessionExists 必须把 NotFound 映射为 false（否则删会话后永远不重建）
