@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.5.4",
+  "version": "3.5.5",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -78,7 +78,8 @@
     "longrun-audit": "node scripts/longrun-audit.mjs",
     "package-audit": "node scripts/package-audit.mjs",
     "release-checklist": "node scripts/release-checklist.mjs",
-    "deadcode": "node scripts/deadcode-audit.mjs"
+    "deadcode": "node scripts/deadcode-audit.mjs",
+    "migration-audit": "node scripts/migration-audit.mjs"
   },
   "repository": {
     "type": "git",

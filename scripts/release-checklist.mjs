@@ -49,6 +49,7 @@ run('安全审计', 'scripts/security-audit.mjs');
 run('媒体/附件链路', 'scripts/media-audit.mjs');
 run('配置端到端生效', 'scripts/config-behavior.mjs');
 run('长跑资源审计', 'scripts/longrun-audit.mjs');
+run('升级/迁移兼容', 'scripts/migration-audit.mjs');
 run('发布物干净度', 'scripts/package-audit.mjs');
 
 const lic = readFileSync(join(ROOT, 'LICENSE'), 'utf8');

@@ -1,3 +1,20 @@
+### 3.5.5 — 升级/迁移兼容审计
+
+老用户升级（3.1 散装模块 → 3.2 整合包 → 3.5.x）时会遇到的形态逐项验证：
+
+- **旧散装模块退役 + 数据不丢**：`Bot/modules/play-checkin` 被移到 `_retired/`，`play-pack` 落地；
+  旧数据仍在 `用户数据/content/modules/play-checkin/`，按旧 id 可读（验证 `state.json` 内容不变）。
+- **旧 `_state.json`**：只含旧 id（如 play-checkin）时不误判，内置模块照常加载（6 个）；文件损坏（非 JSON）也不崩。
+- **损坏的 `sent-refs.json`**：初始化从空开始，不抛错；随写入自动修复为合法 JSON。
+- **官方旧数据根 `Bot/dshqqbot/` 并存**：`initBase` 正常，数据根仍指向 `Bot/用户数据`，不迁移也不冲突。
+- 新增自检 `migration-audit` 真实执行；并加入发布核对清单（每次发版前都跑一遍）。
+
+真机侧证据（来自诊断日志，非模拟）：当前进程 `bot.ready` 最后记录为 12-18 21:38，**此后未重启**；
+历史日志里有 164 次 `send-out`、89 次 `interaction.arrive`（按钮）、44 次 `followup.open`（免@窗口）与引用回敬记录 ——
+链路本身在真机是通的；但 3.5.x 这批改动仍需一次重启后的真机回归才能勾选手动核对项。
+
+验证：check 146/146、e2e 22/22、card 21/21、stage 218。
+
 ### 3.5.4 — 静态残留扫描与 import 清理
 
 - 新增 `npm run deadcode`（`scripts/deadcode-audit.mjs`）：扫描未使用具名 import、TODO/未实现标记、仅本文件引用的 export，

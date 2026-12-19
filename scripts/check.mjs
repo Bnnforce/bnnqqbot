@@ -6768,6 +6768,25 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('deadcode-clean', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 145. 升级/迁移兼容（真实执行 migration-audit） ── */
+{
+  try {
+    const { spawnSync: sp145 } = await import('node:child_process');
+    const NODE_BIN145 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run145 = sp145(NODE_BIN145, [join(ROOT, 'scripts/migration-audit.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 150000 });
+    const out145 = String(run145.stdout || '') + String(run145.stderr || '');
+    if (run145.status !== 0 || !/迁移审计通过/.test(out145)) {
+      const line = out145.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('migration-audit', '迁移兼容验证失败：' + (line || out145.slice(-180)));
+    } else {
+      pass('migration-audit', '旧散装退役/旧数据按旧 id 可读/状态文件健壮/引用缓存自修复/旧数据根隔离 全部通过');
+    }
+    const pkg145 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg145.scripts || !/migration-audit/.test(pkg145.scripts['migration-audit'] || '')) fail('migration-audit', 'package.json 缺 migration-audit 脚本');
+  } catch (error) {
+    fail('migration-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
