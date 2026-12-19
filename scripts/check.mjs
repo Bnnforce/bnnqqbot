@@ -6828,6 +6828,34 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('version-drift', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 147. 门控可解释性：gate.skip 诊断 + 窗口 peek 不消耗 ── */
+{
+  try {
+    const problems147 = [];
+    const ms147 = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!ms147.includes("diag('gate.skip'")) problems147.push('缺 gate.skip 诊断（「为什么没回我」无法解释）');
+    if (!/mentions > 0 && !addressedBy\(ctx\)/.test(ms147)) problems147.push('gate.skip 没有限制在「@ 了别人」的消息');
+    if (ms147.indexOf("diag('gate.skip'") > ms147.indexOf('bot.use(mention)')) problems147.push('gate.skip 诊断在 mentionGate 之后（消息已被拦，记不到）');
+    if (!/followup\.isOpen\(ctx\)/.test(ms147)) problems147.push('gate.skip 用了会消耗轮次的检查（应 peek）');
+
+    const { createFollowupWindow } = await import(join(ROOT, 'lib/middleware/followup-window.js'));
+    const quiet147 = { info() {}, warn() {}, error() {}, debug() {} };
+    const w = createFollowupWindow({ logger: quiet147, config: { enabled: true, maxTurns: 1, windowMin: 5 } });
+    const ctx147 = { message: { groupOpenid: 'G1', author: { id: 'U1' }, content: 'qqbot-at-user' }, state: { mention: { wasMentioned: true } } };
+    await w.middleware(ctx147, async () => {});
+    const peek1 = w.isOpen(ctx147);
+    const peek2 = w.isOpen(ctx147);
+    if (!peek1 || !peek2) problems147.push('isOpen 首次查看就返回 false');
+    const consumed = w.isImplicitMention(ctx147);
+    if (!consumed) problems147.push('isImplicitMention 未消耗窗口');
+    if (w.isOpen(ctx147)) problems147.push('maxTurns=1 消耗后窗口仍开着');
+
+    if (problems147.length === 0) pass('gate-explain', 'gate.skip 解释「没被@/叫名/引用」的跳过；窗口 peek 不消耗轮次');
+    else fail('gate-explain', problems147.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('gate-explain', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
