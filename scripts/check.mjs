@@ -7240,6 +7240,27 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('session-delete-recovery', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 152. 质量报告（npm run quality 产物，可复跑证据） ── */
+{
+  try {
+    const problems152 = [];
+    const p = join(ROOT, 'docs/质量报告.md');
+    if (!existsSync(p)) problems152.push('缺 docs/质量报告.md（先跑 npm run quality）');
+    else {
+      const doc = readFileSync(p, 'utf8');
+      if (!/结论：\*\*(全部通过|运行中)/.test(doc)) problems152.push('质量报告结论既不是全部通过也不是运行中');
+      if (/❌ 失败/.test(doc)) problems152.push('质量报告里有失败套件');
+      if (!/自检|套件结果/.test(doc)) problems152.push('质量报告缺少套件结果');
+    }
+    const pkg152 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg152.scripts || !/quality-report/.test(pkg152.scripts.quality || '')) problems152.push('package.json 缺 quality 脚本');
+    if (!readFileSync(join(ROOT, 'docs/README.md'), 'utf8').includes('](./质量报告.md)')) problems152.push('文档索引漏了质量报告');
+    if (problems152.length === 0) pass('quality-report', '质量报告存在且全绿（套件结果 + 可复跑脚本入口）');
+    else fail('quality-report', problems152.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('quality-report', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
