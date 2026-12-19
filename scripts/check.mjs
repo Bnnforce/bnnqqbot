@@ -6787,6 +6787,47 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('migration-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 146. 版本漂移检测（运行版本 vs 插件包版本，提示重启） ── */
+{
+  try {
+    const problems146 = [];
+    const svc146 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+    for (const kw of ['PLUGIN_VERSION', 'diskPluginVersion', 'needsRestart', 'PROCESS_STARTED_AT', 'uptimeMs']) {
+      if (!svc146.includes(kw)) problems146.push('状态接口缺 ' + kw);
+    }
+    if (!/fileURLToPath/.test(svc146) || !/package\.json/.test(svc146)) problems146.push('磁盘版本没从 package.json 读');
+    const bs146 = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!bs146.includes("diag('bot.ready'") || !bs146.includes('version: PLUGIN_VERSION')) problems146.push('bot.ready 诊断没有版本号（无法从日志判断跑的是哪版）');
+    const cli146 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/needsRestart/.test(cli146)) problems146.push('面板没有重启提示');
+    if (!/重启 DSH 后新代码才生效|重启 DSH 生效/.test(cli146)) problems146.push('重启提示文案缺失');
+    if (!/status\.version\.running/.test(cli146) || !/status\.version\.disk/.test(cli146)) problems146.push('面板没有同时显示运行版本与插件包版本');
+
+    // 行为：真实 status 返回必须包含 version/startedAt
+    const { mkdtempSync: mk146, rmSync: rm146 } = await import('node:fs');
+    const os146 = await import('node:os');
+    const ws146 = mk146(join(os146.tmpdir(), 'bnn-ver-'));
+    const { initBase: ib146 } = await import(join(ROOT, 'lib/base/index.js'));
+    const { createAdminHandler: ch146 } = await import(join(ROOT, 'lib/ui/service.js'));
+    const { BNN_METHODS: M146 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+    const { PLUGIN_VERSION: PV146 } = await import(join(ROOT, 'lib/shared/index.js'));
+    const quiet146 = { info() {}, warn() {}, error() {}, debug() {} };
+    const base146 = ib146({ workspace: ws146, logger: quiet146 });
+    const h146 = ch146({ getBase: () => base146, getModules: () => null, getCtx: () => null, logger: quiet146 });
+    const st146 = await h146(M146.status, {});
+    const v146 = st146 && st146.value && st146.value.version;
+    if (!v146 || v146.running !== PV146) problems146.push('status.version.running 不是当前运行版本');
+    if (!v146 || !v146.disk) problems146.push('status.version.disk 读不到插件包版本');
+    if (!st146 || !(st146.value.startedAt > 0)) problems146.push('status 缺启动时间');
+    if (st146 && st146.value && st146.value.uptimeMs < 0) problems146.push('uptimeMs 异常');
+    rm146(ws146, { recursive: true, force: true });
+
+    if (problems146.length === 0) pass('version-drift', '运行版本/插件包版本/启动时长可读；不一致时面板顶部提示重启（不再出现「改了没生效」）');
+    else fail('version-drift', problems146.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('version-drift', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

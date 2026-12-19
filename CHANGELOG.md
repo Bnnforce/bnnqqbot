@@ -1,3 +1,16 @@
+### 3.5.6 — 版本漂移检测（「改了没生效」的可视化）
+
+这次排查真机证据时发现：当前 DSH 进程从 **12-18 21:38** 起就没重启，而插件包已经更新到 3.5.5 ——
+这是本项目反复踩过的「仓库/安装目录是新的，跑的还是旧代码」。为此加一层确定性提示：
+
+- `status` 接口新增 `version: { running, disk, needsRestart }`、`startedAt`、`uptimeMs`：
+  `running` = 当前进程加载的 `PLUGIN_VERSION`；`disk` = 从插件包 `package.json` 读到的版本；两者不一致即 `needsRestart`。
+- 面板「总览」：版本行显示「运行 vX（插件包 vY，重启 DSH 生效）」，并在顶部显示警告条（含已运行分钟数）。
+- `bot.ready` 诊断事件带 `version`：以后从日志就能直接看出一次启动跑的是哪版。
+- 自检 `version-drift`：静态断言 + 真实调用 `status` 行为验证（running 等于当前版本、disk 可读、startedAt/uptimeMs 正常）。
+
+验证：check 147/147、e2e 22/22、card 21/21、stage 218。
+
 ### 3.5.5 — 升级/迁移兼容审计
 
 老用户升级（3.1 散装模块 → 3.2 整合包 → 3.5.x）时会遇到的形态逐项验证：
