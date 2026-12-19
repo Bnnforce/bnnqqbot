@@ -6550,6 +6550,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('whitelist-export', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 138. 媒体/附件全链路（真实执行 media-audit） ── */
+{
+  try {
+    const { spawnSync: sp138 } = await import('node:child_process');
+    const NODE_BIN138 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run138 = sp138(NODE_BIN138, [join(ROOT, 'scripts/media-audit.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 120000 });
+    const out138 = String(run138.stdout || '') + String(run138.stderr || '');
+    if (run138.status !== 0 || !/媒体链路验证通过/.test(out138)) {
+      const line = out138.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('media-audit', '媒体链路验证失败：' + (line || out138.slice(-180)));
+    } else {
+      pass('media-audit', '9 种扩展名分类 / 路径白名单 / 交付上限与真实原因 / 缓存 TTL / 附件下载策略 全部通过');
+    }
+    const dSrc = readFileSync(join(ROOT, 'lib/transport/deliverables.js'), 'utf8');
+    if (!/import \{ sendOutgoing \}/.test(dSrc)) fail('media-audit', 'deliverables 缺 sendOutgoing 导入（失败提示会 ReferenceError）');
+    if (dSrc.indexOf("existsSync(absPath)") > dSrc.indexOf('sent >= limit')) fail('media-audit', '交付物先判上限再判原因（原因会误导）');
+  } catch (error) {
+    fail('media-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

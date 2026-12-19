@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.4.4（2026-12-19）
+
+- 新增 media-audit（10 项）与自检；修复 deliverables 缺 sendOutgoing 导入、交付原因判断顺序错误。
+- check 138/138、e2e 22/22、card 21/21、stage 218。
+- 发布：3.4.4。
+
 ## 3.4.3（2026-12-19）
 
 - 白名单/主人名单导出 parity 固化为 whitelist-export 自检（复制格式与批量导入互逆、CSV BOM/转义/公式中和）。
