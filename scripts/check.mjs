@@ -7227,6 +7227,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/session-archived/.test(smSrc) || !/archived \? SessionId\(mintSessionId\(\)\)/.test(smSrc)) problems151.push('归档会话没有重建分支');
     if (!/diag\('session\.recreate'/.test(smSrc)) problems151.push('会话重建没有 diag 事件（排查时看不到）');
+    // prefs 墓碑有界：写入成功后清空 deleted 集合（否则删除记录会永久累积）
+    const { PrefsStore } = await import(join(ROOT, 'lib/model/prefs-store.js'));
+    const prefs151 = new PrefsStore(undefined, { path: join(ws151, 'model-prefs.json') });
+    for (let i = 0; i < 200; i += 1) { prefs151.setSessionId('k' + i, 'session-x' + i); prefs151.clearSessionId('k' + i); }
+    const tombSize = prefs151.deleted.sessionIds.size + prefs151.deleted.overrides.size + prefs151.deleted.presets.size;
+    if (tombSize !== 0) problems151.push('prefs 墓碑没有清理（size=' + tombSize + '）');
+
     // 活体记录也必须求证：外部删会话后 this.sessions 里的记录要能被丢弃并重建
     if (!/session record dropped \(deleted in host\)/.test(smSrc)) problems151.push('getOrCreate 没有对活体记录求证持久化（外部删会话仍复用旧记录）');
     let live152 = true;
