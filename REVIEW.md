@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.7（2026-12-19）
+
+- 删会话后不能新建根因：宿主 stat 抛 SessionPersistenceNotFoundError 被误判为「求证失败」；现映射为不存在可重建。
+- session-delete-recovery 用真实 throw 语义验证；check 152/152。
+- 发布：3.7.7（ship 脚本）。
+
 ## 3.7.6（2026-12-19）
 
 - 路径推导支持客户端数据根（DSH_HOME/~/.dsh），工作区外不硬套 Bot 根；客户端数据根只展示不可创建。

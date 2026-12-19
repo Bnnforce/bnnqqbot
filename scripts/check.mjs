@@ -7140,7 +7140,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const { SessionManager } = await import(join(ROOT, 'lib/session/session-manager.js'));
     const quiet151 = { info() {}, warn() {}, error() {}, debug() {} };
     const cachedId = 'session-11111111-2222-3333-4444-555555555555';
-    const persistence = { stat: async (id) => (String(id) === cachedId ? undefined : undefined) }; // 盘上没有这个会话（被删了）
+    // 真实语义：宿主 stat 对缺失会话抛 SessionPersistenceNotFoundError（而不是返回 undefined）
+    const persistence = { stat: async () => { const e = new Error('session "x" not found'); e.name = 'SessionPersistenceNotFoundError'; throw e; } };
     const ctx151 = { get: (name) => (name === 'sessionPersistence' ? persistence : undefined), logger: quiet151 };
     let created = null; let resumed = null; let cancelled = false;
     const makeAgent = () => ({ status: 'running', cancel() { cancelled = true; }, followup() {}, whenIdle: async () => {} });
@@ -7176,6 +7177,16 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/session-archived/.test(smSrc) || !/archived \? SessionId\(mintSessionId\(\)\)/.test(smSrc)) problems151.push('归档会话没有重建分支');
     if (!/diag\('session\.recreate'/.test(smSrc)) problems151.push('会话重建没有 diag 事件（排查时看不到）');
+    // sessionExists 必须把 NotFound 映射为 false（否则删会话后永远不重建）
+    const { createHostAdapter: cha151 } = await import(join(ROOT, 'lib/host/adapter.js'));
+    const adapter151 = cha151({ get: (n) => (n === 'sessionPersistence' ? persistence : undefined) }, quiet151);
+    const exists151 = await adapter151.sessionExists('session-x');
+    if (exists151 !== false) problems151.push('sessionExists 对 NotFound 没有返回 false（仍会拒绝重建）');
+    const genericPersistence = { stat: async () => { throw new Error('backend down'); } };
+    const adapter151b = cha151({ get: (n) => (n === 'sessionPersistence' ? genericPersistence : undefined) }, quiet151);
+    let threw151 = false;
+    try { await adapter151b.sessionExists('session-x'); } catch { threw151 = true; }
+    if (!threw151) problems151.push('sessionExists 把后端故障吞成「不存在」（可能误删会话）');
     rm151(ws151, { recursive: true, force: true });
 
     if (problems151.length === 0) pass('session-delete-recovery', '外部删除会话后：旧 agent 取消、prefs 清理、换新 id 新建（不再每轮报错）');

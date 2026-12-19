@@ -1,3 +1,20 @@
+### 3.7.7 — 删会话后不能新建：真正根因（宿主 stat 抛 NotFound）
+
+**去查 DSH-Go 会话协议后的结论**
+- dsh-Go 的会话删除走 `/dsh-go/v1/sessions/delete` → 引擎 `sessionPersistence.dshGoDeletion` 安全删除缝；删完后会话在持久化里确实不存在；
+- DSH 的 `sessionPersistence.stat()` **不会返回 undefined**，而是抛 `SessionPersistenceNotFoundError`（dsh-session-persistence）；
+- 我们的 host adapter `sessionExists()` 之前只判 `!== undefined`，抛出被上层当成「求证失败」→ 按「会话仍存在」处理 → **永远拒绝重建**（就是删会话后一直报错的根因）。
+
+**修复**（`lib/host/adapter.js`）
+- `sessionExists` 捕获并识别 NotFound（`SessionPersistenceNotFoundError` / code / message 三重兜底）→ 返回 `false`（不存在，可重建）；
+- 其它错误（持久化后端故障）**照旧抛出**，上层保守处理（不能因为读不到就误删/乱建）。
+
+**验证**
+- `session-delete-recovery` 自检改为真实语义：persistence.stat **抛 NotFound** → 断言取消旧 agent、清 prefs、换新 id 新建；
+- 另测 adapter：NotFound→false；泛化错误→抛出（不吞成不存在）。
+
+验证：check 152/152、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.6 — 路径推导支持客户端数据根 + 重载窗口 404 重试
 
 **路径推导升级**
