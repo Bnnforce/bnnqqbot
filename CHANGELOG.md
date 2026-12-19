@@ -1,3 +1,25 @@
+### 3.7.2 — dsh-Go 设置页：按官方写法声明「自带网页设置页」
+
+**问题**：dsh-Go 里打开插件设置页，界面长期停在骨架屏（灰条），看不到可编辑字段。
+
+**查规范后定位**：dsh-Go 文档 `docs/plugins/native-for-free.md` 明确要求 ——
+插件自带网页设置页时，应在 `apply` 里注册 `configure({ auto: false })`；
+否则 App 会尝试渲染整页**自动生成**的原生表单（本插件 52 个配置键 + 嵌套分组），加载/渲染成本高，表现为骨架屏。
+DSH 官方写法（多个官方插件一致）：
+```js
+ctx.inject(['settings'], (child) => {
+  child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+});
+```
+
+**修复**：
+- 插件 `apply` 按官方写法声明 `configure({ auto: false }, ctx.fiber)`（owner 必须是本插件 fiber，写错 owner 不生效）；
+- dsh-Go 设置页改为给出「**在网页版设置**」入口；原生能画的字段仍由 App 决定是否绘制；
+- 自检 `dshgo-adapter` 校验官方写法（inject settings + auto:false + ctx.fiber）；
+- 顺带修发版链路：快照推送独立成 `scripts/push-snapshot.mjs`（网络超时可单独重试）、release 已存在但附件缺失时补传、ship 清理未使用 import。
+
+验证：check 151/151、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.1 — 路径管理：配置输入核对
 
 - 路径页顶部新增「**配置输入（推导核对）**」：显示 `cwd` / `dataRoot` 的当前配置值，留空时显示「继承宿主工作区 / 默认 <Bot根>/用户数据」，

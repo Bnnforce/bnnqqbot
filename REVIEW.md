@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.7.2（2026-12-19）
+
+- dsh-Go 设置页骨架屏：按官方写法 configure({auto:false}, ctx.fiber) 声明自带网页设置页；自检校验写法。
+- 发版链路加固：push-snapshot 独立脚本、release 缺附件补传、ship 清理无用 import。
+- check 151/151、e2e 22/22、card 21/21、stage 218。
+- 发布：3.7.2（ship 脚本）。
+
 ## 3.7.1（2026-12-19）
 
 - 路径页新增配置输入核对（cwd/dataRoot 推导结果）；derivePath 抽纯函数共用；paths-manage 增加配置覆盖断言。

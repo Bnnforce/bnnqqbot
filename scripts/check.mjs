@@ -6603,7 +6603,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!existsSync(shipPath)) problems139.push('缺 scripts/ship.mjs');
     else {
       const shipSrc = readFileSync(shipPath, 'utf8');
-      const order = ["run('发布前核对（含自检）'", "run('打包'", "run('同步本机安装'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
+      const order = ["run('发布前核对（含自检）'", "run('打包'", "run('同步本机安装'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", 'push-snapshot.mjs'];
       let last = -1;
       for (const key of order) {
         const at = shipSrc.indexOf(key);
@@ -6611,6 +6611,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         if (at < last) { problems139.push('ship 步骤顺序错：' + key); break; }
         last = at;
       }
+      const snap139 = join(ROOT, 'scripts/push-snapshot.mjs');
+      if (!existsSync(snap139) || !readFileSync(snap139, 'utf8').includes('快照已推送')) problems139.push('push-snapshot.mjs 缺失或没有推送实现');
       const pkgShip = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
       if (!pkgShip.scripts || !/ship/.test(pkgShip.scripts.ship || '')) problems139.push('package.json 缺 ship 脚本');
       const { spawnSync: sp139 } = await import('node:child_process');
@@ -6907,6 +6909,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
     const src148 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
     if (!/ctx\.inject\(\['dshGo'\]/.test(src148)) problems148.push('没有注册原生面板（ctx.inject([\'dshGo\'])）');
+    if (!/ctx\.inject\(\['settings'\]/.test(src148)) problems148.push('没有声明设置页策略（ctx.inject([\'settings\'])）');
+    if (!/settings\.configure\(\{ auto: false \}, ctx\.fiber\)/.test(src148)) problems148.push('设置页策略不是官方写法 configure({auto:false}, ctx.fiber)（写错 owner 时不生效）');
+
     if (!/dshGo\.panel\('status'/.test(src148)) problems148.push('没有注册 panels.status 的视图');
     if (!/dshgo\.panel-registered/.test(src148)) problems148.push('面板注册没有诊断事件（重启后无法从日志确认是否注册成功）');
     if (!/\{ command: 'bot-help' \}|command: '签到'/.test(src148)) problems148.push('面板动作没有写回斜杠命令');
