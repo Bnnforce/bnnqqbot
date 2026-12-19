@@ -77,48 +77,8 @@ const commitMsg = 'v' + next + (message ? '：' + message : '：发版');
 run('git commit', 'git', ['commit', '-m', commitMsg]);
 run('GitHub Release', 'node', ['scripts/release.mjs', next]);
 
-// 推送 GitHub 快照（增量 blob 上传；token 从 ~/.git-credentials 读，不落日志）
-if (dryRun) console.log('▶ 推送 GitHub 快照（dry-run 跳过）');
-if (!dryRun) {
-  console.log('▶ 推送 GitHub 快照');
-  const owner = 'Bnnforce', name = 'bnnqqbot';
-  const cred = readFileSync(join(homedir(), '.git-credentials'), 'utf8').split(/\r?\n/).find((x) => x.includes('github.com'));
-  if (!cred) { console.error('✗ 找不到 ~/.git-credentials 里的 github token'); process.exit(1); }
-  const token = decodeURIComponent(new URL(cred).password);
-  const H = { Authorization: 'token ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'bnnqqbot-ship' };
-  const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }).toString();
-  const sha1 = (b) => createHash('sha1').update('blob ' + b.length + '\0').update(b).digest('hex');
-  const api = async (method, path, body) => {
-    const res = await fetch('https://api.github.com' + path, { method, headers: body ? { ...H, 'Content-Type': 'application/json' } : H, body: body ? JSON.stringify(body) : undefined });
-    const text = await res.text();
-    if (!res.ok) throw new Error(method + ' ' + path + ' ' + res.status + ' ' + text.slice(0, 200));
-    return JSON.parse(text);
-  };
-  const ref = await api('GET', '/repos/' + owner + '/' + name + '/git/ref/heads/main');
-  const parent = ref.object.sha;
-  const parentCommit = await api('GET', '/repos/' + owner + '/' + name + '/git/commits/' + parent);
-  const tree = await api('GET', '/repos/' + owner + '/' + name + '/git/trees/' + parentCommit.tree.sha + '?recursive=1');
-  const remote = new Map((tree.tree || []).filter((e) => e.type === 'blob').map((e) => [e.path, e.sha]));
-  const files = git('ls-files', '-z').split('\0').filter(Boolean);
-  const changed = [];
-  const local = new Set();
-  for (const f of files) {
-    const buf = readFileSync(join(ROOT, f));
-    const sha = sha1(buf);
-    local.add(f);
-    if (remote.get(f) !== sha) changed.push({ path: f, buf, sha });
-  }
-  const deleted = [...remote.keys()].filter((p) => !local.has(p));
-  for (const c of changed) await api('POST', '/repos/' + owner + '/' + name + '/git/blobs', { content: c.buf.toString('base64'), encoding: 'base64' });
-  const entries = [
-    ...changed.map((c) => ({ path: c.path, mode: '100644', type: 'blob', sha: c.sha })),
-    ...deleted.map((p) => ({ path: p, mode: '100644', type: 'blob', sha: null })),
-  ];
-  const newTree = await api('POST', '/repos/' + owner + '/' + name + '/git/trees', { base_tree: parentCommit.tree.sha, tree: entries });
-  const commit = await api('POST', '/repos/' + owner + '/' + name + '/git/commits', { message: commitMsg, tree: newTree.sha, parents: [parent] });
-  await api('PATCH', '/repos/' + owner + '/' + name + '/git/refs/heads/main', { sha: commit.sha });
-  console.log('  快照已推送：' + commit.sha.slice(0, 10) + '（变更 ' + changed.length + ' / 删除 ' + deleted.length + '）');
-}
+// 推送 GitHub 快照（独立脚本：网络失败可单独重试 node scripts/push-snapshot.mjs）
+run('推送 GitHub 快照', 'node', ['scripts/push-snapshot.mjs']);
 
 console.log('');
 console.log('✓ ship 完成：v' + next + (dryRun ? '（dry-run，未执行任何变更）' : ''));

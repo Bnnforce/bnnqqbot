@@ -7043,6 +7043,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!rows150.every((r) => typeof r.derived === 'string' && r.derived.length > 0)) problems150.push('有目录没有推导说明');
     if (!ov.value.dataRoot.endsWith('用户数据')) problems150.push('数据根没有按 Bot/用户数据 推导');
     if (!rows150.some((r) => String(r.id).startsWith('kind:'))) problems150.push('清单没有数据类别');
+    // ①b 配置输入推导：cwd / dataRoot 覆盖时，清单与输入核对块都要按配置推导
+    const customRoot150 = join(ws150, 'custom-data');
+    const base150b = ib150({ workspace: ws150, logger: quiet150, config: { dataRoot: customRoot150, cwd: ws150 } });
+    const h150b = ch150({ getBase: () => base150b, getModules: () => null, getCtx: () => null, logger: quiet150 });
+    const ov150b = await h150b(M150.pathsOverview, {});
+    const rootRow150 = (ov150b.value.rows || []).find((r) => r.id === 'data-root');
+    if (!rootRow150 || rootRow150.path !== customRoot150) problems150.push('dataRoot 配置没有被清单采用：' + (rootRow150 && rootRow150.path));
+    const inputs150 = ov150b.value.inputs || [];
+    const inCwd150 = inputs150.find((x) => x.key === 'cwd');
+    const inData150 = inputs150.find((x) => x.key === 'dataRoot');
+    if (!inCwd150 || inCwd150.resolved !== ws150) problems150.push('cwd 输入没有推导出工作区路径');
+    if (!inData150 || inData150.resolved !== customRoot150) problems150.push('dataRoot 输入没有推导出配置路径');
+
 
     // ② 补全：缺失目录能创建，重复调用幂等
     const missingIds = rows150.filter((r) => !r.isDir).map((r) => r.id).slice(0, 8);
