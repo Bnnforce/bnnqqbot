@@ -6625,6 +6625,35 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('ops-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 140. 长跑资源审计 + 发布物干净度（真实执行脚本） ── */
+{
+  try {
+    const { spawnSync: sp140 } = await import('node:child_process');
+    const NODE_BIN140 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run140 = sp140(NODE_BIN140, [join(ROOT, 'scripts/longrun-audit.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 180000 });
+    const out140 = String(run140.stdout || '') + String(run140.stderr || '');
+    if (run140.status !== 0 || !/长跑审计通过/.test(out140)) {
+      const line = out140.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('longrun-audit', '长跑审计失败：' + (line || out140.slice(-180)));
+    } else {
+      pass('longrun-audit', '模块热挂载/卸载 20 轮无漂移 / 会话回收正确 / 引用缓存落盘有上限');
+    }
+    const run140b = sp140(NODE_BIN140, [join(ROOT, 'scripts/package-audit.mjs')], { stdio: 'pipe', env: { ...process.env }, timeout: 180000 });
+    const out140b = String(run140b.stdout || '') + String(run140b.stderr || '');
+    if (run140b.status !== 0 || !/发布物干净/.test(out140b)) {
+      const line = out140b.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('package-clean', '发布物检查失败：' + (line || out140b.slice(-180)));
+    } else {
+      const line = out140b.split('\n').find((l) => l.includes('文件清单可读')) || '';
+      pass('package-clean', 'npm 发布物只含运行所需文件（' + line.trim().slice(0, 30) + '），无 map/开发资产/真实标识');
+    }
+    // package.json files 必须显式排除 sourcemap（npm publish 与手搓 tgz 口径一致）
+    const pkg140 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!(pkg140.files || []).includes('!**/*.map')) fail('package-clean', 'package.json files 没有排除 sourcemap（npm 包会比手搓包大且暴露源码）');
+  } catch (error) {
+    fail('longrun-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

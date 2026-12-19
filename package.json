@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.5.0",
+  "version": "3.5.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -54,7 +54,8 @@
     "cordis.patch.yml",
     "cordis.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "!**/*.map"
   ],
   "scripts": {
     "check": "node scripts/check.mjs",
@@ -73,7 +74,9 @@
     "prompt-audit": "node scripts/prompt-audit.mjs",
     "security": "node scripts/security-audit.mjs",
     "media-audit": "node scripts/media-audit.mjs",
-    "ship": "node scripts/ship.mjs"
+    "ship": "node scripts/ship.mjs",
+    "longrun-audit": "node scripts/longrun-audit.mjs",
+    "package-audit": "node scripts/package-audit.mjs"
   },
   "repository": {
     "type": "git",

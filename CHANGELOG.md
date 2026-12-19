@@ -1,3 +1,19 @@
+### 3.5.1 — 长跑资源审计 + 发布物干净度终检
+
+**长跑审计（新）**
+- `npm run longrun-audit`：模块**热挂载/卸载 20 轮**后，命令 / 工具 / 任务 / 提示词 / 事件订阅数量全部回到基线（无漂移、无重复注册）；
+  会话空闲回收（60 个过期全回收、40 个未过期保留、dispose 后定时器清空）；引用缓存落盘 ≤200 条。
+- 自检 `longrun-audit` 真实执行（约 1s，覆盖「卸载了还在跑」「重载后命令重复」这类回归）。
+
+**发布物终检（新）**
+- `npm run package-audit`：用 npm 自己的 files 逻辑 dry-run 出清单，检查不含 `scripts/docs/tests/dist/archive`、不含 map/bak/log/tgz、
+  关键文件齐全、体积合理（835KB），并**逐文件扫描真实 AppID/openid/密钥字面量**——这是测试数据进包的最后一道闸。
+- **修真实问题**：npm 发布包此前一直**带着 sourcemap**（525 文件 / 951KB），与 `pack.mjs` 手搓的 tgz（去掉 map）不一致。
+  `package.json` 的 `files` 增加 `!**/*.map`，npm 包变为 431 文件 / 835KB，两种发布产物口径一致。
+- 自检 `package-clean` 守门（files 必须排除 map）。
+
+验证：check 141/141、e2e 22/22、card 21/21、stage 218。
+
 ### 3.5.0 — 破坏性操作二次确认 + 一条命令发版
 
 **面板操作安全（轨道 A/E）**
