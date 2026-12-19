@@ -6858,6 +6858,55 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('gate-explain', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 148. dsh-Go 适配：清单格式 + 原生面板注册 + 文档 ── */
+{
+  try {
+    const problems148 = [];
+    const pkg148 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const dg = pkg148.dshGo;
+    if (!dg || dg.v !== 1) problems148.push('缺 dshGo 清单或 v!=1');
+    else {
+      const ids = [];
+      const labelLen = (x) => (typeof x === 'string' ? x : String((x && (x.zh || x.en)) || '')).length;
+      for (const [slot, items] of Object.entries(dg.contributes || {})) {
+        if (!Array.isArray(items)) { problems148.push(slot + ' 不是数组'); continue; }
+        const max = slot === 'composer.actions' || slot === 'message.actions' ? 2 : slot === 'composer.strip' ? 1 : slot === 'panels' ? 4 : 99;
+        if (items.length > max) problems148.push(slot + ' 超过数量上限 ' + items.length + '>' + max);
+        for (const it of items) {
+          if (!it || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(String(it.id || ''))) problems148.push(slot + ' 有非法 id：' + JSON.stringify(it && it.id));
+          if (ids.includes(it.id)) problems148.push('id 重复：' + it.id);
+          ids.push(it.id);
+          if (slot === 'composer.actions') {
+            if (labelLen(it.label) > 10) problems148.push('胶囊 label 超 10 字：' + it.id);
+            const eff = it.effect;
+            if (eff) {
+              const allowed = ['insert', 'command', 'open', 'link', 'toast', 'copy'];
+              if (!allowed.includes(eff.type)) problems148.push('静态 effect 类型不允许：' + eff.type);
+              if (eff.type === 'command' && String(eff.name || '').startsWith('/')) problems148.push('command name 不能带 /：' + eff.name);
+            }
+          }
+          if (slot === 'panels') {
+            if (labelLen(it.title) > 16) problems148.push('面板 title 超 16 字：' + it.id);
+            if (it.placement !== undefined && !Array.isArray(it.placement)) problems148.push('panels.placement 必须是数组');
+          }
+        }
+      }
+      if (!String(dg.icon || '').trim()) problems148.push('缺 icon');
+    }
+    const src148 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!/ctx\.inject\(\['dshGo'\]/.test(src148)) problems148.push('没有注册原生面板（ctx.inject([\'dshGo\'])）');
+    if (!/dshGo\.panel\('status'/.test(src148)) problems148.push('没有注册 panels.status 的视图');
+    if (!/\{ command: 'bot-help' \}|command: '签到'/.test(src148)) problems148.push('面板动作没有写回斜杠命令');
+    if (!existsSync(join(ROOT, 'docs/dsh-Go-适配.md'))) problems148.push('缺 dsh-Go 适配文档');
+    const rdoc148 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    if (!/dsh-Go/.test(rdoc148)) problems148.push('README 没有提到 dsh-Go 适配');
+
+    if (problems148.length === 0) pass('dshgo-adapter', 'dshGo 清单合规（胶囊 x2 / 状态面板 / id/长度/effect 校验）+ 宿主面板注册 + 文档');
+    else fail('dshgo-adapter', problems148.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('dshgo-adapter', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

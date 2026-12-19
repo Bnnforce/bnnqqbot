@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -123,6 +123,57 @@
     },
     "@deepseek-ai/dsh-agent-presets": {
       "optional": true
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "BnnBot",
+      "en": "BnnBot"
+    },
+    "icon": "bot",
+    "contributes": {
+      "composer.actions": [
+        {
+          "id": "help",
+          "label": {
+            "zh": "帮助",
+            "en": "Help"
+          },
+          "icon": "question",
+          "effect": {
+            "type": "command",
+            "name": "bot-help"
+          }
+        },
+        {
+          "id": "checkin",
+          "label": {
+            "zh": "签到",
+            "en": "Check-in"
+          },
+          "icon": "calendar",
+          "effect": {
+            "type": "command",
+            "name": "签到"
+          }
+        }
+      ],
+      "panels": [
+        {
+          "id": "status",
+          "title": {
+            "zh": "BnnBot 状态",
+            "en": "BnnBot Status"
+          },
+          "icon": "chart",
+          "placement": [
+            "session.tab",
+            "features",
+            "plugin"
+          ]
+        }
+      ]
     }
   }
 }

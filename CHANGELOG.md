@@ -1,3 +1,20 @@
+### 3.6.1 — dsh-Go 适配 v1（原生入口与面板）
+
+针对「在 dsh-Go 里插件配置/配置页不适配」：先读了它的规范（`docs/design/plugin-config.md`、`docs/plugins/native-for-free.md`、`docs/plugins/slots.md`），落地第一版原生适配：
+
+- `package.json` 新增 **`dshGo` 清单**（v1）：
+  - 输入框上方胶囊 **「帮助」「签到」**（静态 `effect: command`，点了直接执行 `/bot-help`、`/签到`，无需宿主代码）；
+  - 原生面板 **「BnnBot 状态」**（`panels`，placement：对话插件页 / 全部功能 / 插件详情）。
+- 宿主半侧 `lib/index.js`：`ctx.inject(['dshGo'], …)` 注册面板视图（模块/命令/工具/任务数量 + 「查看全部指令 / 运行自检 / 签到 / 抽签」快捷项），点按只返回命令效果；
+  **没有 dsh-Go 桥接的主机会跳过回调**，不影响在普通 DSH / 网页版里启动。
+- 新增 [docs/dsh-Go-适配.md](./docs/dsh-Go-适配.md)：说明 dsh-Go 三种形态（本机引擎/远程主机/网页版）、哪些是零代码原生（命令/工具/Config 表单）、
+  以及**关键限制**：非 `.volatile()` 的配置字段只有主机装了 `/dsh-go/v1/plugin-config` 桥时才在 App 原生表单出现（否则只显示 volatile 字段）——这多半就是「配置全不适配」的根因。
+- 自检 `dshgo-adapter`：校验清单 id/重复/数量上限/label 长度/effect 白名单、宿主动作写回命令、文档与 README 提及。
+
+**下一步（需要你确认现象后收口）**：Config 描述补 `{zh,en}`、大分组 `.collapse()`、按实际截图修字段可编辑性；若要完整面板进 App，走 dsh-Go 的网页岛（WebView）或逐个面板原生化。
+
+验证：check 149/149、e2e 22/22、card 21/21、stage 218。
+
 ### 3.6.0 — 模型思考强度（reasoningEffort）与模型配置一起调
 
 **面板（配置 → 模型与提示词）**
