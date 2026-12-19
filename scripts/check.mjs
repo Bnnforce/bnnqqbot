@@ -6926,6 +6926,53 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('dshgo-adapter', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 149. dsh-Go 原生面板视图：结构/长度/动作接线（纯函数单测） ── */
+{
+  try {
+    const problems149 = [];
+    const { buildStatusView } = await import(join(ROOT, 'lib/dshgo/view.js'));
+    const view149 = buildStatusView({ modules: 6, commands: 37, tools: 57, tasks: 11 });
+    const ALLOWED = new Set(['stack', 'row', 'metric', 'text', 'options']);
+    let nodes = 0;
+    let maxDepth = 0;
+    const walk149 = (node, depth = 0) => {
+      nodes += 1;
+      maxDepth = Math.max(maxDepth, depth);
+      if (!node || typeof node !== 'object') { problems149.push('视图节点不是对象'); return; }
+      if (!ALLOWED.has(node.type)) problems149.push('未知组件：' + node.type);
+      if (node.type === 'stack' || node.type === 'row') {
+        if (!Array.isArray(node.children) || node.children.length === 0) problems149.push(node.type + ' 缺 children');
+        else for (const child of node.children) walk149(child, depth + 1);
+      }
+      if (node.type === 'metric') {
+        if (!String(node.label || '').trim() || !String(node.value || '').trim()) problems149.push('metric 缺 label/value');
+      }
+      if (node.type === 'text') {
+        if (typeof node.text !== 'string' || node.text.length === 0 || node.text.length > 2000) problems149.push('text 长度非法');
+      }
+      if (node.type === 'options') {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(String(node.id || ''))) problems149.push('options.id 不符合动作 id 正则：' + node.id);
+        if (!Array.isArray(node.options) || node.options.length === 0) problems149.push('options 缺 options[]');
+        else for (const o of node.options) if (typeof o.label !== 'string' || typeof o.value !== 'string') problems149.push('options 项 label/value 必须字符串');
+      }
+    };
+    walk149(view149);
+    if (nodes > 40) problems149.push('节点过多（' + nodes + ' > 40）');
+    if (maxDepth > 4) problems149.push('嵌套过深（' + maxDepth + '）');
+    const size149 = Buffer.byteLength(JSON.stringify(view149), 'utf8');
+    if (size149 > 32 * 1024) problems149.push('视图超过 32KiB（' + size149 + '）');
+    // 面板里 options 的 action id 必须在宿主 actions 表里有处理
+    const src149 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    const actionIds149 = [];
+    JSON.stringify(view149).replace(/\"id\":\"([^\"]+)\"/g, (m, id) => { if (id === 'quick' || id === 'play') actionIds149.push(id); return m; });
+    for (const id of new Set(actionIds149)) if (!new RegExp('\\b' + id + ': \\(_scope, event\\)').test(src149)) problems149.push('面板动作没有处理：' + id);
+
+    if (problems149.length === 0) pass('dshgo-view-valid', '状态面板视图符合 dsh-Go 视图协议 v1（' + nodes + ' 节点 / ' + size149 + 'B / 动作接线齐全）');
+    else fail('dshgo-view-valid', problems149.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('dshgo-view-valid', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

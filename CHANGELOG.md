@@ -1,3 +1,14 @@
+### 3.6.4 — 原生面板视图可测试化（证据：面板未生效是引擎没重启）
+
+- 状态面板视图从 `lib/index.js` 抽成纯函数 `lib/dshgo/view.js`（`buildStatusView(stats)`），App 侧只做 JSON 渲染，逻辑可离线单测。
+- 新增自检 `dshgo-view-valid`（150 项）：按 dsh-Go 视图协议 v1 校验组件白名单（stack/row/metric/text/options）、
+  节点数 ≤40、深度 ≤4、视图 ≤32KiB、`options.id` 符合动作 id 正则，并检查面板动作在宿主 `actions` 表里真的接了。
+- **真机反馈**（截图 13:20）：`composer.actions/1/effect` 的「格式不对」已消失（命令名改 `checkin` 生效）；
+  仍剩 `/dshGo/contributes/panels/0`「插件还没处理这一项」——诊断日志 `bot.ready version=3.5.8`，
+  引擎从 12:24 起**没有重启**，跑的还是没有面板代码的旧插件。重启引擎后成功注册会写 `dshgo.panel-registered`。
+
+验证：check 150/150、e2e 22/22、card 21/21、stage 218。
+
 ### 3.6.3 — dsh-Go 真机反馈修复 + 原生表单折叠
 
 **跟截图修的两个问题**
