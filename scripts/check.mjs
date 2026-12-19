@@ -7093,6 +7093,28 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const d4 = await h150(M150.pathsDerive, { input: '/abs/x/../y' });
     if (!d4 || d4.ok !== true || d4.value.resolved !== '/abs/y') problems150.push('规范化没去掉 ..：' + (d4 && d4.value && d4.value.resolved));
     if (!Array.isArray(d4.value.steps) || d4.value.steps.length < 2) problems150.push('推导缺少步骤说明');
+    // ④b 工作区外 / 客户端数据根：不硬套 Bot 根，且能标注客户端数据根
+    const clientHome = mk150(join(os150.tmpdir(), 'bnn-client-home-'));
+    const { mkdirSync: mkdir150 } = await import('node:fs');
+    mkdir150(clientHome, { recursive: true });
+    const oldHome = process.env.DSH_HOME;
+    process.env.DSH_HOME = clientHome;
+    const d5 = await h150(M150.pathsDerive, { input: join(clientHome, 'profiles') });
+    process.env.DSH_HOME = oldHome;
+    if (!d5 || d5.ok !== true) problems150.push('客户端数据根路径推导失败');
+    else {
+      if (d5.value.botRoot !== null) problems150.push('工作区外路径不应硬套 Bot 根：' + d5.value.botRoot);
+      if (!d5.value.inClientRoot) problems150.push('没有识别出客户端数据根（DSH_HOME）');
+      if (d5.value.inWorkspace) problems150.push('工作区外路径被判成工作区内');
+    }
+    const ovc = await h150(M150.pathsOverview, {});
+    const clientRow = (ovc.value.rows || []).find((r) => r.id === 'client-root');
+    if (!clientRow) problems150.push('清单没有客户端数据根行');
+    const ensureClient = await h150(M150.pathsEnsure, { ids: ['client-root'] });
+    if (!ensureClient || ensureClient.ok !== false) problems150.push('客户端数据根不应允许插件创建（应拒绝）');
+    const cliRetry = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/cause\.code === RPC_ERROR_CODES\.routeMissing/.test(cliRetry)) problems150.push('客户端没有对 404/重载窗口做重试');
+
     rm150(ws150, { recursive: true, force: true });
 
     // ⑤ 客户端接线：管理页签有「路径」、面板渲染路径组件
