@@ -7251,6 +7251,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const agent3 = { status: 'running', cancel() { cancelled = true; }, followup() {}, whenIdle: async () => {} };
     manager152.sessions.set('qqbot:1000000000:c2c:U3', { sessionKey: 'qqbot:1000000000:c2c:U3', sessionId: 'session-33333333-3333-3333-3333-333333333333', agent: agent3, handle: { dispose: async () => {} }, scope: 'c2c', peerId: 'U3', senderId: 'U3', replyTarget: {}, lastActivity: Date.now(), turnCaller: {} });
     manager152.existsCache.set('session-33333333-3333-3333-3333-333333333333', { at: Date.now(), exists: true });
+    manager152.setTurnContext('c2c', 'U3', { turnMetaText: 'x' });
+    if (!manager152.pendingTurnContext.has('qqbot:1000000000:c2c:U3')) problems151.push('setTurnContext 没写入');
+
     const dropped3 = manager152.invalidatePeer('c2c', 'U3');
     if (dropped3 !== true) problems151.push('invalidatePeer 没有丢弃记录');
     if (manager152.sessions.get('qqbot:1000000000:c2c:U3')) problems151.push('invalidatePeer 后记录仍存在');

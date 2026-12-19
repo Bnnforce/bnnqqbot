@@ -1,3 +1,13 @@
+### 3.7.23 — pendingTurnContext 随会话一起回收
+
+- `pendingTurnContext` 每 peer 一条（本轮运行时上下文）。之前只在下一轮置空时删，
+  会话闲置回收或外部删除后**这条记录会永久留着**（退群/换群/删会话多了就是缓慢累积）。
+- 现在闲置回收（IdleEvictor）、`dropStaleRecord`、`invalidatePeer` 时同步 `pendingTurnContext.delete(key)`；
+- 自检：`setTurnContext` 后 `invalidatePeer`，断言上下文已被清掉；
+- [性能基线](./docs/性能基线.md) 内存纪律表补行。
+
+验证：check 154/154、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.22 — prefs 删除墓碑有界（又一处长跑内存累积）
 
 `PrefsStore` 用 `deleted.*` 三个 Set 防止并发合并把删除的 key 复活；但**写入成功后从不清空**：
