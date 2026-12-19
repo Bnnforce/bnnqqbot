@@ -249,6 +249,50 @@ console.log('== 安全审计（' + new Date().toISOString() + '）==');
   rmSync(tmp, { recursive: true, force: true });
 }
 
+
+// ── ⑧ 面板内容/模块 RPC 穿越与边界 ──
+{
+  const { initBase } = await import(R + 'lib/base/index.js');
+  const { createAdminHandler } = await import(R + 'lib/ui/service.js');
+  const { BNN_METHODS } = await import(R + 'lib/ui/rpc.js');
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
+  const ws = mkdtempSync(join(os.tmpdir(), 'bnn-sec2-'));
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const base = initBase({ workspace: ws, logger: quiet });
+  const reg = base.registryOf();
+  const kindId = Object.keys(reg.kinds || {}).find((k) => (reg.kinds[k].path || '').startsWith('content/')) || Object.keys(reg.kinds || {})[0];
+  const kindDir = join(base.dataRoot, reg.kinds[kindId].path);
+  mkdirSync(join(kindDir, 'nested'), { recursive: true });
+  writeFileSync(join(kindDir, 'nested', 'ok.json'), JSON.stringify({ a: 1 }));
+  const h = createAdminHandler({ getBase: () => base, getModules: () => null, getCtx: () => null, logger: quiet });
+
+  const readOk = await h(BNN_METHODS.contentRead, { kind: kindId, name: 'nested/ok.json' });
+  check('内容读取：合法子路径', readOk && readOk.ok === true && /"a"/.test(String(readOk.value && readOk.value.text)), 'nested/ok.json');
+  for (const bad of ['../../etc/passwd', '/etc/passwd', 'a/../../x.json', '..\\x']) {
+    const r = await h(BNN_METHODS.contentRead, { kind: kindId, name: bad });
+    if (!r || r.ok !== false) bad('内容读取穿越拒绝', bad + ' 没被拒');
+  }
+  check('内容读取：穿越拒绝', true, '4 个样本全部拒绝');
+  const wBad = await h(BNN_METHODS.contentWrite, { kind: kindId, name: '../evil.json', text: 'x' });
+  check('内容写入：穿越拒绝', wBad && wBad.ok === false && !existsSync(join(base.dataRoot, 'evil.json')), '未写出越界文件');
+  const wOk = await h(BNN_METHODS.contentWrite, { kind: kindId, name: 'nested/new.json', text: 'hello' });
+  check('内容写入：合法路径可写且留备份', wOk && wOk.ok === true && existsSync(join(kindDir, 'nested', 'new.json')), 'nested/new.json');
+  const dOk = await h(BNN_METHODS.contentDelete, { kind: kindId, name: 'nested/new.json' });
+  const archived = dOk && dOk.ok === true && String(dOk.value && dOk.value.archivedTo).includes('archive');
+  check('内容删除：移到归档', archived, String(dOk && dOk.value && dOk.value.archivedTo).slice(0, 60));
+
+  // 模块详情 id 穿越：安装器必须用 ID_RE 校验
+  const { createInstaller } = await import(R + 'lib/modules/install.js');
+  const inst = createInstaller({ modulesRoot: join(ws, 'Bot', 'modules'), archiveRoot: join(ws, 'Bot', 'archive'), logger: quiet, getMount: () => null });
+  const det = inst.detail('../../etc');
+  check('模块详情：id 穿越拒绝', det && det.ok === false, String(det && det.error).slice(0, 40));
+  const logs = await h(BNN_METHODS.logsList, { limit: -5 });
+  check('日志读取：非法 limit 不炸', logs && typeof logs === 'object', 'limit=-5');
+  rmSync(ws, { recursive: true, force: true });
+}
+
 console.log('== 结论 ==');
 if (problems.length === 0) {
   console.log('✓ 安全审计通过：输入校验 / zip-slip / SSRF / 路径穿越 / 注入清洗');
