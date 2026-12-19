@@ -1,3 +1,17 @@
+### 3.7.39 — 「端点不可用」可诊断化
+
+用户反馈 dsh-Go 里面板 v3.7.38 显示「端点不可用：插件未启用或当前版本不支持端内配置」。
+判断：**网页客户端 bundle 加载了，但服务端 RPC 路由没注册**（面板是静态包，服务端是插件进程，两者可不同版本/不同状态）。
+
+本轮把这种状态做成可诊断、可操作：
+
+- `rpc-carrier`：宿主 `connection.fetch.register` 不存在时写诊断事件 `rpc.no-host-registry`（带 endpoint / connection / fetch 状态），不再静默跳过；
+- 面板 404 文案改为「**服务端 RPC 未注册**：请到插件详情确认已启用、无加载错误；仍不行重启引擎」，并带上当前面板版本号；
+- [dsh-Go 适配](./docs/dsh-Go-适配.md) 增加「端点不可用怎么查」五步（插件详情 → 引擎日志搜关键字 → 是否刚更新未重启 → 远程主机版本 → 发作者）；
+- 自检 `rpc-diagnosable` 守门。
+
+验证：check 162/162、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.38 — /备份 命令 + 备份实现同源
 
 - 备份逻辑从面板 handler 里抽成 `lib/backup/export.js`（`exportBackup(base)`），面板 `data.backup` 与 QQ 命令**同一份实现**，避免两处漂移；

@@ -7548,6 +7548,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('backup-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 161. RPC 未注册的可诊断性（面板 404 时说清怎么查） ── */
+{
+  try {
+    const problems161 = [];
+    const rc161 = readFileSync(join(ROOT, 'lib/rpc-carrier.js'), 'utf8');
+    if (!/rpc\.no-host-registry/.test(rc161)) problems161.push('宿主不支持 fetch 路由时没有诊断事件');
+    const cli161 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/服务端 RPC 未注册/.test(cli161)) problems161.push('面板 404 文案没有可操作提示');
+    if (!/插件详情|引擎日志/.test(cli161)) problems161.push('404 文案没有指向插件详情/引擎日志');
+    if (!/PLUGIN_VERSION/.test(cli161)) problems161.push('404 文案没有带版本号');
+    if (problems161.length === 0) pass('rpc-diagnosable', 'RPC 404 可诊断：宿主缺注册器写 diag，面板提示查插件详情/引擎日志并带版本');
+    else fail('rpc-diagnosable', problems161.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rpc-diagnosable', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -127,7 +127,7 @@ App「原生界面」页曾报：
 复用前先查 `sessionPersistence.stat`，确认不存在就取消旧 agent、清掉 prefs 指向、铸新 `session-<uuid>` 并立即落盘；
 归档会话同样换新 id 重建。日志事件 `session.recreate`（why=deleted/archived）可直接看到重建。
 
-## 已知限制 / 待办
+## 面板显示「端点不可用 / 服务端 RPC 未注册」怎么查（3.7.39）\n\n这句表示**网页客户端 bundle 加载了，但服务端 RPC 路由没注册**（客户端是后装的 Vite/静态包，服务端是插件进程）。按顺序查：\n\n1. 插件详情：是否启用、是否显示加载错误（有错误时服务端起不来，面板只剩静态壳）；\n2. 引擎日志（设置 › 本机引擎 › 日志）：搜 `dsh-bnnqqbot` / `[面板]` / `rpc.no-host-registry`；\n3. 引擎是否刚更新过插件但**没重启**：重启引擎；\n4. 远程主机：确认插件装在那台主机上，并且那台的 DSH 版本满足 `engines.dsh >= 0.2.2-rc.1`；\n5. 仍不行把「插件详情页 + 引擎日志最近 50 行 + 面板版本号」一起发作者。\n\n**已知根因**：宿主缺少连接层 fetch 路由注册器（例如引擎组合里没有 `dsh-client-connection`，或版本 API 变了）时，\n插件会写诊断 `rpc.no-host-registry` 而不是静默失败；面板 404 文案现在会直接给出上述排查路径。\n\n## 已知限制 / 待办
 
 - **英文界面**：已补 `{zh,en}`；大分组（access/ownerPolicy/media/vision/sendFile/proactiveDelivery）已标 `.collapse()` 默认折叠，原生表单不会一屏几十个字段。
 - **网页版专属能力**：完整面板（总览/功能/管理、数据浏览、日志筛选、备份导出）是 DSH Web 客户端实现，
