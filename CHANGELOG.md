@@ -1,3 +1,12 @@
+### 3.7.16 — dsh-Go 状态条动态数据
+
+- 状态条从静态「BnnBot」升级为动态：「**BnnBot · N 模块**」（协议 text ≤24 字），注册时推一次、之后每 30 秒刷新；
+- 静态 manifest `text` 保留为兜底（宿主侧未注册时 App 仍显示静态文字）；
+- `buildStripData()` 抽成纯函数；定时器 `unref()` + 返回取消函数，取消订阅即清理；
+- 自检校验：状态条文字长度/icon/tone、`dshGo.strip('bot-status')` 注册存在、定时器 unref。
+
+验证：check 153/153、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.15 — dsh-Go 原生面板实时数据
 
 - 状态面板从「每次打开现算一次」升级为**实时数据**：`ctx.dshGo.panel('status', { data })` 注册时推一次，之后每 5 秒推**完整对象**（协议要求推全量，桥接自己算差量/限 4Hz）；

@@ -6982,7 +6982,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 {
   try {
     const problems149 = [];
-    const { buildStatusView, buildStatusData } = await import(join(ROOT, 'lib/dshgo/view.js'));
+    const { buildStatusView, buildStatusData, buildStripData } = await import(join(ROOT, 'lib/dshgo/view.js'));
     const view149 = buildStatusView({ modules: 6, commands: 37, tools: 57, tasks: 11 });
     const ALLOWED = new Set(['stack', 'row', 'metric', 'text', 'options']);
     let nodes = 0;
@@ -7015,6 +7015,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const worse149 = buildStatusData({ modules: 6, commands: 37, tools: 57, tasks: 11, version: '3.7.15' });
     for (const k of ['modules', 'commands', 'tools', 'tasks', 'version']) if (!(k in worse149)) problems149.push('面板数据缺字段：' + k);
     if (typeof worse149.modules !== 'number') problems149.push('面板数据 modules 不是数字');
+    const strip149 = buildStripData({ modules: 6 });
+    if (!strip149 || typeof strip149.text !== 'string' || Array.from(strip149.text).length === 0 || Array.from(strip149.text).length > 24) problems149.push('状态条文字长度非法');
+    if (typeof strip149.icon !== 'string' || typeof strip149.tone !== 'string') problems149.push('状态条 icon/tone 缺失');
+    const idxSrc149 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!/dshGo\.strip\('bot-status'/.test(idxSrc149)) problems149.push('没有注册状态条动态数据（dshGo.strip）');
+    if (!/unref/.test(idxSrc149)) problems149.push('状态条/面板定时器没有 unref（会阻止退出）');
     const size149 = Buffer.byteLength(JSON.stringify(view149), 'utf8');
     if (size149 > 32 * 1024) problems149.push('视图超过 32KiB（' + size149 + '）');
     // 面板里 options 的 action id 必须在宿主 actions 表里有处理
