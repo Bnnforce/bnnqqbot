@@ -7251,6 +7251,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/结论：\*\*(全部通过|运行中)/.test(doc)) problems152.push('质量报告结论既不是全部通过也不是运行中');
       if (/❌ 失败/.test(doc)) problems152.push('质量报告里有失败套件');
       if (!/自检|套件结果/.test(doc)) problems152.push('质量报告缺少套件结果');
+      const ver152 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+      if (!doc.includes('v' + ver152)) problems152.push('质量报告版本过期（应为 v' + ver152 + '，重跑 npm run quality）');
     }
     const pkg152 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg152.scripts || !/quality-report/.test(pkg152.scripts.quality || '')) problems152.push('package.json 缺 quality 脚本');

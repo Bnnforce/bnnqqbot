@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.13（2026-12-19）
+
+- 质量报告纳入 ship：版本同步后先跑 quality；quality-report 自检断言报告版本与 package.json 一致。
+- check 153/153、quality 全绿。
+- 发布：3.7.13（ship 脚本）。
+
 ## 3.7.12（2026-12-19）
 
 - 新增 npm run quality：12 套件一次跑完并生成 docs/质量报告.md（含耗时/结论）；quality-report 自检与占位防死锁。
