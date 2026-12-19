@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.3（2026-12-19）
+
+- 修 dsh-Go 删除会话后无法新建：复用前查持久化、旧 agent 取消、prefs 清理、铸新 id 并落盘；归档会话允许重建。
+- 新增 session-delete-recovery 自检；check 152/152。
+- 发布：3.7.3（ship 脚本）。
+
 ## 3.7.2（2026-12-19）
 
 - dsh-Go 设置页骨架屏：按官方写法 configure({auto:false}, ctx.fiber) 声明自带网页设置页；自检校验写法。

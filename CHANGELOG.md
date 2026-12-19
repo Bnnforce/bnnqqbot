@@ -1,3 +1,22 @@
+### 3.7.3 — 修：dsh-Go 删除会话后无法再建新会话
+
+**现象**（用户反馈）：在 dsh-Go 里删掉会话后，机器人再也发不出回复，一直报错，也不会自动建新会话。
+
+**根因**：会话记录/agents 缓存里留着**已被删除的 sessionId**。
+下一条消息走 `openSession` 的复用分支，直接拿旧 agent 跑回合：
+宿主持久化里已无此会话 → 每轮都失败，且永远不进入「新建」分支。
+
+**修复**（`lib/session/session-manager.js`）**：**
+- 复用缓存 agent 前先 `host.sessionExists(sessionId)` 求证；确认不存在 → 取消旧 agent、清掉 prefs 里指向已删除会话的记录、铸造新 `session-<uuid>` 并**立刻落盘**，再走新建；
+- 落盘这一步是关键：否则后续 `resolveCreateId` 会把 prefs 里的旧 id 当作并发改写再采用回来（自检里专门断言了这一点）；
+- **已归档**会话（宿主 archived-session-gate 会拒绝一切回合）同样允许换新 id 重建，旧会话仍可在 App 取消归档查看；
+- 求证失败（持久化后端故障）保持原有行为，不误删用户会话。
+- 自检 `session-delete-recovery`：旧 agent 被取消、prefs 被清理、新 id 与旧 id 不同且写回、记录指向新会话。
+
+**dsh-Go 设置页骨架屏**：3.7.2 已按官方写法声明 `configure({auto:false}, ctx.fiber)`，但要**引擎重启**加载新插件代码才生效（App 页面读的是运行时注册，不是磁盘清单）。
+
+验证：check 152/152、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.2 — dsh-Go 设置页：按官方写法声明「自带网页设置页」
 
 **问题**：dsh-Go 里打开插件设置页，界面长期停在骨架屏（灰条），看不到可编辑字段。

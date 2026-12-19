@@ -7107,6 +7107,59 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('paths-manage', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 151. 会话被外部删除后的恢复（dsh-Go 删会话 → 下一条消息能建新会话） ── */
+{
+  try {
+    const problems151 = [];
+    const { mkdtempSync: mk151, rmSync: rm151 } = await import('node:fs');
+    const os151 = await import('node:os');
+    const ws151 = mk151(join(os151.tmpdir(), 'bnn-sess-'));
+    const { SessionManager } = await import(join(ROOT, 'lib/session/session-manager.js'));
+    const quiet151 = { info() {}, warn() {}, error() {}, debug() {} };
+    const cachedId = 'session-11111111-2222-3333-4444-555555555555';
+    const persistence = { stat: async (id) => (String(id) === cachedId ? undefined : undefined) }; // 盘上没有这个会话（被删了）
+    const ctx151 = { get: (name) => (name === 'sessionPersistence' ? persistence : undefined), logger: quiet151 };
+    let created = null; let resumed = null; let cancelled = false;
+    const makeAgent = () => ({ status: 'running', cancel() { cancelled = true; }, followup() {}, whenIdle: async () => {} });
+    const liveAgent = makeAgent();
+    const agents = {
+      get: (id) => (String(id) === cachedId ? liveAgent : undefined),
+      create: async (options) => { created = options; return { agent: makeAgent(), dispose: async () => {} }; },
+      resume: async (options) => { resumed = options; throw new Error('Session ' + options.resumeSessionId + ' not found'); },
+    };
+    const manager151 = new SessionManager(ctx151, agents, { dataRoot: ws151, cwd: ws151, appId: '1000000000', sessionIdleTimeout: 0, provider: 'pi-ai', model: 'demo' }, quiet151);
+    // 伪造 prefs：prefs 指向被删的会话；模型路由固定
+    let saved = null; let cleared = false; let cachedIdLive = true;
+    manager151.modelResolver = {
+      getSessionId: () => (cachedIdLive ? cachedId : undefined),
+      setSessionId: (_k, id) => { saved = id; },
+      clearSessionId: () => { cleared = true; cachedIdLive = false; },
+      getEffectiveRoute: () => ({ provider: 'pi-ai', model: 'demo' }),
+      getResumeRoute: () => ({ provider: 'pi-ai', model: 'demo' }),
+      getPreset: () => undefined,
+    };
+    // 本用例只验证会话恢复逻辑：把提示词安装/标题同步桩掉，避免依赖宿主服务
+    manager151.attachPrompt = () => {};
+    manager151.syncSessionTitleAsync = () => {};
+    const record = await manager151.openSession('qqbot:1000000000:c2c:U1', 'c2c', 'U1', 'U1', {});
+    if (!record) problems151.push('openSession 没返回会话记录');
+    if (!created) problems151.push('会话被删后没有新建会话（会一直复用旧 agent 并报错）');
+    else if (String(created.sessionId) === cachedId) problems151.push('新建会话沿用了已删除的 sessionId');
+    if (!cleared) problems151.push('没有清掉指向已删除会话的 prefs 记录');
+    if (!saved || saved === cachedId) problems151.push('没有把新会话 id 写回 prefs');
+    if (!cancelled) problems151.push('旧 agent 没有被取消（可能继续跑死会话）');
+    if (record && record.agent && record.sessionId === cachedId) problems151.push('记录仍指向已删除会话');
+    // 归档会话：允许重建（不因为归档/删除永远报错）
+    const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/session-archived/.test(smSrc) || !/archived \? SessionId\(mintSessionId\(\)\)/.test(smSrc)) problems151.push('归档会话没有重建分支');
+    rm151(ws151, { recursive: true, force: true });
+
+    if (problems151.length === 0) pass('session-delete-recovery', '外部删除会话后：旧 agent 取消、prefs 清理、换新 id 新建（不再每轮报错）');
+    else fail('session-delete-recovery', problems151.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('session-delete-recovery', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
