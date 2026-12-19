@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.4.0（2026-12-19）
+
+- 新增安全审计 npm run security（26 项：输入/zip/路径/SSRF/穿越/注入/安装端到端）+ security-audit 自检。
+- 模块安装改用内置纯 JS 解包（zip-slip/炸弹/CRC 防护），去掉系统 unzip 依赖。
+- check 134/134、e2e 22/22、card 21/21、stage 218。
+- 发布：3.4.0。
+
 ## 3.3.9（2026-12-19）
 
 - 并发语义验证 npm run concurrency-behavior + 自检（串行/合并/并行/丢弃/直通）。

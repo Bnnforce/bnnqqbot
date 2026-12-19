@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.3.9",
+  "version": "3.4.0",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -70,7 +70,8 @@
     "config-behavior": "node scripts/config-behavior.mjs",
     "fresh-install": "node scripts/fresh-install.mjs",
     "concurrency-behavior": "node scripts/concurrency-behavior.mjs",
-    "prompt-audit": "node scripts/prompt-audit.mjs"
+    "prompt-audit": "node scripts/prompt-audit.mjs",
+    "security": "node scripts/security-audit.mjs"
   },
   "repository": {
     "type": "git",

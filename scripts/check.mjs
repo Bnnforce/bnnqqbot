@@ -6396,6 +6396,31 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('prompt-budget', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 134. 安全审计（真实执行）+ 内置解包不依赖系统 unzip ── */
+{
+  try {
+    const { spawnSync: sp134 } = await import('node:child_process');
+    const NODE_BIN134 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run134 = sp134(NODE_BIN134, [join(ROOT, 'scripts/security-audit.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 120000 });
+    const out134 = String(run134.stdout || '') + String(run134.stderr || '');
+    if (run134.status !== 0 || !/安全审计通过/.test(out134)) {
+      const line = out134.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('security-audit', '安全审计失败：' + (line || out134.slice(-180)));
+    } else {
+      const n134 = out134.split('\n').filter((l) => l.startsWith('✓')).length;
+      pass('security-audit', n134 + ' 项通过：ID/路径校验、zip-slip/炸弹/CRC、媒体白名单与符号链接、SSRF、人格穿越、注入清洗');
+    }
+    // 模块安装不依赖系统 unzip（有的环境没有），必须走内置安全解包
+    const instSrc = readFileSync(join(ROOT, 'lib/modules/install.js'), 'utf8');
+    if (/spawnSync\(\s*'unzip'/.test(instSrc)) fail('security-audit', '模块安装仍依赖系统 unzip');
+    if (!/import \{ unzipTo \} from '\.\/zip\.js'/.test(instSrc)) fail('security-audit', '模块安装没有接内置解包');
+    if (!existsSync(join(ROOT, 'lib/modules/zip.js'))) fail('security-audit', '缺 lib/modules/zip.js');
+    const zipSrc = readFileSync(join(ROOT, 'lib/modules/zip.js'), 'utf8');
+    if (!/safeEntryPath|不许用绝对路径/.test(zipSrc) || !/CRC 校验失败/.test(zipSrc)) fail('security-audit', '内置解包缺 zip-slip/CRC 防护');
+  } catch (error) {
+    fail('security-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
