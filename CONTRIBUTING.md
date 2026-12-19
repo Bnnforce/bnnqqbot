@@ -4,154 +4,56 @@
 
 bnnqqbot 是**以官方 `@tencent-connect/dsh-qqbot` 为地基的重建项目**，不是从零写的新东西。
 
-改动前请先理解这条原则：
-
 > **官方有的走官方，官方没有才自创。**
 
-具体表现：
-- 官方 94 个 js 文件全部保留
-- 22 个文件有改动，每个都在 [THIRD_PARTY.md](THIRD_PARTY.md) 里说明改了什么、为什么
-- 官方提供的 RPC 端点（`dsh-qqbot/bind` 等）不改名
-- 消息发送、媒体上传、回调、审批、问答一律走官方实现
+- 官方基础设施（transport / session / gateway / media / prompt / commands / middleware / model / host / runtime / setup）保留并逐项对齐，
+  差异见 [docs/官方能力对照.md](docs/官方能力对照.md) 与 [THIRD_PARTY.md](THIRD_PARTY.md)；
+- 面板、模块系统、数据层、人格、规则是原创层；
+- 官方 RPC 端点（`dsh-qqbot/bind` 等）不改名；消息发送/媒体上传/回调/审批/问答一律走官方实现或统一出口。
+
+## 环境
+
+Android / Termux：无包管理器、无编译器，Node >= 20。
+
+```bash
+node --version
+```
 
 ## 开发流程
 
-### 1. 环境
-
-无包管理器、无编译器（Android/Termux 环境）：
-
-```bash
-# 依赖已随仓库或宿主提供
-node --version    # >= 20
-```
-
-### 2. 改代码
+1. **改代码**：源码在 `lib/`、`modules/`；面板是单文件 bundle `lib/client.js`（直接改，不要引入新构建链）。
+2. **同步到本机安装目录**：`node scripts/dev-sync.mjs`（`--watch` 持续同步，`--status` 看状态）。
+3. **跑自检**（提交前必须全绿）：
 
 ```bash
-# 改完立刻同步到安装目录（1 秒）
-node scripts/dev-sync.mjs
-
-# 看同步状态
-node scripts/dev-sync.mjs --status
-
-# 边改边同步
-node scripts/dev-sync.mjs --watch
+node scripts/check.mjs          # 141 项：皮肤/链路/门禁/文档/安全/性能/发布物
+node scripts/e2e-check.mjs      # 端到端链路
+node scripts/card-check.mjs     # 卡片链路
+npm run stress                  # 长跑状态有界
+npm run longrun-audit           # 热挂载/会话回收/缓存上限
+npm run security                # 安全审计（输入/zip/SSRF/注入）
+npm run media-audit             # 媒体/附件链路
+npm run config-behavior         # 配置端到端生效
+npm run prompt-audit            # 提示词体积预算
+npm run package-audit           # 发布物干净度
 ```
 
-**注意**：插件 JS 模块不会热重载，必须**完全重启 DSH 进程**才生效。
-
-### 3. 跑自检（必做）
+4. **发版**（维护者）：
 
 ```bash
-node scripts/check.mjs
+node scripts/ship.mjs patch --msg "修复 xxx"   # 自检→打包→npm→提交→Release→推送快照
 ```
 
-**58 项全部通过才算完**。自检覆盖：
+## 新增模块
 
-| 类别 | 说明 |
-|---|---|
-| 语法与清单 | 所有 js 语法、版本一致、package.json 字段 |
-| 安全 | 无密钥、无设备路径、模块隔离、RPC 方法白名单 |
-| 官方兼容 | 官方文件齐全、导出符号完整、配置默认值、中间件顺序 |
-| 接线完整性 | 出站统一出口、工具注册、命令上下文、base 路径、配置消费 |
-| 行为断言 | 烟雾测试、模块加载、面板渲染、标题、按钮、回复判定 |
-| 并发与时序 | 分条压力、定时任务单飞、模块并发写 |
-| 数据契约 | Bot 路径、任务路径、台账形状、缓冲区配置、账本文件依赖、时间解析 |
-| 事件与判定 | rawEvent 分流、回复判定哨兵、交互锚点 |
-| 性能 | 热路径无同步重活 |
-| 打包 | 只带运行所需 |
+- 内置模块按大类放整合包：`modules/<pack>/engines/<id>/`，在 `modules/<pack>/index.mjs` 的 engines 数组里加一行；
+- 模块内用 `ctx.scope(原 id)` 拿子作用域可保留独立数据目录（只对整合包作者需要）；
+- 模块 API 见 [modules/DEVELOPING.md](modules/DEVELOPING.md)；
+- 模块必须 `builtin=true` 之外还要通过 `module-quality` 自检（清单规范、不得 import 宿主路径、必须用 ctx.base 或 ctx.scope）。
 
-**加功能就要加检测** —— 这是硬要求。
+## 提交要求
 
-### 4. 官方文档
-
-`docs/wiki-live/` 是从官网抓的 **423 篇官方文档**（2026-12 版）。
-查接口、字段、错误码以它为准，**不要凭记忆写 QQ 机器人接口**。
-
-常用入口（文档里的路径）：
-
-```
-develop/api-v2/server-inter/message/overview.md      消息收发总则
-develop/api-v2/server-inter/message/trans/msg-btn.md 按钮 keyboard
-develop/api-v2/openapi/error/error.md                错误码全表
-develop/api-v2/autogen/api/*.md                      每个接口一页
-```
-
-## 加一个模块
-
-```bash
-mkdir modules/my-thing
-```
-
-需要两个文件：
-
-**module.prop**（元信息）
-```
-id=my-thing
-name=我的功能
-version=1.0.0
-description=一句话说明
-author=你
-```
-
-**index.mjs**（实现）
-```js
-export default {
-  id: 'my-thing',
-  name: '我的功能',
-  version: '1.0.0',
-
-  register(ctx) {
-    // ctx.base  —— 基础层（账本、数据、事件总线、调度器、人格、唤醒）
-    // ctx.data  —— 本模块专属数据目录
-    // ctx.command(spec) —— 注册斜杠命令
-    // ctx.tool(spec)    —— 注册工具（模型可调）
-    // ctx.prompt(spec)  —— 注入提示词
-    // ctx.task(spec)    —— 注册定时任务
-  },
-};
-```
-
-### 硬性要求
-
-1. **不 import 宿主路径**：模块在 `Bot/modules/`，跟插件不在同一棵树。
-   所有能力从 `ctx.base` 拿。
-2. **读改写必须用 `ctx.data.update`**：`json()` + `writeJson()` 不是原子事务，
-   并发会丢更新（实测 10 并发只剩 1 条）。
-3. **数据集隔离**：用 `ctx.data` 或 `ctx.base.kinds`，不要手拼 `Bot/用户数据` 路径。
-4. **自检要过**：`node scripts/check.mjs`。
-5. **别做空壳**：模块要么真能用，要么不加。
-
-详细说明见 [modules/DEVELOPING.md](modules/DEVELOPING.md)。
-
-## 改官方代码
-
-可以改，但必须：
-
-1. 在 [THIRD_PARTY.md](THIRD_PARTY.md) 里登记：文件、改动内容、原因
-2. 保留原有导出符号（`official-exports` 检测会检查）
-3. 保留官方默认值（`config-defaults` 检测会检查）
-4. 不破坏中间件顺序（`mw-order` 检测会检查）
-
-## 提交
-
-```bash
-node scripts/check.mjs        # 必须全过
-node scripts/pack.mjs         # 验证能打包
-
-git add -A
-git commit -m "简短说明改了什么"
-```
-
-CHANGELOG 要记：改了什么、为什么、有什么坑。**只写结论不写流水账。**
-
-## 风格
-
-- 中文注释，说明**为什么**而不是**做了什么**
-- 遇到坑把坑写进注释（下一个改这里的人会感谢你）
-- 不写"优化""完善"这类空话，写具体动作
-- 检测脚本里每条断言都要能解释"为什么检查这个"
-
-## 许可
-
-提交即表示同意以 MIT 许可发布，并保留原作者的版权声明。
+- 改行为必须同时改文档/自检，且 `scripts/check.mjs` 全绿；
+- 不提交测试数据、真实 AppID/openid、密钥（`repo-hygiene` 会拦）；
+- 发布物只含 `lib/modules/配置/README/LICENSE`，开发脚本与文档不进包（`package-clean` 会拦）；
+- 提交信息说「改了什么、为什么」，不写「优化」这类空话。

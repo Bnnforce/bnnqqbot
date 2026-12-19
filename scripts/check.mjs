@@ -6323,7 +6323,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const problems131 = [];
     const { existsSync: ex131, statSync: st131, readdirSync: rd131 } = await import('node:fs');
     const { dirname: dn131, resolve: rs131, join: jn131 } = await import('node:path');
-    const docs = ['README.md', ...rd131(join(ROOT, 'docs')).filter((n) => n.endsWith('.md')).map((n) => 'docs/' + n)];
+    const gh = ['CONTRIBUTING.md'];
+    try { const t = rd131(join(ROOT, '.github')); for (const n of t) if (n.endsWith('.md')) gh.push('.github/' + n); } catch { /* 无 .github */ }
+    try { const it = rd131(join(ROOT, '.github', 'ISSUE_TEMPLATE')); for (const n of it) if (n.endsWith('.md')) gh.push('.github/ISSUE_TEMPLATE/' + n); } catch { /* 无模板 */ }
+    const docs = ['README.md', ...gh, ...rd131(join(ROOT, 'docs')).filter((n) => n.endsWith('.md')).map((n) => 'docs/' + n)];
     let checked = 0;
     for (const rel of docs) {
       const abs = join(ROOT, rel);
@@ -6652,6 +6655,39 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!(pkg140.files || []).includes('!**/*.map')) fail('package-clean', 'package.json files 没有排除 sourcemap（npm 包会比手搓包大且暴露源码）');
   } catch (error) {
     fail('longrun-audit', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 141. 开源仓库呈现：文档索引完整 / 贡献指南 / issue 模板 / README 目录 ── */
+{
+  try {
+    const problems141 = [];
+    const { existsSync: ex141, readdirSync: rd141 } = await import('node:fs');
+    const docsIdx = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
+    const docFiles = rd141(join(ROOT, 'docs')).filter((n) => n.endsWith('.md') && n !== 'README.md');
+    const missingIdx = docFiles.filter((n) => !docsIdx.includes('](./' + n + ')'));
+    if (missingIdx.length > 0) problems141.push('文档索引漏了：' + missingIdx.slice(0, 3).join('、'));
+    if (!/上手指南|## 上手/.test(docsIdx)) problems141.push('文档索引没有上手分类');
+    // 索引里的链接必须是原始文件名（中文不能编码，否则仓库里点不开）
+    if (/\)\.\/%[0-9A-F]{2}/.test(docsIdx)) problems141.push('文档索引用了 URL 编码（中文文件点不开）');
+
+    const contrib = readFileSync(join(ROOT, 'CONTRIBUTING.md'), 'utf8');
+    for (const kw of ['scripts/check.mjs', 'scripts/ship.mjs', 'modules/DEVELOPING.md', 'package-audit', 'repo-hygiene']) {
+      if (!contrib.includes(kw)) problems141.push('贡献指南缺：' + kw);
+    }
+    if (!/官方有的走官方，官方没有才自创/.test(contrib)) problems141.push('贡献指南丢了项目原则');
+
+    for (const f of ['.github/ISSUE_TEMPLATE/bug_report.md', '.github/ISSUE_TEMPLATE/feature_request.md', '.github/ISSUE_TEMPLATE/config.yml', '.github/PULL_REQUEST_TEMPLATE.md']) {
+      if (!ex141(join(ROOT, f))) problems141.push('缺 ' + f);
+    }
+    const readme141 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    if (!/## 目录/.test(readme141)) problems141.push('README 没有目录');
+    if (!/\(\/docs\/README\.md\)|\]\(\.\/docs\/README\.md\)/.test(readme141)) problems141.push('README 没链到文档索引');
+    if (!/\]\(\.\/CONTRIBUTING\.md\)/.test(readme141)) problems141.push('README 没链到贡献指南');
+
+    if (problems141.length === 0) pass('repo-presentation', '文档索引 ' + docFiles.length + ' 篇齐全 + 贡献指南 + issue/PR 模板 + README 目录与索引链接');
+    else fail('repo-presentation', problems141.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('repo-presentation', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

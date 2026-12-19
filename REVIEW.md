@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.5.2（2026-12-19）
+
+- 开源仓库呈现：docs 索引 32 篇、CONTRIBUTING 重写、.github issue/PR 模板、README 目录；repo-presentation 自检。
+- check 142/142、e2e 22/22、card 21/21、stage 218。
+- 发布：3.5.2（ship 脚本）。
+
 ## 3.5.1（2026-12-19）
 
 - 新增 longrun-audit（热挂载 20 轮零漂移/会话回收/缓存落盘上限）与 package-audit（发布物 431 文件无 map/无真实标识）。

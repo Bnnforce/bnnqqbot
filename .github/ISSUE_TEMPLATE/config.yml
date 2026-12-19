@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安装与使用文档
+    url: https://github.com/Bnnforce/bnnqqbot#安装
+    about: 先看安装/使用说明；数据与隐私见 docs/隐私与数据.md
