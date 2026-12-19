@@ -7269,6 +7269,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const a2res = await cacheMgr.sessionAlive('session-cache-test');
     if (a1res !== true || a2res !== true) problems151.push('sessionAlive 结果错误');
     if (statCalls !== 1) problems151.push('存在性缓存没生效（stat 了 ' + statCalls + ' 次）');
+    // 有界：600 个不同会话 id 之后缓存不超过 512
+    for (let i = 0; i < 600; i += 1) await cacheMgr.sessionAlive('session-bound-' + i);
+    if (cacheMgr.existsCache.size > 512) problems151.push('存在性缓存无界（size=' + cacheMgr.existsCache.size + '）');
     rm151(ws151, { recursive: true, force: true });
 
     if (problems151.length === 0) pass('session-delete-recovery', '外部删除会话后：旧 agent 取消、prefs 清理、换新 id 新建（不再每轮报错）');
