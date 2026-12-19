@@ -6734,14 +6734,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/6 个配置子页/.test(rd142)) problems142.push('README 配置子页数应为 6');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/140\+ 项/.test(rd142)) problems142.push('README 自检数应写成 140+ 项');
+    if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
+    if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
 
     // ③ 不许再有旧的写死数字（历史漂移过：83/111/39只读/11写/7玩法/94个js/22个文件/15类数据）
     for (const bad of ['83 项', '111 项', '39 个只读', '11 写', '7 玩法', '94 个 js', '22 个文件', '15 类数据 kind', '11 个子页']) {
       if (rd142.includes(bad)) problems142.push('README 仍有旧数字：' + bad);
     }
 
-    if (problems142.length === 0) pass('readme-claims', 'README 数字与实现一致（kind ' + kinds + ' / 子页 ' + subtabCount + ' / 门禁 ' + gates + ' / 配置 6 / 自检 140+）');
+    if (problems142.length === 0) pass('readme-claims', 'README 数字与实现一致（kind ' + kinds + ' / 子页 ' + subtabCount + ' / 门禁 ' + gates + ' / 配置 6 / 自检 150+）');
     else fail('readme-claims', problems142.slice(0, 3).join(' | '));
   } catch (error) {
     fail('readme-claims', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -7346,6 +7347,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       for (const kw of ['配置 UI', '门禁', '性能', '开源合规', '剩余缺口', '真机回归']) if (!doc.includes(kw)) problems153.push('项目状态缺小节：' + kw);
       if (!/dsh-Go/.test(doc)) problems153.push('项目状态没有 dsh-Go 适配状态');
       if (!/未勾选|等待实机/.test(doc)) problems153.push('剩余缺口没有如实写明（不能宣称全部完成）');
+      if (/12 套件/.test(doc)) problems153.push('项目状态的套件数过期');
+      if (/15[0-9] 项断言/.test(doc)) problems153.push('项目状态硬编码断言数（会过期，写「以脚本输出为准」）');
     }
     if (!readFileSync(join(ROOT, 'docs/README.md'), 'utf8').includes('](./项目状态.md)')) problems153.push('文档索引漏了项目状态');
     if (problems153.length === 0) pass('project-status', '目标→证据映射齐全 + 剩余缺口如实列出（真机/dsh-Go 实机待确认）');

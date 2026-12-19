@@ -233,7 +233,7 @@ rm -rf <工作区>/Bot/用户数据
 ## 开发
 
 ```bash
-node scripts/check.mjs           # 自检（140+ 项）
+node scripts/check.mjs           # 自检（150+ 项）
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
 node scripts/smoke.mjs           # 全新工作区用户旅程冒烟
@@ -381,7 +381,7 @@ my-module.zip
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
 | **面板** | `lib/client.js`：统一 BnnBot 入口，3 个一级区 / 17 个子页 |
-| **检测** | `scripts/check.mjs`：自检 140+ 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
+| **检测** | `scripts/check.mjs`：自检 150+ 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -398,7 +398,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 自检 140+ 项，必须全过
+node scripts/check.mjs      # 自检 150+ 项，必须全过
 node scripts/pack.mjs       # 验证能打包
 ```
 
