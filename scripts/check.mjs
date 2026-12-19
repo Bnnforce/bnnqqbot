@@ -6603,7 +6603,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!existsSync(shipPath)) problems139.push('缺 scripts/ship.mjs');
     else {
       const shipSrc = readFileSync(shipPath, 'utf8');
-      const order = ["run('自检'", "run('打包'", "run('同步本机安装'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
+      const order = ["run('发布前核对（含自检）'", "run('打包'", "run('同步本机安装'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
       let last = -1;
       for (const key of order) {
         const at = shipSrc.indexOf(key);
@@ -6622,7 +6622,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (bad.status === 0) problems139.push('ship 接受非法版本参数（应拒绝）');
     }
 
-    if (problems139.length === 0) pass('ops-guard', '删除/移除/解绑 二次确认且说明可恢复；ship 一条命令（自检→打包→npm→提交→release→推送，dry-run/非法版本防护）');
+    if (problems139.length === 0) pass('ops-guard', '删除/移除/解绑 二次确认且说明可恢复；ship 一条命令（发布前核对→打包→npm→提交→release→推送，含 dry-run/非法版本防护）');
     else fail('ops-guard', problems139.slice(0, 3).join(' | '));
   } catch (error) {
     fail('ops-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -6688,6 +6688,64 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('repo-presentation', problems141.slice(0, 3).join(' | '));
   } catch (error) {
     fail('repo-presentation', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 142. README 数字声明与实现一致（防随实现漂移） ── */
+{
+  try {
+    const problems142 = [];
+    const rd142 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const cli142 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const { RULE_SPECS } = await import(join(ROOT, 'lib/rules/engine.js'));
+    // ① 实际值
+    const subtabBlock = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(cli142) || [])[1] || '';
+    const subtabCount = [...subtabBlock.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
+    const gates = RULE_SPECS.length;
+    const os142 = await import('node:os');
+    const ws142 = mkdtempSync(join(os142.tmpdir(), 'bnn-rd-'));
+    const { initBase: ib142 } = await import(join(ROOT, 'lib/base/index.js'));
+    const kinds = Object.keys(ib142({ workspace: ws142, logger: { info() {}, warn() {}, error() {}, debug() {} } }).registryOf().kinds || {}).length;
+    rmSync(ws142, { recursive: true, force: true });
+
+    // ② README 必须写对（数字 + 关键词）
+    if (!new RegExp(kinds + ' 类数据 kind').test(rd142)) problems142.push('README 数据 kind 数应为 ' + kinds);
+    if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
+    if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
+    if (!/6 个配置子页/.test(rd142)) problems142.push('README 配置子页数应为 6');
+    if (!/140\+ 项/.test(rd142)) problems142.push('README 自检数应写成 140+ 项');
+
+    // ③ 不许再有旧的写死数字（历史漂移过：83/111/39只读/11写/7玩法/94个js/22个文件/15类数据）
+    for (const bad of ['83 项', '111 项', '39 个只读', '11 写', '7 玩法', '94 个 js', '22 个文件', '15 类数据 kind', '11 个子页']) {
+      if (rd142.includes(bad)) problems142.push('README 仍有旧数字：' + bad);
+    }
+
+    if (problems142.length === 0) pass('readme-claims', 'README 数字与实现一致（kind ' + kinds + ' / 子页 ' + subtabCount + ' / 门禁 ' + gates + ' / 配置 6 / 自检 140+）');
+    else fail('readme-claims', problems142.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('readme-claims', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 143. 发布核对文档（自动取证可复跑） ── */
+{
+  try {
+    const problems143 = [];
+    const p = join(ROOT, 'docs/发布核对.md');
+    if (!existsSync(p)) problems143.push('缺 docs/发布核对.md（先跑 npm run release-checklist）');
+    else {
+      const doc = readFileSync(p, 'utf8');
+      if (!/自动核对/.test(doc) || !/手动核对（需要维护者操作）/.test(doc)) problems143.push('发布核对文档缺少自动/手动分段');
+      if (/❌ 失败/.test(doc)) problems143.push('发布核对文档里有失败项');
+      if (!/⬜ 待确认/.test(doc)) problems143.push('发布核对文档没有手动待确认项（会被误当全部完成）');
+      if (!/插件版本/.test(doc)) problems143.push('发布核对文档没有版本信息');
+    }
+    const pj143 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pj143.scripts || !/release-checklist/.test(pj143.scripts['release-checklist'] || '')) problems143.push('package.json 缺 release-checklist 脚本');
+    const shipSrc143 = readFileSync(join(ROOT, 'scripts/ship.mjs'), 'utf8');
+    if (!/release-checklist/.test(shipSrc143)) problems143.push('ship 没有先跑发布前核对');
+    if (problems143.length === 0) pass('release-doc', '发布核对文档存在（自动项全通过 + 手动项待确认）+ ship 发版前必跑');
+    else fail('release-doc', problems143.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('release-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

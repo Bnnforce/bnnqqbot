@@ -3,7 +3,7 @@
 > 以官方 `@tencent-connect/dsh-qqbot` 为地基重建的 QQ 机器人插件。
 > 官方有的走官方实现，官方没有的才自创；架构统一、模块化、带完整检测。
 >
-> 与官方的关系：fork 上游 0.5.6，官方 94 个文件全部保留并逐项对齐；
+> 与官方的关系：以官方 `@tencent-connect/dsh-qqbot@0.5.6` 为地基，官方基础设施逐项对齐（对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)）；
 > 在此之上加了模块系统、记忆/叙事/玩法/面板/检测体系。
 >
 > **v3.0 架构**：插件只保留官方 SDK 接入与收发门禁、通用基础层（数据/事件/调度/LLM/权限/规则/面板骨架）和模块系统；
@@ -49,7 +49,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 | | 官方 | zaofan | **本仓库** |
 |---|---|---|---|
-| 代码量 | 437 KB | 24 MB | **约 2 MB 源码 + 6 个内置模块（4 整合包 + 情绪引擎 + 示例）** |
+| 代码量 | 437 KB | 24 MB | **约 4.7 MB 源码（lib 3.6 + modules 1.1，24 个模块引擎）+ 6 个内置模块** |
 | 许可 | MIT | AFL-3.0 | **MIT** |
 | 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
 | 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
@@ -154,9 +154,9 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 | `cwd` | — | 工作目录（Bot 根由其推导） |
 | `provider` / `model` / `preset` | — | 模型路由 |
 | `vision` / `sendFile` | — | 图片识别（含 `vision.timeoutMs` 视觉调用超时）/ 文件发送开关 |
-| `toolsRead` | true | 注册只读工具（39 个） |
-| `toolsWrite` | true | 注册写工具（11 个，会改数据） |
-| `toolsPlay` | true | 注册玩法工具（7 个） |
+| `toolsRead` | true | 注册只读工具（数据查询与官方 OpenAPI 只读能力） |
+| `toolsWrite` | true | 注册写工具（会改数据；含管理类官方接口） |
+| `toolsPlay` | true | 注册玩法工具（积分/抽签/骰子等） |
 | `modulesEnabled` | true | 是否启用模块系统 |
 | `modulesAutoInstall` | true | 首次启动把插件自带模块装到 Bot/modules |
 | `ownerIds` | — | 主人 OpenID（权限判定依据） |
@@ -225,7 +225,8 @@ rm -rf <工作区>/Bot/用户数据
 ## 开发
 
 ```bash
-node scripts/check.mjs           # 83 项自检
+node scripts/check.mjs           # 自检（140+ 项）
+node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
 node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
@@ -359,19 +360,19 @@ my-module.zip
 
 ## 与官方版的差异
 
-**上游**：`@tencent-connect/dsh-qqbot@0.5.6`（94 个 js 文件全部保留）。
-**改动**：22 个文件（逐个在 [THIRD_PARTY.md](THIRD_PARTY.md) 里说明改了什么、为什么）。
+**上游**：`@tencent-connect/dsh-qqbot@0.5.6`（MIT）。文件与能力对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)；
+许可证与来源见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 主要方向：
 
 | 方向 | 说明 |
 |---|---|
 | **模块系统** | `lib/modules/` + `modules/`，内置模块按大分类合并为整合包（可整包启停） |
-| **数据层** | `lib/base/`：15 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
+| **数据层** | `lib/base/`：18 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
-| **面板** | `lib/client.js`：统一 BnnBot 入口，3 个一级区 / 11 个子页 |
-| **检测** | `scripts/check.mjs`：111 项，覆盖语法/安全/官方兼容/并发/性能/行为 |
+| **面板** | `lib/client.js`：统一 BnnBot 入口，3 个一级区 / 16 个子页 |
+| **检测** | `scripts/check.mjs`：自检 140+ 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -388,7 +389,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 111 项自检，必须全过
+node scripts/check.mjs      # 自检 140+ 项，必须全过
 node scripts/pack.mjs       # 验证能打包
 ```
 

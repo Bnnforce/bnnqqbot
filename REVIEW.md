@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.5.3（2026-12-19）
+
+- README 数字声明与实现逐条对齐（kind 18/子页 16/门禁 9/自检 140+），新增 readme-claims 自检防漂移。
+- 新增 release-checklist（8 项审计+合规，生成 docs/发布核对.md）并并入 ship；release-doc 自检。
+- check 144/144、e2e 22/22、card 21/21、stage 218。
+- 发布：3.5.3（ship 脚本）。
+
 ## 3.5.2（2026-12-19）
 
 - 开源仓库呈现：docs 索引 32 篇、CONTRIBUTING 重写、.github issue/PR 模板、README 目录；repo-presentation 自检。

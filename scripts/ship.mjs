@@ -66,7 +66,8 @@ if (next !== pkg.version) {
 }
 
 run('同步版本到源码/文档', 'node', ['scripts/version.mjs']);
-run('自检', 'node', ['scripts/check.mjs']);
+// 发布前核对 = 自检 + 全部审计 + 生成 docs/发布核对.md（单次执行，避免重复跑 check）
+run('发布前核对（含自检）', 'node', ['scripts/release-checklist.mjs']);
 run('打包', 'node', ['scripts/pack.mjs']);
 // 本机安装的插件目录也要同步，否则「仓库是新的、跑的插件还是旧的」（踩过）
 run('同步本机安装', 'node', ['scripts/dev-sync.mjs']);
