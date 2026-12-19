@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.7.0（2026-12-19）
+
+- 新增路径管理页：目录推导清单 / 一键补全缺失 / 单个创建 / 路径推导器（白名单、幂等）。
+- 服务端 paths.overview / paths.ensure / paths.derive；面板 17 子页；paths-manage 自检。
+- check 151/151、e2e 22/22、card 21/21、stage 218。
+- 发布：3.7.0（ship 脚本）。
+
 ## 3.6.5（2026-12-19）
 
 - 按 dsh-Go 规范给 panels 补静态 view 兜底（views/status.json），未重启引擎时也能显示面板；发布包纳入 views/。

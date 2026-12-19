@@ -6916,6 +6916,17 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const objDesc = (cfgSrc148.match(/description\(\{ zh:/g) || []).length;
     if (plainDesc > 0) problems148.push('还有 ' + plainDesc + ' 处裸字符串 description（dsh-Go 原生表单英文界面会回退中文）');
     if (objDesc < 60) problems148.push('中英双语 description 过少（' + objDesc + '）');
+    // 状态条：静态 text 即 ready（规范：ready = strip 注册 || panel/on || text）；面板引用必须存在
+    const strip148 = dg && dg.contributes && dg.contributes['composer.strip'];
+    if (Array.isArray(strip148)) {
+      if (strip148.length > 1) problems148.push('composer.strip 超过 1 个');
+      const panelIds148 = new Set((dg.contributes.panels || []).map((p) => p.id));
+      for (const it of strip148) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(String(it.id || ''))) problems148.push('strip id 非法：' + it.id);
+        if (it.text !== undefined && Array.from(String(it.text)).length > 24) problems148.push('strip text 超过 24 字');
+        if (it.panel !== undefined && !panelIds148.has(it.panel)) problems148.push('strip 引用了不存在的面板：' + it.panel);
+      }
+    }
     // 面板必须有静态 view 兜底（dsh-Go 规范：manifest 里带 view 文件即 ready，不依赖宿主注册）
     const viewRel = dg && dg.contributes && Array.isArray(dg.contributes.panels) && dg.contributes.panels[0] ? dg.contributes.panels[0].view : undefined;
     if (!viewRel) problems148.push('panels[0] 缺 view 静态文件声明（App 会显示「插件还没处理这一项」）');
@@ -7008,6 +7019,74 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('dshgo-view-valid', problems149.slice(0, 3).join(' | '));
   } catch (error) {
     fail('dshgo-view-valid', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 150. 路径管理：推导 / 补全 / 创建（行为验证） ── */
+{
+  try {
+    const problems150 = [];
+    const { mkdtempSync: mk150, rmSync: rm150, existsSync: ex150, statSync: st150 } = await import('node:fs');
+    const os150 = await import('node:os');
+    const ws150 = mk150(join(os150.tmpdir(), 'bnn-paths-'));
+    const { initBase: ib150 } = await import(join(ROOT, 'lib/base/index.js'));
+    const { createAdminHandler: ch150 } = await import(join(ROOT, 'lib/ui/service.js'));
+    const { BNN_METHODS: M150 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+    const quiet150 = { info() {}, warn() {}, error() {}, debug() {} };
+    const base150 = ib150({ workspace: ws150, logger: quiet150 });
+    const h150 = ch150({ getBase: () => base150, getModules: () => null, getCtx: () => null, logger: quiet150 });
+
+    // ① 清单：核心目录 + 数据子目录 + 数据类别，且带推导说明
+    const ov = await h150(M150.pathsOverview, {});
+    const rows150 = ov && ov.ok ? (ov.value.rows || []) : [];
+    const ids150 = new Set(rows150.map((r) => r.id));
+    for (const id of ['workspace', 'bot-root', 'data-root', 'modules', 'persona', 'backups']) if (!ids150.has(id)) problems150.push('清单缺目录：' + id);
+    if (!rows150.every((r) => typeof r.derived === 'string' && r.derived.length > 0)) problems150.push('有目录没有推导说明');
+    if (!ov.value.dataRoot.endsWith('用户数据')) problems150.push('数据根没有按 Bot/用户数据 推导');
+    if (!rows150.some((r) => String(r.id).startsWith('kind:'))) problems150.push('清单没有数据类别');
+
+    // ② 补全：缺失目录能创建，重复调用幂等
+    const missingIds = rows150.filter((r) => !r.isDir).map((r) => r.id).slice(0, 8);
+    if (missingIds.length === 0) problems150.push('临时工作区竟然没有缺失目录（测试无效）');
+    else {
+      const e1 = await h150(M150.pathsEnsure, { ids: missingIds });
+      if (!e1 || e1.ok !== true) problems150.push('补全失败：' + JSON.stringify(e1).slice(0, 120));
+      else if ((e1.value.created || []).length === 0) problems150.push('补全没有创建任何目录');
+      const e2 = await h150(M150.pathsEnsure, { ids: missingIds });
+      if (!e2 || e2.ok !== true || (e2.value.created || []).length !== 0) problems150.push('补全不幂等（第二次仍报告创建）');
+      const ov2 = await h150(M150.pathsOverview, {});
+      const notCreated = missingIds.filter((id) => { const row = (ov2.value.rows || []).find((r) => r.id === id); return row && !row.isDir; });
+      if (notCreated.length > 0) problems150.push('补全后仍缺失：' + notCreated.join(','));
+    }
+
+    // ③ 白名单：未知 id / 空列表 / 超量 全部拒绝，且不创建任何路径
+    for (const bad of [{ ids: ['../etc'] }, { ids: ['kind:不存在'] }, { ids: [] }, { ids: Array.from({ length: 101 }, (_, i) => 'x' + i) }]) {
+      const r = await h150(M150.pathsEnsure, bad);
+      if (!r || r.ok !== false) problems150.push('非法补全没有被拒：' + JSON.stringify(bad).slice(0, 60));
+    }
+
+    // ④ 推导：~ 展开 / 相对路径 / 规范化 / Bot 根 / 存在性
+    const d1 = await h150(M150.pathsDerive, { input: 'Bot/用户数据' });
+    if (!d1 || d1.ok !== true || !String(d1.value.resolved).startsWith(ws150)) problems150.push('相对路径没有按工作区解析');
+    if (!String(d1.value.botRoot).endsWith('/Bot')) problems150.push('相对路径推导 Bot 根不对：' + (d1 && d1.value && d1.value.botRoot));
+    const d2 = await h150(M150.pathsDerive, { input: '~/bnn-test-path' });
+    if (!d2 || !String(d2.value.resolved).startsWith(os150.homedir())) problems150.push('~ 没有展开成 home');
+    const d3 = await h150(M150.pathsDerive, { input: '' });
+    if (!d3 || d3.ok !== false) problems150.push('空输入没有被拒');
+    const d4 = await h150(M150.pathsDerive, { input: '/abs/x/../y' });
+    if (!d4 || d4.ok !== true || d4.value.resolved !== '/abs/y') problems150.push('规范化没去掉 ..：' + (d4 && d4.value && d4.value.resolved));
+    if (!Array.isArray(d4.value.steps) || d4.value.steps.length < 2) problems150.push('推导缺少步骤说明');
+    rm150(ws150, { recursive: true, force: true });
+
+    // ⑤ 客户端接线：管理页签有「路径」、面板渲染路径组件
+    const cli150 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/\[\"paths\", \"路径\"\]/.test(cli150)) problems150.push('管理页签没有「路径」');
+    if (!/function BnnPathsSection\(/.test(cli150)) problems150.push('没有路径管理组件');
+    if (!/paneWrapClass\(\"paths\"\)/.test(cli150)) problems150.push('路径页签没有渲染接线');
+
+    if (problems150.length === 0) pass('paths-manage', '路径清单带推导 + 缺失可补全（幂等/白名单/不越界）+ 路径推导（~/相对/规范化/Bot根）+ 客户端接线');
+    else fail('paths-manage', problems150.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('paths-manage', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
