@@ -6140,6 +6140,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!cli124.includes(kw)) problems124.push(why + '面板缺空态文案');
     }
 
+    // 备份导出 + 日志筛选（新增面板能力必须在 UI 可达）
+    for (const [kw, why] of [
+      ['导出备份', '备份按钮'],
+      ['恢复：停插件后', '备份恢复指引'],
+      ['imqb-diag-filter', '日志筛选输入框'],
+      ['没有匹配的事件', '日志筛选空态'],
+    ]) {
+      if (!cli124.includes(kw)) problems124.push('缺' + why + '（' + kw + '）');
+    }
     if (problems124.length === 0) pass('ui-copy', '无旧导航/吸顶文案，底部固定栏与内容留白正确，5 个面板空态齐全');
     else fail('ui-copy', problems124.slice(0, 3).join(' | '));
   } catch (error) {
@@ -6448,6 +6457,67 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('sdk-install', problems135.slice(0, 3).join(' | '));
   } catch (error) {
     fail('sdk-install', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 136. 数据备份导出（真实 RPC + zip 往返） ── */
+{
+  try {
+    const { mkdtempSync: mk136, mkdirSync: md136, writeFileSync: wf136, readFileSync: rf136, rmSync: rm136, existsSync: ex136 } = await import('node:fs');
+    const os136 = await import('node:os');
+    const { join: j136 } = await import('node:path');
+    const { initBase: ib136 } = await import(j136(ROOT, 'lib/base/index.js'));
+    const { createAdminHandler: ch136 } = await import(j136(ROOT, 'lib/ui/service.js'));
+    const { BNN_METHODS: M136 } = await import(j136(ROOT, 'lib/ui/rpc.js'));
+    const { personaPaths: pp136 } = await import(j136(ROOT, 'lib/ui/persona.js'));
+    const { unzipTo: uz136 } = await import(j136(ROOT, 'lib/modules/zip.js'));
+    const quiet136 = { info() {}, warn() {}, error() {}, debug() {} };
+    const ws136 = mk136(j136(os136.tmpdir(), 'bnn-bak-'));
+    // 造一点真实结构的数据
+    const data136 = j136(ws136, 'Bot', '用户数据');
+    md136(j136(data136, 'content', 'memory', 'groups', 'G1', 'entities', 'groups'), { recursive: true });
+    wf136(j136(data136, 'content', 'memory', 'groups', 'G1', 'entities', 'groups', '猫群.md'), '# 群记忆\n喜欢猫');
+    md136(j136(data136, 'content', 'points'), { recursive: true });
+    wf136(j136(data136, 'content', 'points', 'ledger.json'), JSON.stringify({ U1: 10 }));
+    const pp = pp136(ws136);
+    md136(pp.personasDir, { recursive: true });
+    wf136(j136(pp.personasDir, '猫娘.md'), '# 角色卡\n猫娘');
+    const base136 = ib136({ workspace: ws136, logger: quiet136 });
+    const h136 = ch136({ getBase: () => base136, getModules: () => null, getCtx: () => null, logger: quiet136 });
+    const r136 = await h136(M136.dataBackup, {});
+    if (!r136 || !r136.ok || !r136.value || !r136.value.path) {
+      fail('backup-export', 'data.backup 没产出备份文件：' + JSON.stringify(r136 && r136.error).slice(0, 120));
+    } else {
+      const v = r136.value;
+      if (!ex136(v.path)) fail('backup-export', '备份文件未落盘：' + v.path);
+      if (!String(v.path).includes(j136('Bot', '备份'))) fail('backup-export', '备份不在 Bot/备份/ 下：' + v.path);
+      else if (!(v.bytes > 0) || !(v.files >= 3)) fail('backup-export', '备份体积/文件数异常（' + v.bytes + 'B / ' + v.files + ' 个）');
+      else {
+        const uz = uz136(rf136(v.path), j136(ws136, 'bare'));
+        if (!uz.ok) fail('backup-export', '备份 zip 解不回来：' + uz.error);
+        else {
+          const names = uz.files.join(',');
+          const must = ['用户数据/content/memory/groups/G1/entities/groups/猫群.md', '人格/角色卡/猫娘.md', 'README-恢复说明.txt'];
+          const missing = must.filter((m) => !uz.files.includes(m));
+          if (missing.length > 0) fail('backup-export', '备份缺文件：' + missing.join('、'));
+          else if (!/用户数据/.test(names) || !/恢复办法/.test(rf136(j136(ws136, 'bare', 'README-恢复说明.txt'), 'utf8'))) fail('backup-export', '恢复说明内容不对');
+          else pass('backup-export', '真实导出通过：' + v.files + ' 个文件 / ' + Math.round(v.bytes / 1024) + 'KB，zip 可解回且含用户数据/人格/恢复说明');
+        }
+      }
+    }
+    // 空数据 → 明确失败（不是产出一个空包）
+    const ws138 = mk136(j136(os136.tmpdir(), 'bnn-bak0-'));
+    const base138 = ib136({ workspace: ws138, logger: quiet136 });
+    const h138 = ch136({ getBase: () => base138, getModules: () => null, getCtx: () => null, logger: quiet136 });
+    const r138 = await h138(M136.dataBackup, {});
+    if (!r138 || r138.ok !== false) fail('backup-export', '空数据没有明确失败（会产出空备份）');
+    // UI 可达性
+    const cli136 = readFileSync(j136(ROOT, 'lib/client.js'), 'utf8');
+    if (!/导出备份/.test(cli136) || !/dataBackup/.test(cli136)) fail('backup-export', '面板没有导出备份入口');
+    if (!/恢复：停插件后/.test(cli136)) fail('backup-export', '面板没有恢复指引');
+    rm136(ws136, { recursive: true, force: true });
+    rm136(ws138, { recursive: true, force: true });
+  } catch (error) {
+    fail('backup-export', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
