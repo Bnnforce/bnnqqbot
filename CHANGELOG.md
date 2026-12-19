@@ -1,3 +1,17 @@
+### 3.3.9 — 并发语义验证 + 提示词体积预算
+
+**并发/排队（轨道 D）**
+- 新增 `npm run concurrency-behavior`：用真实 `createMessageHandlingMiddleware` 验证——
+  同 peer 串行、忙时新消息进缓冲并在 A 结束后**合并幸存者只处理一次**、不同 peer 并行、缓冲超过 `maxQueue` 丢弃、`interrupt` 模式不挂守卫直通。
+- 自检 `concurrency-behavior` 真实执行该脚本。
+
+**提示词体积（轨道 B）**
+- 新增 `npm run prompt-audit` 量化注入段：回复判定（smart 有人格规则）**1156 B**、门禁摘要 **925 B**、工具指引（57 工具）**2376 B**、合计 **3533 B**。
+- 约束：门禁摘要不得出现 `lib/`、`modules/` 等实现路径（模型不需要）；各段与合计都有预算，超了自检 `prompt-budget` 直接红。
+- 结论：门禁已全部由代码强制，提示词只剩行为说明，体积在预算内。
+
+验证：check 133/133、e2e 22/22、card 21/21、stage 218。
+
 ### 3.3.8 — 准则文档补齐 + 文档一致性自检 + 面板 RPC 压测
 
 **文档（轨道 E）**

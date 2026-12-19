@@ -6358,6 +6358,44 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('docs-links', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 132. 并发/排队语义 + 提示词体积（真实执行脚本） ── */
+{
+  try {
+    const { spawnSync: sp132 } = await import('node:child_process');
+    const NODE_BIN132 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run132 = sp132(NODE_BIN132, [join(ROOT, 'scripts/concurrency-behavior.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 90000 });
+    const out132 = String(run132.stdout || '') + String(run132.stderr || '');
+    if (run132.status !== 0 || !/并发语义正确/.test(out132)) {
+      const line = out132.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('concurrency-behavior', '并发语义验证失败：' + (line || out132.slice(-160)));
+    } else {
+      pass('concurrency-behavior', '同 peer 串行 + 忙时缓冲合并 / 不同 peer 并行 / maxQueue 溢出丢弃 / interrupt 直通');
+    }
+  } catch (error) {
+    fail('concurrency-behavior', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 133. 提示词体积预算（防止话术无限膨胀） ── */
+{
+  try {
+    const { spawnSync: sp133 } = await import('node:child_process');
+    const NODE_BIN133 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run133 = sp133(NODE_BIN133, [join(ROOT, 'scripts/prompt-audit.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 90000 });
+    const out133 = String(run133.stdout || '') + String(run133.stderr || '');
+    if (run133.status !== 0 || !/提示词体积在预算内/.test(out133)) {
+      const line = out133.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('prompt-budget', '提示词超预算：' + (line || out133.slice(-160)));
+    } else {
+      const total = out133.split('\n').find((l) => l.includes('合计（smart')) || '';
+      pass('prompt-budget', '门禁摘要/回复判定/工具指引 均在预算内（' + total.trim().slice(0, 40) + '）');
+    }
+    const pkg133 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg133.scripts || !/prompt-audit/.test(pkg133.scripts['prompt-audit'] || '')) fail('prompt-budget', 'package.json 缺 prompt-audit 脚本');
+  } catch (error) {
+    fail('prompt-budget', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
