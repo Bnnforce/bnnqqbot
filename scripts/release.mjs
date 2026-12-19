@@ -89,7 +89,14 @@ async function uploadAsset(releaseId, version) {
 async function releaseVersion(version) {
   const tag = 'v' + version;
   const existing = await api('GET', '/releases/tags/' + tag);
-  if (existing.status === 200) { console.log('skip（已存在）', tag); return; }
+  if (existing.status === 200) {
+    const hasAsset = Array.isArray(existing.json?.assets) && existing.json.assets.some((a) => String(a.name || '').endsWith('.tgz'));
+    if (hasAsset) { console.log('skip（已存在）', tag); return; }
+    // 之前创建成功但附件上传失败（网络超时）：补传，不要当成「已完成」跳过
+    console.log('补传附件', tag);
+    await uploadAsset(existing.json.id, version);
+    return;
+  }
   const r = await api('POST', '/releases', {
     tag_name: tag,
     name: 'dsh-bnnqqbot ' + version,
