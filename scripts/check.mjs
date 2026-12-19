@@ -7558,6 +7558,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/服务端 RPC 未注册/.test(cli161)) problems161.push('面板 404 文案没有可操作提示');
     if (!/插件详情|引擎日志/.test(cli161)) problems161.push('404 文案没有指向插件详情/引擎日志');
     if (!/PLUGIN_VERSION/.test(cli161)) problems161.push('404 文案没有带版本号');
+    if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/rpc/dsh-bnnqqbot')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
+    if (!/RPC_CHANNEL_FALLBACK/.test(cli161)) problems161.push('客户端没有 channel 备用通道');
+    if (!/rpcChannelMode/.test(cli161)) problems161.push('客户端没有记住 channel 模式（每次先撞 404）');
     if (problems161.length === 0) pass('rpc-diagnosable', 'RPC 404 可诊断：宿主缺注册器写 diag，面板提示查插件详情/引擎日志并带版本');
     else fail('rpc-diagnosable', problems161.slice(0, 3).join(' | '));
   } catch (error) {
