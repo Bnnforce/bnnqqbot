@@ -2227,6 +2227,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!okR || okR.ok !== true) problems39.push('注入 manager 后唤醒失败');
     if (!called || called.peerId !== 'U2' || called.text !== '在吗') problems39.push('唤醒参数没传到 manager');
 
+    // ④b 模块命令必须有 QQ 上下文门禁（dsh-Go/DSH Web 会话里不能写 QQ 数据）
+    const mwSrc = readFileSync(j(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/这是 QQ 机器人命令，只在 QQ 会话里生效/.test(mwSrc)) problems39.push('模块命令缺少 QQ 上下文门禁');
+    if (!/scope !== 'group' && scope !== 'c2c'/.test(mwSrc)) problems39.push('QQ 上下文门禁判定不对');
     // ⑤ 模块存在
     const mod = readFileSync(j(ROOT, 'modules/mem-pack/engines/mem-wake/index.mjs'), 'utf8');
     if (!/base\.wake/.test(mod)) problems39.push('唤醒模块没调 base.wake');
