@@ -235,6 +235,7 @@ rm -rf <工作区>/Bot/用户数据
 node scripts/check.mjs           # 自检（140+ 项）
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
+node scripts/smoke.mjs           # 全新工作区用户旅程冒烟
 node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
 ```

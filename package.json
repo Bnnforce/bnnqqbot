@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.23",
+  "version": "3.7.24",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -81,7 +81,8 @@
     "release-checklist": "node scripts/release-checklist.mjs",
     "deadcode": "node scripts/deadcode-audit.mjs",
     "migration-audit": "node scripts/migration-audit.mjs",
-    "quality": "node scripts/quality-report.mjs"
+    "quality": "node scripts/quality-report.mjs",
+    "smoke": "node scripts/smoke.mjs"
   },
   "repository": {
     "type": "git",

@@ -7332,6 +7332,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('project-status', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 154. 用户旅程冒烟（全新工作区初始化 + 面板端点） ── */
+{
+  try {
+    const problems154 = [];
+    const p = join(ROOT, 'scripts/smoke.mjs');
+    if (!existsSync(p)) problems154.push('缺 scripts/smoke.mjs');
+    else {
+      const src = readFileSync(p, 'utf8');
+      for (const kw of ['initBase', 'initModules', 'pathsOverview', 'dataSummary', 'modulesList', '冒烟通过']) if (!src.includes(kw)) problems154.push('冒烟脚本缺：' + kw);
+    }
+    const pkg154 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg154.scripts || !/smoke/.test(pkg154.scripts.smoke || '')) problems154.push('package.json 缺 smoke 脚本');
+    const qsrc = readFileSync(join(ROOT, 'scripts/quality-report.mjs'), 'utf8');
+    if (!/smoke\.mjs/.test(qsrc)) problems154.push('质量报告没有跑用户旅程冒烟');
+    if (problems154.length === 0) pass('smoke-suite', '全新工作区冒烟已接入（npm run smoke + 质量报告套件）');
+    else fail('smoke-suite', problems154.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('smoke-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
