@@ -102,6 +102,7 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 | 命令 | 说明 | 谁可用 |
 |---|---|---|
 | `/bot-help` | 所有命令 | 按面板的命令权限 |
+| `/自检` | 插件自检：版本/模块/数据缺失/路径/人格/会话（只读） | 所有人 |
 | `/bot-ping` | 网络延迟 | 同上 |
 | `/bot-version` | 版本信息 | 同上 |
 | `/bot-me` | 你的 OpenID | 同上 |

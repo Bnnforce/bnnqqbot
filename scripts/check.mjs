@@ -7352,6 +7352,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('smoke-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 155. /自检 命令（QQ 里可用的只读自检） ── */
+{
+  try {
+    const problems155 = [];
+    const p = join(ROOT, 'lib/commands/selfcheck.js');
+    if (!existsSync(p)) problems155.push('缺 lib/commands/selfcheck.js');
+    else {
+      const src = readFileSync(p, 'utf8');
+      for (const kw of ["name: ['自检', 'bot-selfcheck']", 'PLUGIN_VERSION', 'registryOf', 'buildPersonaCached', 'scheduler', 'existsCache', '只读']) if (!src.includes(kw)) problems155.push('自检命令缺：' + kw);
+    }
+    const idxSrc = readFileSync(join(ROOT, 'lib/commands/index.js'), 'utf8');
+    if (!/selfcheckCommand/.test(idxSrc)) problems155.push('自检命令没有注册到命令表');
+    const gsrc = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!/command: '自检'/.test(gsrc)) problems155.push('dshGo 面板的「自检」动作没有对应命令');
+    if (problems155.length === 0) pass('selfcheck-command', '/自检 已注册（版本/命令/数据缺失/路径/人格/任务/会话只读输出），dshGo 面板动作可执行');
+    else fail('selfcheck-command', problems155.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('selfcheck-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
