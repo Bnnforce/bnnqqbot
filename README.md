@@ -55,7 +55,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 dsh plugin --profile web add dsh-bnnqqbot
 
 # 或从 GitHub Release 里的 tgz（离线/内网）
-dsh plugin --profile web add ./dsh-bnnqqbot-3.2.0.tgz
+dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 ```
 
 装完**重启 DSH**（模块和面板在启动时加载）。

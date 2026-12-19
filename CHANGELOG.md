@@ -1,3 +1,22 @@
+### 3.3.8 — 准则文档补齐 + 文档一致性自检 + 面板 RPC 压测
+
+**文档（轨道 E）**
+- 补齐 README 里指向但实际缺失的三份准则：
+  - `docs/准则-消息与按钮.md`：msg_type、Markdown 写法、@/引用规则、按钮三种 action、媒体格式、分条口径；
+  - `docs/准则-错误码与限频.md`：错误码全表**由 `lib/base/qq-api.js` 的 ERROR_HINTS 生成**（单一事实源，16 条）、限频与窗口、典型处置；
+  - `docs/准则-事件与接入.md`：三种接入方式、事件清单、中间件链顺序与改动注意点。
+- README 安装示例改用通配版本（`./dsh-bnnqqbot-*.tgz`），不再每次发版手改文档。
+
+**新自检 `docs-links`**
+- README + `docs/*.md` 的相对链接逐条解析校验（跳过代码块与行内代码，16 条链接全部可达）；
+- README 声称的内置模块数 == 实际目录数；README 面板表里的二级页签名 == `client.js` 的 SUBTABS；
+- 若 README 写死 tgz 版本，必须与 `package.json` 一致。
+
+**性能（轨道 D）：面板 RPC 大数据量（真实 handler）**
+- `bench.mjs` 增加 `createAdminHandler` 实测：`data.summary`（30 群 × 8 文件 × 15 类 = 3600 文件）**14ms**，`logs.list` 200 行 **0.1ms**。
+
+验证：check 131/131、e2e 22/22、card 21/21、stage 218。
+
 ### 3.3.7 — 全新环境安装演练 + 大数据量读取预算
 
 **工业化：从 0 安装演练**

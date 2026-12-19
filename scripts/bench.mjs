@@ -106,5 +106,53 @@ console.log('== 大数据量读取（合成数据）==');
   }
 }
 
+
+// ── 面板 RPC 大数据量（真实 createAdminHandler）──
+console.log('');
+console.log('== 面板 RPC 大数据量（真实 handler）==');
+{
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
+  const { initBase } = await import(R + 'lib/base/index.js');
+  const { createAdminHandler } = await import(R + 'lib/ui/service.js');
+  const { BNN_METHODS } = await import(R + 'lib/ui/rpc.js');
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const ws = mkdtempSync(join(os.tmpdir(), 'bnn-bench-rpc-'));
+  const base = initBase({ workspace: ws, logger: quiet });
+  const reg = base.registryOf();
+  const kinds = Object.entries(reg.kinds || {}).slice(0, 15);
+  // 合成 30 群 × 8 文件 × 15 类 = 3600 个数据文件
+  for (const [id, k] of kinds) {
+    const dir = join(base.dataRoot, k.path);
+    for (let g = 0; g < 30; g += 1) {
+      const gd = join(dir, 'group_G' + g);
+      mkdirSync(gd, { recursive: true });
+      for (let f = 0; f < 8; f += 1) writeFileSync(join(gd, 'f' + f + '.md'), '# 数据\n内容内容内容');
+    }
+  }
+  const handler = createAdminHandler({ getBase: () => base, getModules: () => null, getCtx: () => null, logger: quiet });
+  let failed = false;
+  const timedAsync = async (label, budget, fn) => {
+    const start = t0();
+    const out = await fn();
+    const per = t0() - start;
+    const hit = per <= budget;
+    console.log(label.padEnd(34) + (per.toFixed(1) + ' ms').padEnd(14) + (hit ? '✓ ≤ ' : '✗ > ') + budget + 'ms');
+    if (!hit) failed = true;
+    return out;
+  };
+  const summary = await timedAsync('data.summary（30 群×8 文件×15 类）', 120, () => handler(BNN_METHODS.dataSummary, {}));
+  const logs = await timedAsync('logs.list（200 行）', 100, () => handler(BNN_METHODS.logsList, { limit: 200 }));
+  const items = summary && summary.value && Array.isArray(summary.value.items) ? summary.value.items : [];
+  const total = items.reduce((n, it) => n + Number(it.count || 0), 0);
+  if (summary && summary.ok === false) { failed = true; console.log('✗ data.summary 返回失败：' + JSON.stringify(summary).slice(0, 120)); }
+  if (total < 3000) { failed = true; console.log('✗ data.summary 统计文件数异常：' + total); }
+  if (logs && logs.ok === false) { failed = true; console.log('✗ logs.list 返回失败'); }
+  rmSync(ws, { recursive: true, force: true });
+  if (!failed) console.log('✓ 面板 RPC 在大数据量下在预算内（' + kinds.length + ' 类 / ' + total + ' 个文件）');
+  else process.exitCode = 1;
+}
+
 console.log('== 说明 ==');
 console.log('diag 已缓存文件大小；引用缓存查询按 key O(1)；人格按 mtime TTL 缓存。');

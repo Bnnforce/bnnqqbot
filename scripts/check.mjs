@@ -6304,6 +6304,60 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('bench-large', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 131. 文档链接与 README 声明一致（防文档腐化） ── */
+{
+  try {
+    const problems131 = [];
+    const { existsSync: ex131, statSync: st131, readdirSync: rd131 } = await import('node:fs');
+    const { dirname: dn131, resolve: rs131, join: jn131 } = await import('node:path');
+    const docs = ['README.md', ...rd131(join(ROOT, 'docs')).filter((n) => n.endsWith('.md')).map((n) => 'docs/' + n)];
+    let checked = 0;
+    for (const rel of docs) {
+      const abs = join(ROOT, rel);
+      // 代码块/行内代码里的 Markdown 语法是示例，不是真链接
+      const text = readFileSync(abs, 'utf8').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+      for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        const target = m[1];
+        if (/^(https?:|mailto:|#)/.test(target)) continue;
+        const clean = target.split('#')[0].split('?')[0];
+        if (!clean) continue;
+        if (clean.startsWith('/')) continue; // 绝对路径不校验
+        const resolved = rs131(dn131(abs), clean);
+        checked += 1;
+        if (!ex131(resolved)) problems131.push(rel + ' → ' + target + '（不存在）');
+      }
+    }
+    if (checked < 10) problems131.push('文档链接样本过少（' + checked + '）');
+
+    // README 安装示例里的 tgz 版本必须与 package.json 一致（否则新用户照着装会 404）
+    const pkg131 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const readme131 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    if (!/dsh-bnnqqbot-[^\s]*\.tgz/.test(readme131)) problems131.push('README 安装示例里没有 tgz');
+    const tgzVer = /dsh-bnnqqbot-([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?)\.tgz/.exec(readme131);
+    if (tgzVer && tgzVer[1] !== pkg131.version) problems131.push('README tgz 版本 ' + tgzVer[1] + ' ≠ package ' + pkg131.version);
+
+    // README 声称的内置模块数与实际目录数一致
+    const modCount = rd131(join(ROOT, 'modules')).filter((n) => {
+      try { return st131(join(ROOT, 'modules', n)).isDirectory() && ex131(join(ROOT, 'modules', n, 'module.prop')); } catch { return false; }
+    }).length;
+    const claimed = /([0-9]+) 个内置模块/.exec(readme131);
+    if (!claimed) problems131.push('README 没有写内置模块数');
+    else if (Number(claimed[1]) !== modCount) problems131.push('README 写 ' + claimed[1] + ' 个内置模块，实际 ' + modCount + ' 个');
+
+    // README 面板表里的二级页签名字必须与 client.js 的 SUBTABS 一致（抽查全部）
+    const cli131 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const tabLabels = [...cli131.matchAll(/\["[a-z]+", "([^"]+)"\]/g)].map((m) => m[1]);
+    const labels = [...new Set(tabLabels)].filter((x) => /[\u4e00-\u9fa5]/.test(x));
+    for (const label of labels) {
+      if (!readme131.includes(label)) problems131.push('README 面板表缺页签「' + label + '」');
+    }
+
+    if (problems131.length === 0) pass('docs-links', '文档链接 ' + checked + ' 条全部可达，README 版本/模块数/页签名与实现一致');
+    else fail('docs-links', problems131.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('docs-links', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
