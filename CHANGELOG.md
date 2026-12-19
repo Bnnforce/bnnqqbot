@@ -1,3 +1,22 @@
+### 3.6.3 — dsh-Go 真机反馈修复 + 原生表单折叠
+
+**跟截图修的两个问题**
+- `/dshGo/contributes/composer.actions/1/effect`「格式不对，已略过」：dsh-Go 的 `effect.command.name` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`，中文「签到」被拒 → 改用命令别名 **`checkin`**；自检增加该正则校验（防再写中文/带 `/`）。
+- `/dshGo/contributes/panels/0`「插件还没处理这一项」：当时引擎跑的是 **3.5.8**（诊断 `bot.ready version=3.5.8`），原生面板代码 3.6.1 才有 → **重启引擎**即可；面板注册成功/失败现在写 `dshgo.panel-registered` / `dshgo.panel-failed` 诊断，日志可直接确认。
+- 另加了 `on('help')` / `on('checkin')` 兜底处理（部分 App 版本对静态 effect 失败会回落 invoke）。
+
+**原生表单折叠**：6 个大配置组（access/ownerPolicy/media/vision/sendFile/proactiveDelivery）标 `.collapse()` 默认折叠；`dshgo-adapter` 加行为断言（toJSON 里必须 `meta.collapse === true`）。
+
+验证：check 149/149、e2e 22/22、card 21/21、stage 218。
+
+### 3.6.3 — dsh-Go 原生表单折叠收口
+
+- 6 个大对象配置组（`access` / `ownerPolicy` / `media` / `vision` / `sendFile` / `proactiveDelivery`）在 schema 上标 `.collapse()`：
+  dsh-Go 原生设置页里默认折叠，展开才编辑，不再一屏几十个字段；网页面板不受影响。
+- `dshgo-adapter` 自检加**行为断言**：直接 import `ConfigSchema.toJSON()`，逐组检查 `meta.collapse === true`，防止后续改 schema 时丢失。
+
+验证：check 149/149、e2e 22/22、card 21/21、stage 218。
+
 ### 3.6.2 — dsh-Go 原生表单中英双语
 
 - Config schema 的 **70 处 `description` 全部改为 `{ zh, en }`** 双语对象：dsh-Go 按 App 语言取值，英文界面不再回退中文；网页面板的帮助文案不受影响（本来就是独立文案）。

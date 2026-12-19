@@ -46,9 +46,63 @@
 - 工具行由 App 通用渲染（图标+名字+摘要）；
 - `SKILL.md` 暂无（后续可补：让 App 的「技能」页出现用法说明）。
 
+## 真机反馈修复（2026-12-19）
+
+App「原生界面」页曾报：
+1. `/dshGo/contributes/composer.actions/1/effect` **格式不对，已略过** —— 原因：`effect.command.name` 必须是 ASCII（App 的 invoke schema 正则 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}# dsh-Go 适配说明
+
+> 目标：在 [dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)（把 DSH 装进口袋的客户端）里，让本插件按它**原生**的方式出现——
+> 原生设置表单、原生入口/面板，而不是只能开网页版。
+
+## 两种客户端形态
+
+| 形态 | 说明 | 本插件支持 |
+|---|---|---|
+| **本机引擎** | dsh-Go 在手机上跑 DSH 引擎（自带桥 `/dsh-go/v1/plugin-config`） | ✅ 原生配置表单 + 原生面板 |
+| **远程主机** | App 连电脑/服务器上的 DSH（SSH/Relay） | 原生配置取决于该主机是否装了兼容桥；Relay 无 HTTP 通道时只显示 `.volatile()` 字段 |
+| **网页版** | 浏览器里打开 DSH Web | ✅ 原有完整面板（本插件的 `lib/client.js`） |
+
+## 已适配内容
+
+### 1. 原生设置表单（零 App 代码）
+
+本插件导出 `Config`（schemastery schema），dsh-Go 会把它画成原生设置页：
+- `boolean → 开关`、`enum/union 常量 → 分段/选择`、`number → 步进`、`string → 文本`、
+  `array<string> → 列表`、嵌套 `object → 分组`；
+- 字段 `description` 已全部改为 **`{ zh, en }`** 双语对象（dsh-Go 按 App 语言取，英文界面不再回退中文）；
+- **非 `.volatile()` 字段**（本项目绝大多数配置都需要重载插件才生效）**只在主机有 dsh-go 桥时出现**；
+  这是 dsh-Go 的设计（桥直写 `cordis.patch.yml` 并由 Loader 协调生效），不是插件能绕过的。
+- 密钥（AppSecret）在本插件里不通过设置表单编辑：走面板「管理 › 连接」扫码/填写，避免裸 secret 落 profile。
+
+### 2. 原生入口与面板（`dshGo` 清单）
+
+`package.json` 声明：
+```jsonc
+"dshGo": { "v": 1, "title": { "zh": "BnnBot", "en": "BnnBot" }, "icon": "bot",
+  "contributes": {
+    "composer.actions": [
+      { "id": "help", "label": { "zh": "帮助", "en": "Help" }, "effect": { "type": "command", "name": "bot-help" } },
+      { "id": "checkin", "label": { "zh": "签到", "en": "Check-in" }, "effect": { "type": "command", "name": "签到" } }
+    ],
+    "panels": [{ "id": "status", "title": { "zh": "BnnBot 状态", "en": "BnnBot Status" }, "placement": ["session.tab", "features", "plugin"] }]
+  } }
+```
+- 输入框上方胶囊：**帮助**、**签到**（点了直接在当前对话执行对应斜杠命令）；
+- 原生面板 **BnnBot 状态**：模块/命令/工具/任务数量 + 「查看全部指令 / 运行自检 / 签到 / 抽签」快捷项（点按执行命令，不直接发消息）；
+- 宿主半侧在 `lib/index.js` 用 `ctx.inject(['dshGo'], …)` 注册（没有桥接的主机会跳过回调，不影响插件启动）。
+
+### 3. 斜杠命令 / 工具 / 技能
+
+- 37 个斜杠命令在 App 的 `/` 菜单原生出现（零适配）；
+- 工具行由 App 通用渲染（图标+名字+摘要）；
+- `SKILL.md` 暂无（后续可补：让 App 的「技能」页出现用法说明）。
+
+），中文命令名「签到」被拒。已改用命令别名 **`checkin`**。
+2. `/dshGo/contributes/panels/0` **插件还没处理这一项，暂不显示** —— 原因：当时引擎跑的插件是 **3.5.8**（面板代码 3.6.1 才加），需要**重启引擎**；重启后注册成功会写 `dshgo.panel-registered` 诊断，失败写 `dshgo.panel-failed`。
+
 ## 已知限制 / 待办
 
-- **英文界面**：已补 `{zh,en}`；字段 `label` 仍由 App 按 key/自带文案处理；大分组默认折叠（`.collapse()`）尚未加，原生表单会比较长。
+- **英文界面**：已补 `{zh,en}`；大分组（access/ownerPolicy/media/vision/sendFile/proactiveDelivery）已标 `.collapse()` 默认折叠，原生表单不会一屏几十个字段。
 - **网页版专属能力**：完整面板（总览/功能/管理、数据浏览、日志筛选、备份导出）是 DSH Web 客户端实现，
   dsh-Go 里通过「在网页版打开」进入；原生面板只放高频状态与快捷操作，不复制整套面板；
 - **Relay 远程主机**：无 HTTP 桥通道时原生配置只显示 volatile 字段；

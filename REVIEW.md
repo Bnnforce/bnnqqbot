@@ -1,5 +1,18 @@
 # 交付前审查记录
 
+## 3.6.3（2026-12-19）
+
+- dsh-Go 原生表单：6 个大配置组默认折叠（.collapse()），dshgo-adapter 加行为断言。
+- check 149/149、e2e 22/22、card 21/21、stage 218。
+- 发布：3.6.3（ship 脚本）。
+
+## 3.6.3（2026-12-19）
+
+- dsh-Go 反馈修复：签到胶囊命令名改 checkin（App 要求 ASCII）；面板注册加诊断事件；on 兜底。
+- dsh-Go 原生表单：6 个大配置组默认折叠（.collapse()），自检加行为断言。
+- check 149/149、e2e 22/22、card 21/21、stage 218。
+- 发布：3.6.3（ship 脚本）。
+
 ## 3.6.2（2026-12-19）
 
 - dsh-Go 原生表单 i18n：Config schema 70 处 description 全部 {zh,en}；dshgo-adapter 增加守门。

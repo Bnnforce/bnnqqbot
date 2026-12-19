@@ -6883,6 +6883,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
               const allowed = ['insert', 'command', 'open', 'link', 'toast', 'copy'];
               if (!allowed.includes(eff.type)) problems148.push('静态 effect 类型不允许：' + eff.type);
               if (eff.type === 'command' && String(eff.name || '').startsWith('/')) problems148.push('command name 不能带 /：' + eff.name);
+              if (eff.type === 'command' && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(String(eff.name || ''))) problems148.push('effect.command.name 不符合 dsh-Go 正则（中文/空格会被判格式不对）：' + eff.name);
+              if (eff.type === 'insert' && (String(eff.text || '').length < 1 || String(eff.text || '').length > 2000)) problems148.push('effect.insert.text 长度非法');
+
             }
           }
           if (slot === 'panels') {
@@ -6893,9 +6896,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
       if (!String(dg.icon || '').trim()) problems148.push('缺 icon');
     }
+    // 原生表单分组默认折叠：大对象组必须有 meta.collapse（否则 App 里一屏几十个字段）
+    const cfgMod148 = await import(join(ROOT, 'lib/config.js'));
+    const json148 = cfgMod148.ConfigSchema.toJSON();
+    const root148 = json148.refs[json148.uid];
+    for (const f of ['access', 'ownerPolicy', 'media', 'vision', 'sendFile', 'proactiveDelivery']) {
+      const id = root148.dict[f];
+      const node = id === undefined ? null : json148.refs[id];
+      if (!node || !node.meta || node.meta.collapse !== true) problems148.push('配置组没有默认折叠：' + f);
+    }
     const src148 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
     if (!/ctx\.inject\(\['dshGo'\]/.test(src148)) problems148.push('没有注册原生面板（ctx.inject([\'dshGo\'])）');
     if (!/dshGo\.panel\('status'/.test(src148)) problems148.push('没有注册 panels.status 的视图');
+    if (!/dshgo\.panel-registered/.test(src148)) problems148.push('面板注册没有诊断事件（重启后无法从日志确认是否注册成功）');
     if (!/\{ command: 'bot-help' \}|command: '签到'/.test(src148)) problems148.push('面板动作没有写回斜杠命令');
     // 原生表单的中英文描述：dsh-Go 按 App 语言取；必须全部是 {zh,en} 对象，不能留裸中文字符串
     const cfgSrc148 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');

@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.6.2",
+  "version": "3.6.3",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -155,7 +155,7 @@
           "icon": "calendar",
           "effect": {
             "type": "command",
-            "name": "签到"
+            "name": "checkin"
           }
         }
       ],
