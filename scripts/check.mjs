@@ -7528,6 +7528,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('paths-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 160. /备份 命令（主人远程备份，与面板同一实现） ── */
+{
+  try {
+    const problems160 = [];
+    const p = join(ROOT, 'lib/commands/backup.js');
+    if (!existsSync(p)) problems160.push('缺 lib/commands/backup.js');
+    else {
+      const src = readFileSync(p, 'utf8');
+      for (const kw of ["name: ['备份', 'bot-backup']", 'exportBackup', 'canManage', '只有主人能用', '恢复']) if (!src.includes(kw)) problems160.push('/备份 命令缺：' + kw);
+    }
+    if (!/backupCommand\(/.test(readFileSync(join(ROOT, 'lib/commands/index.js'), 'utf8'))) problems160.push('/备份 命令没有注册');
+    // 面板与命令同源：service 必须调用 lib/backup/export.js
+    if (!/exportBackup\(base\)/.test(readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8'))) problems160.push('面板备份没有复用 exportBackup（两处实现会漂移）');
+    if (!readFileSync(join(ROOT, 'README.md'), 'utf8').includes('/备份')) problems160.push('README 命令表没有 /备份');
+    if (problems160.length === 0) pass('backup-command', '/备份 已注册（仅主人，与面板同源 exportBackup）');
+    else fail('backup-command', problems160.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('backup-command', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

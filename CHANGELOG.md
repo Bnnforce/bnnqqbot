@@ -1,3 +1,12 @@
+### 3.7.38 — /备份 命令 + 备份实现同源
+
+- 备份逻辑从面板 handler 里抽成 `lib/backup/export.js`（`exportBackup(base)`），面板 `data.backup` 与 QQ 命令**同一份实现**，避免两处漂移；
+- 新增 `/备份`（别名 `/bot-backup`，**仅主人**）：导出 zip 到 `Bot/备份/`，返回相对路径/大小/文件数（超限跳过计数）与恢复说明；
+- 面板行为不变（内部改为调用公共模块）；自检 `backup-command` 校验注册/主人门禁/同源引用；`imports-complete` 顺带覆盖新模块的 fs 导入；
+- README 命令表补 `/备份`。
+
+验证：check 161/161、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.37 — /路径 命令（QQ 内只读路径概览与推导）
 
 - 路径管理此前只能在面板里用；远程/dsh-Go 面板不便时，在 QQ 里发：
