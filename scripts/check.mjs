@@ -7444,6 +7444,50 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('command-refs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 157. 面板入参模糊测试：任何 JSON 载荷都不许抛/污染 ── */
+{
+  try {
+    const problems157 = [];
+    const { mkdtempSync: mk157, rmSync: rm157 } = await import('node:fs');
+    const os157 = await import('node:os');
+    const ws157 = mk157(join(os157.tmpdir(), 'bnn-fuzz-'));
+    const quiet157 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib157 } = await import(join(ROOT, 'lib/base/index.js'));
+    const { createConfigRpcHandler: ch157 } = await import(join(ROOT, 'lib/runtime/config-routes.js'));
+    const { createAdminHandler: ah157 } = await import(join(ROOT, 'lib/ui/service.js'));
+    const { BNN_METHODS: M157 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+    const base157 = ib157({ workspace: ws157, logger: quiet157 });
+    let updates157 = 0;
+    const cfgHandler = ch157(quiet157, { currentConfig: () => ({ appId: '1000000000', access: { c2cMode: 'open', commandMode: 'open', groupMode: 'open' } }), boundAppId: () => '1000000000', commands: () => [], onUpdateConfig: () => { updates157 += 1; return true; } });
+    const admin = ah157({ getBase: () => base157, getModules: () => null, getCtx: () => null, logger: quiet157 });
+    // 确定性伪随机（可复现），覆盖各种形状
+    let seed157 = 123456789;
+    const rand157 = () => { seed157 = (seed157 * 1103515245 + 12345) % 2147483648; return seed157 / 2147483648; };
+    const weird = [null, true, false, 0, -1, 1e308, '', 'x', '中文', 'a'.repeat(600), [], [1, 2], {}, { __proto__: { polluted: true } }, { constructor: 1 }, { nested: { deep: [1, { a: 'b' }] } }, '\u0000', '../../etc/passwd', '/etc/passwd'];
+    const keys157 = ['appId', 'appSecret', 'ownerIds', 'access', 'vision', 'sendFile', 'media', 'proactiveDelivery', 'replyGate', 'replyFormat', 'textChunkBytes', 'modulesEnabled', 'reasoningEffort', 'unknownKey', '__proto__', 'constructor'];
+    let calls157 = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const key = keys157[Math.floor(rand157() * keys157.length)];
+      const value = weird[Math.floor(rand157() * weird.length)];
+      try { const r = await cfgHandler('config.set', { [key]: value, expectedAppId: '1000000000' }); if (!r || typeof r.ok !== 'boolean') problems157.push('config.set 返回非法信封'); calls157 += 1; }
+      catch (e) { problems157.push('config.set 抛错：' + key + ' / ' + (e instanceof Error ? e.message : String(e))); break; }
+    }
+    for (const value of weird) {
+      for (const payload of [{ ids: [value] }, { ids: value }, { input: value }, { kind: value, name: value }, { id: value }]) {
+        for (const method of [M157.pathsEnsure, M157.pathsDerive, M157.contentRead, M157.modulesDetail]) {
+          try { const r = await admin(method, payload); if (!r || typeof r.ok !== 'boolean') problems157.push(method + ' 返回非法信封'); }
+          catch (e) { problems157.push(method + ' 抛错：' + (e instanceof Error ? e.message : String(e)).slice(0, 80)); }
+        }
+      }
+    }
+    if (({}).polluted !== undefined) problems157.push('发生原型污染');
+    rm157(ws157, { recursive: true, force: true });
+    if (problems157.length === 0) pass('panel-fuzz', '面板入参模糊测试通过（config.set ' + calls157 + ' 次 + 路径/内容/模块 4 端点 × ' + weird.length + ' 形状，无抛错/无原型污染）');
+    else fail('panel-fuzz', problems157.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('panel-fuzz', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
