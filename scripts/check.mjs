@@ -7100,6 +7100,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/\[\"paths\", \"路径\"\]/.test(cli150)) problems150.push('管理页签没有「路径」');
     if (!/function BnnPathsSection\(/.test(cli150)) problems150.push('没有路径管理组件');
     if (!/paneWrapClass\(\"paths\"\)/.test(cli150)) problems150.push('路径页签没有渲染接线');
+    if (!/goTo\("manage", "paths"\)/.test(cli150)) problems150.push('总览自检没有跳转路径页的补全入口');
 
     if (problems150.length === 0) pass('paths-manage', '路径清单带推导 + 缺失可补全（幂等/白名单/不越界）+ 路径推导（~/相对/规范化/Bot根）+ 客户端接线');
     else fail('paths-manage', problems150.slice(0, 3).join(' | '));
