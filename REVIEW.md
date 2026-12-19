@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.3.6（2026-12-19）
+
+- 配置端到端生效验证 npm run config-behavior（22 项）+ config-behavior 自检。
+- 媒体链路审计（附件/视觉上限、清理与回收定时器 unref）。
+- 新增 docs/隐私与数据.md + README 链接 + privacy-doc 自检。
+- check 128/128、e2e 22/22、card 21/21、stage 218。
+- 发布：3.3.6。
+
 ## 3.3.5（2026-12-19）
 
 - 命令层：ownerOnly 结构化门禁（8 个仅主人命令执行层强制）+ /bot-help 列出 37 个模块指令（非主人隐藏 ownerOnly）。

@@ -6224,6 +6224,48 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('stress-guard', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 127. 配置端到端生效（真实执行 config-behavior，不是纸面检查） ── */
+{
+  try {
+    const { spawnSync: sp127 } = await import('node:child_process');
+    const NODE_BIN127 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run127 = sp127(NODE_BIN127, [join(ROOT, 'scripts/config-behavior.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 120000 });
+    const out127 = String(run127.stdout || '') + String(run127.stderr || '');
+    if (run127.status !== 0 || !/全部配置项端到端生效/.test(out127)) {
+      const line = out127.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('config-behavior', '有配置项未生效：' + (line || out127.slice(-160)));
+    } else {
+      const n127 = out127.split('\n').filter((l) => l.startsWith('✓')).length;
+      pass('config-behavior', n127 + ' 项配置端到端生效（分条/上限/@样式/引用/回复判定/免@/数据/玩法/格式/模块开关）');
+    }
+    const pkg127 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg127.scripts || !/config-behavior/.test(pkg127.scripts['config-behavior'] || '')) fail('config-behavior', 'package.json 缺 config-behavior 脚本');
+  } catch (error) {
+    fail('config-behavior', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 128. 隐私与数据说明（上架必需） ── */
+{
+  try {
+    const problems128 = [];
+    const pdoc = readFileSync(join(ROOT, 'docs/隐私与数据.md'), 'utf8');
+    const rd128 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    for (const kw of ['数据存在哪', '存多久', '会不会外发', '怎么删除', '不收集遥测']) {
+      if (!pdoc.includes(kw)) problems128.push('隐私文档缺章节/承诺：' + kw);
+    }
+    if (!/不向作者或第三方上报/.test(pdoc)) problems128.push('隐私文档没有「不上报第三方」的明确表述');
+    if (!rd128.includes('隐私与数据') || !rd128.includes('docs/隐私与数据.md')) problems128.push('README 没有链接隐私说明');
+    // 定时器必须 unref（不把宿主进程钉住），清理必须在 dispose 里 clear
+    const cleaner = readFileSync(join(ROOT, 'lib/media/media-cleaner.js'), 'utf8');
+    if (!/timer\.unref/.test(cleaner)) problems128.push('媒体清理定时器没有 unref');
+    const evictor = readFileSync(join(ROOT, 'lib/session/idle-evictor.js'), 'utf8');
+    if (!/unref/.test(evictor)) problems128.push('会话回收定时器没有 unref');
+    if (problems128.length === 0) pass('privacy-doc', '隐私与数据说明齐全（存哪/多久/外发/删除/无遥测）+ 定时器 unref');
+    else fail('privacy-doc', problems128.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('privacy-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

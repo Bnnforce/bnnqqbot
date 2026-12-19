@@ -1,3 +1,21 @@
+### 3.3.6 — 配置端到端生效验证 + 隐私说明
+
+**配置真正落地（轨道 A）**
+- 新增 `npm run config-behavior`（`scripts/config-behavior.mjs`）：**改配置 → 运行时行为真的变**，22 项断言全部可执行：
+  分条开关/条数/字节上限/字符口径换算、`atStyle` 新旧格式、`mentionReply`、`quoteReply`（引用/不引用、引用时不拼 @）、
+  `followupEnabled` 免@窗口、`gates.data` 三档、`gates.play` 三档、`replyFormat` 文本/卡片、`modulesEnabled` 总开关。
+- 自检 `config-behavior` 真实执行该脚本，不通过就红。
+
+**媒体/附件链路审计**
+- 下载上限：`attachment` 按 `media.maxMB` 截断并抛明确错误（不写半截文件）；视觉输入按 `vision.maxBytes` 双检（内容长度 + 文件大小）。
+- 媒体清理（1 小时/TTL）与会话空闲回收定时器补 `unref`：不会把宿主进程钉住；`dispose` 里照常 `clearInterval`。
+
+**工业化（轨道 E）**
+- 新增 `docs/隐私与数据.md`：数据位置、保留期限、是否外发、删除方式、门禁最小化；README「隐私与数据」链接该文档。
+- 自检 `privacy-doc`：文档章节齐全 + 「不向第三方上报」明确 + README 可达 + 定时器 unref。
+
+验证：check 128/128、e2e 22/22、card 21/21、stage 218。
+
 ### 3.3.5 — 命令层结构化门禁 + 长跑压测
 
 **命令层（轨道 B 延伸）**

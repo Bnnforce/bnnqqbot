@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * config-behavior — 配置项端到端生效验证（可复跑）
+ *
+ * 每个断言都是「改配置 → 运行时函数的行为真的变了」，不是「配置文件里有这个键」。
+ * 覆盖：分条、字节/字符上限、@ 样式、引用开关、回复判定、免@窗口、数据门禁、
+ * 玩法门禁、模块总开关、回复格式。
+ *
+ *   node scripts/config-behavior.mjs
+ *
+ * 退出码：0 全部生效 / 1 有配置改了不生效。
+ */
+process.env.BNN_DIAG_TEST = '1';
+const R = new URL('..', import.meta.url).pathname;
+const problems = [];
+const ok = (name, detail) => console.log('✓ ' + name.padEnd(30) + detail);
+const bad = (name, detail) => { problems.push(name + '：' + detail); console.log('✗ ' + name.padEnd(30) + detail); };
+const check = (name, cond, detail) => { if (cond) ok(name, detail); else bad(name, detail); };
+
+console.log('== 配置项端到端生效验证（' + new Date().toISOString() + '）==');
+
+// ── ① 分条与上限：send-out.splitOf ──
+{
+  const { splitOf } = await import(R + 'lib/transport/send-out.js');
+  const off = splitOf({ messageSplit: false, messageSplitMax: 4, textChunkBytes: 1200 });
+  check('messageSplit=false', off.maxMessages === 1 && off.maxBytes === 1200, 'maxMessages=' + off.maxMessages);
+  const on = splitOf({ messageSplit: true, messageSplitMax: 2, textChunkBytes: 1200 });
+  check('messageSplitMax=2', on.maxMessages === 2, 'maxMessages=' + on.maxMessages);
+  const cap = splitOf({ messageSplitMax: 99, textChunkBytes: 99999 });
+  check('textChunkBytes 上限', cap.maxBytes === 3500, 'maxBytes=' + cap.maxBytes);
+  // textChunkLimit 是字符口径（×3 换算成字节），但有 512 字节下限（防切得过碎）
+  const chars = splitOf({ textChunkLimit: 100 });
+  check('textChunkLimit→字节换算', chars.maxBytes === 512, 'maxBytes=' + chars.maxBytes + '（300 字节被 512 下限托底）');
+}
+
+// ── ② @ 样式与引用开关：reply-style.replyStyleOf ──
+{
+  const { replyStyleOf, atTag } = await import(R + 'lib/base/reply-style.js');
+  const atMsg = { kind: 'group', rawEventType: 'GROUP_AT_MESSAGE_CREATE', msgIdx: 'REF_IN' };
+  const plainMsg = { kind: 'group', rawEventType: 'GROUP_MESSAGE_CREATE', msgIdx: 'REF_IN' };
+  // 关掉引用（引用时不拼 @），单测 @ 样式本身
+  const neu = replyStyleOf({ message: atMsg, senderId: 'USER1', config: { atStyle: 'new', quoteReply: false } });
+  const legacy = replyStyleOf({ message: atMsg, senderId: 'USER1', config: { atStyle: 'legacy', quoteReply: false } });
+  check('atStyle=new', neu.mentionPrefix.includes('<qqbot-at-user id="USER1"'), 'prefix=' + neu.mentionPrefix);
+  check('atStyle=legacy', legacy.mentionPrefix === '<@USER1>', 'prefix=' + legacy.mentionPrefix);
+  const noMention = replyStyleOf({ message: atMsg, senderId: 'USER1', config: { mentionReply: false, quoteReply: false } });
+  check('mentionReply=false', noMention.mentionPrefix === '' && noMention.shouldMention === false, 'prefix=' + JSON.stringify(noMention.mentionPrefix));
+  const quoted = replyStyleOf({ message: plainMsg, senderId: 'USER1', config: { quoteReply: true } });
+  const notQuoted = replyStyleOf({ message: plainMsg, senderId: 'USER1', config: { quoteReply: false } });
+  check('quoteReply=true → 引用本条', quoted.messageReference?.message_id === 'REF_IN', 'ref=' + JSON.stringify(quoted.messageReference));
+  check('quoteReply=false → 不引用', notQuoted.messageReference === undefined, 'ref=' + JSON.stringify(notQuoted.messageReference));
+  // 带引用时不拼 @（平台不解析引用消息里的 @ 标签，会显示成文本）
+  const both = replyStyleOf({ message: atMsg, senderId: 'USER1', config: { quoteReply: true } });
+  check('引用时不拼 @', both.messageReference?.message_id === 'REF_IN' && both.mentionPrefix === '', 'mention=' + JSON.stringify(both.mentionPrefix));
+}
+
+// ── ③ 免@窗口：followupEnabled ──
+{
+  const { createFollowupWindow } = await import(R + 'lib/middleware/followup-window.js');
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const off = createFollowupWindow({ logger: quiet, config: { enabled: false } });
+  const ctx = { message: { groupOpenid: 'G1', author: { id: 'U1' }, content: '<qqbot-at-user id="x" />' }, state: { mention: { wasMentioned: true } } };
+  await off.middleware(ctx, async () => {});
+  check('followupEnabled=false', off.isImplicitMention(ctx) === false, 'isImplicitMention=false');
+  const on = createFollowupWindow({ logger: quiet, config: { enabled: true, maxTurns: 2 } });
+  await on.middleware(ctx, async () => {});
+  check('followupEnabled=true', on.isImplicitMention(ctx) === true, 'isImplicitMention=true');
+}
+
+// ── ④ 数据写入 / 玩法门禁 ──
+{
+  const { canWrite } = await import(R + 'lib/base/policy.js');
+  const { canPlaySelf } = await import(R + 'lib/base/points.js');
+  const entry = { writable: 'owner' };
+  const reg = canWrite({ entry, requestedBy: 'U1', ownerIds: ['U1'], rules: { 'gates.data': 'registry' } });
+  const denied = canWrite({ entry, requestedBy: 'U2', ownerIds: ['U1'], rules: { 'gates.data': 'registry' } });
+  const ownerOnly = canWrite({ entry, requestedBy: 'U2', ownerIds: ['U1'], rules: { 'gates.data': 'owner' } });
+  const off = canWrite({ entry, requestedBy: 'U2', ownerIds: ['U1'], rules: { 'gates.data': 'off' } });
+  check('gates.data=registry', reg.allowed === true && denied.allowed === false, '自写=' + reg.allowed + ' 他人=' + denied.allowed);
+  check('gates.data=owner', ownerOnly.allowed === false, '非主人=' + ownerOnly.allowed);
+  check('gates.data=off', off.allowed === true, '任何人=' + off.allowed);
+
+  const deps = (rules) => ({ rules: () => rules, ownerIds: () => ['OWNER'], registry: { kinds: { points: { writable: 'self' } } }, config: {} });
+  const self = canPlaySelf(deps({ 'gates.play': 'self' }), 'U1', 'U1');
+  const selfOther = canPlaySelf(deps({ 'gates.play': 'self' }), 'U1', 'U2');
+  const proxy = canPlaySelf(deps({ 'gates.play': 'owner_proxy' }), 'U1', 'OWNER');
+  const anyone = canPlaySelf(deps({ 'gates.play': 'anyone' }), 'U1', 'U2');
+  check('gates.play=self', self.allowed === true && selfOther.allowed === false, '自己=' + self.allowed + ' 他人=' + selfOther.allowed);
+  check('gates.play=owner_proxy', proxy.allowed === true, '主人代玩=' + proxy.allowed);
+  check('gates.play=anyone', anyone.allowed === true, '任何人=' + anyone.allowed);
+}
+
+// ── ⑤ @ 回敬开关 & 回复格式 ──
+{
+  const { sendOutgoing } = await import(R + 'lib/transport/send-out.js');
+  const calls = [];
+  const bot = { send: async (p) => { calls.push(p); return {}; } };
+  const target = { scope: 'group', targetId: 'G', msgId: 'M' };
+  await sendOutgoing({ bot, target, text: '你好', config: { replyFormat: 'text', messageSplit: false } });
+  await sendOutgoing({ bot, target, text: '你好', config: { replyFormat: 'markdown', messageSplit: false } });
+  const textCall = calls[0] || {};
+  const mdCall = calls[1] || {};
+  check('replyFormat=text', textCall.msgType === 0 && typeof textCall.content === 'string', 'msgType=' + textCall.msgType);
+  check('replyFormat=markdown', mdCall.msgType === 2 && Boolean(mdCall.markdown), 'msgType=' + mdCall.msgType);
+}
+
+// ── ⑥ 模块总开关：modulesEnabled=false ──
+{
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
+  const { initModules } = await import(R + 'lib/modules/index.js');
+  const ws = mkdtempSync(join(os.tmpdir(), 'bnn-cfgb-'));
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const off = await initModules({ workspace: ws, logger: quiet, config: { modulesEnabled: false } });
+  check('modulesEnabled=false', off.loaded.length === 0, 'loaded=' + off.loaded.length);
+  rmSync(ws, { recursive: true, force: true });
+}
+
+console.log('== 结论 ==');
+if (problems.length === 0) {
+  console.log('✓ 全部配置项端到端生效');
+  process.exit(0);
+}
+console.log('✗ 有配置项未生效：');
+for (const p of problems) console.log('  - ' + p);
+process.exit(1);
