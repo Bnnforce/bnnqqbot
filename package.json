@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.10",
+  "version": "3.7.11",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -182,6 +182,29 @@
           "icon": "bot",
           "text": "BnnBot",
           "panel": "status"
+        }
+      ],
+      "composer.tools": [
+        {
+          "id": "tool-status",
+          "label": {
+            "zh": "状态",
+            "en": "Status"
+          },
+          "icon": "chart",
+          "panel": "status"
+        },
+        {
+          "id": "tool-help",
+          "label": {
+            "zh": "帮助",
+            "en": "Help"
+          },
+          "icon": "question",
+          "effect": {
+            "type": "command",
+            "name": "bot-help"
+          }
         }
       ]
     }

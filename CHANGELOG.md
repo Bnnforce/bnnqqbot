@@ -1,3 +1,14 @@
+### 3.7.11 — dsh-Go 原生入口补全（加号面板工具）
+
+- `package.json` 的 `dshGo.contributes` 新增 **`composer.tools`**（输入框加号面板）：
+  - 「**状态**」→ 直接打开原生面板 `status`；
+  - 「**帮助**」→ 执行斜杠命令 `/bot-help`（静态 effect，无需宿主代码）；
+- 加上之前的胶囊「帮助/签到」、状态条「BnnBot」、原生面板「BnnBot 状态」，dsh-Go 侧四个原生入口齐了；
+- 自检 `dshgo-adapter` 增加 tools 约束：数量 ≤4、id 合法唯一、label ≤12、`panel` 必须引用已声明面板、`effect` 只能白名单六种；
+- 适配文档同步（原生入口清单）。
+
+验证：check 152/152、e2e 22/22、card 21/21、stage 218；另跑 deadcode/bench/stress/security/media/longrun/package-audit 全绿。
+
 ### 3.7.10 — 开源安全披露（SECURITY.md）
 
 - 新增 [SECURITY.md](./SECURITY.md)：支持范围（仅最新版）、**GitHub Security Advisories 私密报告**入口、

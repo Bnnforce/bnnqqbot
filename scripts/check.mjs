@@ -6931,6 +6931,19 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (plainDesc > 0) problems148.push('还有 ' + plainDesc + ' 处裸字符串 description（dsh-Go 原生表单英文界面会回退中文）');
     if (objDesc < 60) problems148.push('中英双语 description 过少（' + objDesc + '）');
     // 状态条：静态 text 即 ready（规范：ready = strip 注册 || panel/on || text）；面板引用必须存在
+    // 加号面板工具：数量 ≤4、id 唯一、label ≤12、panel 必须引用已声明面板、effect 白名单
+    const tools148 = dg && dg.contributes && dg.contributes['composer.tools'];
+    if (Array.isArray(tools148)) {
+      if (tools148.length > 4) problems148.push('composer.tools 超过 4 个');
+      const panelIds148b = new Set((dg.contributes.panels || []).map((p) => p.id));
+      for (const it of tools148) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/.test(String(it.id || ''))) problems148.push('tools id 非法：' + it.id);
+        const ll = typeof it.label === 'string' ? it.label : String(((it.label && (it.label.zh || it.label.en)) || ''));
+        if (Array.from(ll).length > 12) problems148.push('tools label 超 12 字：' + it.id);
+        if (it.panel !== undefined && !panelIds148b.has(it.panel)) problems148.push('tools 引用了不存在的面板：' + it.panel);
+        if (it.effect !== undefined && !['insert', 'command', 'open', 'link', 'toast', 'copy'].includes(it.effect.type)) problems148.push('tools effect 类型不允许：' + it.effect.type);
+      }
+    }
     const strip148 = dg && dg.contributes && dg.contributes['composer.strip'];
     if (Array.isArray(strip148)) {
       if (strip148.length > 1) problems148.push('composer.strip 超过 1 个');
