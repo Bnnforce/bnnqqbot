@@ -5755,7 +5755,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'messageHandlingMode') return 'queue';
       if (key === 'cwd') return '';
       if (key === 'dataRoot') return '';
-      if (['provider', 'model', 'preset', 'groupPrompt', 'directPrompt'].includes(key)) return '';
+      if (['provider', 'model', 'preset', 'reasoningEffort', 'groupPrompt', 'directPrompt'].includes(key)) return '';
       if (["requireMention","streaming","showToolResults","debug","autoSessionTitle","quoteReply","mentionReply","messageSplit","suppressRuntimeContext","toolsRead","toolsWrite","toolsPlay","modulesEnabled","modulesDefaultEnabled","modulesAutoInstall","followupEnabled"].includes(key)) return true;
       if (key === 'textChunkBytes') return 3500;
       if (key === 'textChunkLimit') return 4500;
@@ -6712,6 +6712,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
     if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
     if (!/6 个配置子页/.test(rd142)) problems142.push('README 配置子页数应为 6');
+    const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
+    if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
     if (!/140\+ 项/.test(rd142)) problems142.push('README 自检数应写成 140+ 项');
 
     // ③ 不许再有旧的写死数字（历史漂移过：83/111/39只读/11写/7玩法/94个js/22个文件/15类数据）

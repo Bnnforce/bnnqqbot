@@ -1,3 +1,21 @@
+### 3.6.0 — 模型思考强度（reasoningEffort）与模型配置一起调
+
+**面板（配置 → 模型与提示词）**
+- 模型选择下面新增**「思考强度」**：`默认 / 低 / 中 / 高`。
+  - 选项**优先来自宿主模型目录**：`llm.listModels()` 里声明的 `reasoning.efforts`（如提供方只给 `minimal/high`，就只列这两个 + 默认）；
+  - 目录没声明时按常见 `low / medium / high` 兜底，并在 help 里说明「不支持的模型可能被提供方忽略或报错」；
+  - 留空 = 不指定，跟随模型/适配器默认（不会强塞）。
+
+**生效链路（不是只存配置）**
+- 配置键 `reasoningEffort`（service 校验：空或 `[a-z0-9_-]{1,32}`，非法值保存会被拒）；
+- **回复回合**：`ModelResolver` 把强度合并进会话路由（`agentOptions.reasoningEffort`），`/model` 切换模型时保留当前强度；
+- **生成类调用**（日记/群史/回忆录/主动说话/生活计划）：`base.generateText` → `callText` 把 `reasoningEffort` 透传给宿主 `llm.stream` 的 `GenerateOptions`；
+- 未配置时不传该字段（避免把「默认」钉死成某个值）。
+
+**验证**
+- `config-behavior` 增至 **28 项**：callText 透传 / 不配置不强塞 / 默认路由带强度 / `/model` 切换保留 / 目录 reasoning 透出；
+- `config-complete` 覆盖 **52 个 schema 键**可保存；check 148/148、e2e 22/22、card 21/21、stage 218。
+
 ### 3.5.8 — 面板 RPC 穿越补测 + 修「删历史存档失败」
 
 **安全审计覆盖补齐（现 35 项）**

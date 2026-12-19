@@ -117,6 +117,53 @@ console.log('== 配置项端到端生效验证（' + new Date().toISOString() + 
   rmSync(ws, { recursive: true, force: true });
 }
 
+
+// ── ⑦ 思考强度（reasoningEffort）端到端 ──
+{
+  const { callText } = await import(R + 'lib/base/llm.js');
+  const { ModelResolver } = await import(R + 'lib/model/model-resolver.js');
+  const { createModelOptionsProvider } = await import(R + 'lib/runtime/model-options.js');
+
+  // ① callText 把 effort 透传给宿主 GenerateOptions
+  let captured = null;
+  const fakeLlm = {
+    listProviders: () => [],
+    stream: async function* (options) { captured = options; },
+  };
+  await callText({ llm: fakeLlm, provider: 'pi-ai', model: 'demo', user: 'hi', reasoningEffort: 'high' });
+  check('callText 透传思考强度', captured && captured.reasoningEffort === 'high', captured ? JSON.stringify(captured.reasoningEffort) : 'no options');
+
+  // ② 不配 effort 时不塞默认值（跟随模型默认）
+  captured = null;
+  await callText({ llm: fakeLlm, provider: 'pi-ai', model: 'demo', user: 'hi' });
+  check('未配置时不强塞 effort', captured && captured.reasoningEffort === undefined, String(captured && captured.reasoningEffort));
+
+  // ③ ModelResolver：默认路由合并配置 effort；/model 切换保留 effort
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const fakeCtx = { get: () => undefined };
+  const resolver = new ModelResolver(fakeCtx, { provider: 'pi-ai', model: 'demo', reasoningEffort: 'medium', debug: false }, quiet);
+  const route = resolver.getEffectiveRoute('group:G1');
+  check('默认路由带思考强度', route && route.reasoningEffort === 'medium', JSON.stringify(route));
+  resolver.setOverride('group:G1', { provider: 'other', model: 'm2' });
+  const switched = resolver.getEffectiveRoute('group:G1');
+  check('/model 切换保留强度', switched && switched.provider === 'other' && switched.reasoningEffort === 'medium', JSON.stringify(switched));
+  check('无配置时不带 effort', (() => { const r2 = new ModelResolver(fakeCtx, { provider: 'p', model: 'm', debug: false }, quiet).getEffectiveRoute('k'); return r2 && r2.reasoningEffort === undefined; })(), 'undefined');
+
+  // ④ 模型目录里的思考强度透出到面板候选
+  const fakeOptionsCtx = {
+    get: (name) => (name === 'llm'
+      ? {
+          listProviders: () => ['pi-ai'],
+          listModels: async () => [{ id: 'demo', name: 'Demo', reasoning: { defaultEffort: 'low', efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] } }],
+        }
+      : undefined),
+  };
+  const provider = createModelOptionsProvider(fakeOptionsCtx, quiet);
+  const models = await provider.models('pi-ai');
+  const m = models.find((x) => x.id === 'demo');
+  check('目录透出思考强度', Boolean(m && m.reasoning && m.reasoning.efforts.length === 2 && m.reasoning.defaultEffort === 'low'), JSON.stringify(m && m.reasoning).slice(0, 80));
+}
+
 console.log('== 结论 ==');
 if (problems.length === 0) {
   console.log('✓ 全部配置项端到端生效');
