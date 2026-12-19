@@ -114,6 +114,12 @@ App「原生界面」页曾报：
    **已按规范补静态兜底**：`panels[0]` 声明 `"view": "views/status.json"`（只读说明/入口列表，≤32KiB），
    这样即使宿主侧还没注册（未重启引擎）App 也能显示面板；重启后运行时会用动态视图（模块/命令/工具/任务数）覆盖兜底。
 
+## 会话删除（3.7.3 修复）
+
+在 dsh-Go 里删除会话后，插件不会每轮复用已删除的旧 agent：
+复用前先查 `sessionPersistence.stat`，确认不存在就取消旧 agent、清掉 prefs 指向、铸新 `session-<uuid>` 并立即落盘；
+归档会话同样换新 id 重建。日志事件 `session.recreate`（why=deleted/archived）可直接看到重建。
+
 ## 已知限制 / 待办
 
 - **英文界面**：已补 `{zh,en}`；大分组（access/ownerPolicy/media/vision/sendFile/proactiveDelivery）已标 `.collapse()` 默认折叠，原生表单不会一屏几十个字段。

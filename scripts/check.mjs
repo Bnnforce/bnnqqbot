@@ -7152,6 +7152,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // 归档会话：允许重建（不因为归档/删除永远报错）
     const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/session-archived/.test(smSrc) || !/archived \? SessionId\(mintSessionId\(\)\)/.test(smSrc)) problems151.push('归档会话没有重建分支');
+    if (!/diag\('session\.recreate'/.test(smSrc)) problems151.push('会话重建没有 diag 事件（排查时看不到）');
     rm151(ws151, { recursive: true, force: true });
 
     if (problems151.length === 0) pass('session-delete-recovery', '外部删除会话后：旧 agent 取消、prefs 清理、换新 id 新建（不再每轮报错）');
