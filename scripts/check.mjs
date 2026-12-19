@@ -6600,7 +6600,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!existsSync(shipPath)) problems139.push('缺 scripts/ship.mjs');
     else {
       const shipSrc = readFileSync(shipPath, 'utf8');
-      const order = ["run('自检'", "run('打包'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
+      const order = ["run('自检'", "run('打包'", "run('同步本机安装'", "run('发布 npm'", "run('提交'", "run('git commit'", "run('GitHub Release'", '快照已推送'];
       let last = -1;
       for (const key of order) {
         const at = shipSrc.indexOf(key);
