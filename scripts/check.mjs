@@ -6112,6 +6112,40 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('failure-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 124. 面板文案与布局守卫（防旧导航文案/吸顶残留/空态缺失） ── */
+{
+  try {
+    const problems124 = [];
+    const cli124 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const readme124 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+
+    // ① 旧导航路径：「管理 → 配置」已拆成 6 个配置子页，文案不许再出现
+    if (cli124.includes('管理 → 配置')) problems124.push('面板还有旧导航文案「管理 → 配置」');
+    // ② 保存栏已改底部固定，README/面板不许再说「吸顶」
+    if (readme124.includes('吸顶') || /保存栏[^\n]{0,12}吸顶|吸顶[^\n]{0,12}保存栏/.test(cli124)) problems124.push('还有「吸顶保存栏」的旧描述');
+    // ③ 固定保存栏必须 fixed + 底部间距，且内容区留出底部空间（否则最后一行被压住）
+    const barRule = /\.imqb-cfg-actionbar\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*1[0-9]px/s.exec(cli124);
+    if (!barRule) problems124.push('保存栏不是底部固定浮动条');
+    const panesRule = /\.imqb-panes\s*\{[^}]*padding:\s*[^;}]*64px/s.exec(cli124);
+    if (!panesRule) problems124.push('内容区没有为固定保存栏留出底部空间');
+
+    // ④ 每个数据型面板要有空态/加载态（不能出现「空白一片」）
+    for (const [kw, why] of [
+      ['没有已注册的任务', '任务'],
+      ['还没有模块', '模块'],
+      ['暂无记录', '日志'],
+      ['暂无数据类别', '记忆'],
+      ['这个目录下还没有 .md 文件', '人格'],
+    ]) {
+      if (!cli124.includes(kw)) problems124.push(why + '面板缺空态文案');
+    }
+
+    if (problems124.length === 0) pass('ui-copy', '无旧导航/吸顶文案，底部固定栏与内容留白正确，5 个面板空态齐全');
+    else fail('ui-copy', problems124.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('ui-copy', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
