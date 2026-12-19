@@ -1,3 +1,12 @@
+### 3.7.28 — 质量报告扩到 15 套件
+
+- 质量报告新增两个套件：
+  - `concurrency-behavior`：同 peer 串行、忙时缓冲合并、不同 peer 并行、队列超限丢弃、interrupt 直通；
+  - `prompt-audit`（独立跑）：提示词体积预算，门禁摘要只描述行为不含实现细节；
+- 质量报告由 13 → **15 套件**；自检 `quality-report` 仍守门「报告版本 = package.json 版本」。
+
+验证：check 155/155、quality 15 套件全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.27 — 冒烟加模块详情与启停
 
 - 冒烟里按运行时的方式装配安装器（`createInstaller({ modulesRoot, archiveRoot, getMount })`），然后：

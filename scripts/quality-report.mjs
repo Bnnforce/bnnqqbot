@@ -25,6 +25,8 @@ const suites = [
   ['发布物干净度', ['scripts/package-audit.mjs']],
   ['性能基准', ['scripts/bench.mjs']],
   ['长跑压力（有界）', ['scripts/stress.mjs']],
+  ['并发行为（排队/插话/合并）', ['scripts/concurrency-behavior.mjs']],
+  ['提示词预算（独立脚本）', ['scripts/prompt-audit.mjs']],
 ];
 const rows = [];
 let failed = 0;
