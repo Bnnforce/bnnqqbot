@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.6.2（2026-12-19）
+
+- dsh-Go 原生表单 i18n：Config schema 70 处 description 全部 {zh,en}；dshgo-adapter 增加守门。
+- check 149/149、e2e 22/22、card 21/21、stage 218。
+- 发布：3.6.2（ship 脚本）。
+
 ## 3.6.1（2026-12-19）
 
 - dsh-Go 适配 v1：dshGo 清单（胶囊帮助/签到 + 原生状态面板）、宿主 ctx.inject(['dshGo']) 面板注册、适配文档与限制说明；dshgo-adapter 自检。

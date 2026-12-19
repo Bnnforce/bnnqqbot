@@ -6897,6 +6897,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/ctx\.inject\(\['dshGo'\]/.test(src148)) problems148.push('没有注册原生面板（ctx.inject([\'dshGo\'])）');
     if (!/dshGo\.panel\('status'/.test(src148)) problems148.push('没有注册 panels.status 的视图');
     if (!/\{ command: 'bot-help' \}|command: '签到'/.test(src148)) problems148.push('面板动作没有写回斜杠命令');
+    // 原生表单的中英文描述：dsh-Go 按 App 语言取；必须全部是 {zh,en} 对象，不能留裸中文字符串
+    const cfgSrc148 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    const plainDesc = (cfgSrc148.match(/description\('/g) || []).length;
+    const objDesc = (cfgSrc148.match(/description\(\{ zh:/g) || []).length;
+    if (plainDesc > 0) problems148.push('还有 ' + plainDesc + ' 处裸字符串 description（dsh-Go 原生表单英文界面会回退中文）');
+    if (objDesc < 60) problems148.push('中英双语 description 过少（' + objDesc + '）');
     if (!existsSync(join(ROOT, 'docs/dsh-Go-适配.md'))) problems148.push('缺 dsh-Go 适配文档');
     const rdoc148 = readFileSync(join(ROOT, 'README.md'), 'utf8');
     if (!/dsh-Go/.test(rdoc148)) problems148.push('README 没有提到 dsh-Go 适配');

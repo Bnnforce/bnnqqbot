@@ -18,7 +18,7 @@
 本插件导出 `Config`（schemastery schema），dsh-Go 会把它画成原生设置页：
 - `boolean → 开关`、`enum/union 常量 → 分段/选择`、`number → 步进`、`string → 文本`、
   `array<string> → 列表`、嵌套 `object → 分组`；
-- 字段 `description` 目前是中文（App 按 zh 显示；英文环境会回退显示中文，后续补 `{zh,en}`）；
+- 字段 `description` 已全部改为 **`{ zh, en }`** 双语对象（dsh-Go 按 App 语言取，英文界面不再回退中文）；
 - **非 `.volatile()` 字段**（本项目绝大多数配置都需要重载插件才生效）**只在主机有 dsh-go 桥时出现**；
   这是 dsh-Go 的设计（桥直写 `cordis.patch.yml` 并由 Loader 协调生效），不是插件能绕过的。
 - 密钥（AppSecret）在本插件里不通过设置表单编辑：走面板「管理 › 连接」扫码/填写，避免裸 secret 落 profile。
@@ -48,7 +48,7 @@
 
 ## 已知限制 / 待办
 
-- **英文界面**：schema `description` 仍是中文字符串，App 英文环境会回退中文（待补 `{zh,en}`）；
+- **英文界面**：已补 `{zh,en}`；字段 `label` 仍由 App 按 key/自带文案处理；大分组默认折叠（`.collapse()`）尚未加，原生表单会比较长。
 - **网页版专属能力**：完整面板（总览/功能/管理、数据浏览、日志筛选、备份导出）是 DSH Web 客户端实现，
   dsh-Go 里通过「在网页版打开」进入；原生面板只放高频状态与快捷操作，不复制整套面板；
 - **Relay 远程主机**：无 HTTP 桥通道时原生配置只显示 volatile 字段；

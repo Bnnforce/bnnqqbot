@@ -1,3 +1,11 @@
+### 3.6.2 — dsh-Go 原生表单中英双语
+
+- Config schema 的 **70 处 `description` 全部改为 `{ zh, en }`** 双语对象：dsh-Go 按 App 语言取值，英文界面不再回退中文；网页面板的帮助文案不受影响（本来就是独立文案）。
+- `dshgo-adapter` 自检加守门：禁止裸字符串 `description('…')`，双语对象少于此数直接红（防后续新增字段漏翻译）。
+- 适配文档更新：已支持双语描述；遗留项写明「大分组默认折叠（`.collapse()`）尚未加，原生表单会比较长」。
+
+验证：check 149/149、e2e 22/22、card 21/21、stage 218。
+
 ### 3.6.1 — dsh-Go 适配 v1（原生入口与面板）
 
 针对「在 dsh-Go 里插件配置/配置页不适配」：先读了它的规范（`docs/design/plugin-config.md`、`docs/plugins/native-for-free.md`、`docs/plugins/slots.md`），落地第一版原生适配：
