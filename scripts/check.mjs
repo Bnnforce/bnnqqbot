@@ -7488,6 +7488,28 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('panel-fuzz', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 158. 面板错误码文档完整性（源码有码，文档必须有） ── */
+{
+  try {
+    const problems158 = [];
+    const { readdirSync: rd158, statSync: st158 } = await import('node:fs');
+    const files158 = [];
+    const walk158 = (d) => { for (const n of rd158(d)) { const p = join(d, n); const st = st158(p); if (st.isDirectory()) walk158(p); else if (p.endsWith('.js')) files158.push(p); } };
+    walk158(join(ROOT, 'lib')); walk158(join(ROOT, 'modules'));
+    const codes158 = new Set();
+    for (const f of files158) for (const m of readFileSync(f, 'utf8').matchAll(/rpcFailure\('([^']+)'/g)) codes158.add(m[1]);
+    const doc158 = readFileSync(join(ROOT, 'docs/面板错误码.md'), 'utf8');
+    const missing158 = [...codes158].filter((c) => !doc158.includes('`' + c + '`'));
+    if (missing158.length > 0) problems158.push('文档漏码：' + missing158.slice(0, 5).join(','));
+    const pkg158 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg158.scripts || !/error-docs/.test(pkg158.scripts['error-docs'] || '')) problems158.push('package.json 缺 error-docs 脚本');
+    if (!readFileSync(join(ROOT, 'docs/README.md'), 'utf8').includes('](./面板错误码.md)')) problems158.push('文档索引漏了面板错误码');
+    if (problems158.length === 0) pass('error-docs', '面板错误码文档完整（' + codes158.size + ' 个码，自动生成 + 自检守门）');
+    else fail('error-docs', problems158.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('error-docs', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

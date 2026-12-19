@@ -1,3 +1,13 @@
+### 3.7.36 — 面板错误码文档（自动生成 + 完整性守门）
+
+- 错误码以前散在源码里，用户/贡献者排查只能靠猜；新增自动生成 [docs/面板错误码.md](./docs/面板错误码.md)：
+  - 扫描 `lib/`、`modules/` 的 `rpcFailure(...)` → **32 个面板错误码**（次数 + 来源文件）；
+  - QQ 官方业务码（`lib/base/qq-api.js` 的 ERROR_HINTS）单独一节，说明统一翻译入口；
+  - 约定一节：`bnn/*` / `bind/*` / `pair/*` 前缀与错误信封形状；
+- `npm run error-docs` 可重生成；自检 `error-docs` 断言「源码出现的码，文档必须有」，改代码漏更新文档直接红。
+
+验证：check 159/159、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.35 — 安全审计加二进制模糊
 
 - 新增 120 轮随机 base64 载荷（0–400B 随机字节）：打 `modules.inspect`（zip 预览）与 `persona.import`（人格导入），
