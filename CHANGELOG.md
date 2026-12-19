@@ -1,3 +1,13 @@
+### 3.7.31 — dsh-Go 交互覆盖自检
+
+`command-refs` 防的是「命令不存在」；这轮补上**面板交互**的死引用：
+
+- 面板 `options` 组件的每个 `value`（help / selfcheck / checkin / fortune）必须在宿主 `actions` 里有对应分支，否则点下去只会得到「未识别的操作」；
+- 胶囊 `help` / `checkin` 除了静态 effect，还必须有 `on()` 兜底（部分 App 版本会回落 invoke）；
+- 断言放进 `dshgo-view-valid`，以后改面板选项/动作不同步会直接红。
+
+验证：check 157/157、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.30 — 命令引用完整性自检
 
 3.7.29 的 `/自检` 缺失说明「UI 里引用的命令可能根本不存在」是会对用户暴露的缺陷。新增自检 `command-refs`：

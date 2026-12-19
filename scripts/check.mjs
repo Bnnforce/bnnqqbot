@@ -7040,6 +7040,18 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const idxSrc149 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
     if (!/dshGo\.strip\('bot-status'/.test(idxSrc149)) problems149.push('没有注册状态条动态数据（dshGo.strip）');
     if (!/unref/.test(idxSrc149)) problems149.push('状态条/面板定时器没有 unref（会阻止退出）');
+    // 面板 options 的每个 value 必须在宿主 actions 里有分支（否则点了「未识别的操作」）
+    const idxSrc149b = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    const optionValues149 = [];
+    const collectValues149 = (node) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'options' && Array.isArray(node.options)) for (const o of node.options) if (o && typeof o.value === 'string') optionValues149.push(o.value);
+      if (Array.isArray(node.children)) for (const c of node.children) collectValues149(c);
+    };
+    collectValues149(view149);
+    for (const v of optionValues149) if (!idxSrc149b.includes("'" + v + "'")) problems149.push('面板选项值没有 action 分支：' + v);
+    // 胶囊/状态条的静态 effect 与 on() 兜底：help/checkin 两个 id 都要有 on 处理
+    for (const id of ['help', 'checkin']) if (!new RegExp("on\\('" + id + "'").test(idxSrc149b)) problems149.push('胶囊动作缺 on() 兜底：' + id);
     const size149 = Buffer.byteLength(JSON.stringify(view149), 'utf8');
     if (size149 > 32 * 1024) problems149.push('视图超过 32KiB（' + size149 + '）');
     // 面板里 options 的 action id 必须在宿主 actions 表里有处理
