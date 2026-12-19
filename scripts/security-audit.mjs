@@ -293,6 +293,40 @@ console.log('== 安全审计（' + new Date().toISOString() + '）==');
   rmSync(ws, { recursive: true, force: true });
 }
 
+
+// ── ⑨ 二进制/随机载荷模糊：zip 安装预览、人格导入、按钮数据 ──
+{
+  const { initBase } = await import(R + 'lib/base/index.js');
+  const { createAdminHandler } = await import(R + 'lib/ui/service.js');
+  const { createInstaller } = await import(R + 'lib/modules/install.js');
+  const { BNN_METHODS } = await import(R + 'lib/ui/rpc.js');
+  const { decodeButtonData } = await import(R + 'lib/features/button-utils.js');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
+  const ws = mkdtempSync(join(os.tmpdir(), 'bnn-sec3-'));
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const base = initBase({ workspace: ws, logger: quiet });
+  base.installer = createInstaller({ modulesRoot: join(ws, 'Bot', 'modules'), archiveRoot: join(ws, 'Bot', 'archive'), logger: quiet, getMount: () => null });
+  const h = createAdminHandler({ getBase: () => base, getModules: () => null, getCtx: () => null, logger: quiet });
+  let seed = 987654321;
+  const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const bytes = (n) => Buffer.from(Array.from({ length: n }, () => Math.floor(rand() * 256))).toString('base64');
+  let crashes = 0; let leaks = 0;
+  for (let i = 0; i < 120; i += 1) {
+    const bag = bytes(Math.floor(rand() * 400));
+    try {
+      const r1 = await h(BNN_METHODS.modulesInspect, { zipBase64: bag });
+      if (!r1 || typeof r1.ok !== 'boolean') crashes += 1;
+      const r2 = await h(BNN_METHODS.personaImport, { zipBase64: bag, kind: 'zip' });
+      if (!r2 || typeof r2.ok !== 'boolean') crashes += 1;
+    } catch { crashes += 1; }
+    try { const d = decodeButtonData(String.fromCharCode(...Array.from({ length: 30 }, () => 32 + Math.floor(rand() * 90)))); if (d && typeof d !== 'object') leaks += 1; } catch { crashes += 1; }
+  }
+  check('随机二进制不崩', crashes === 0, '120 轮 zip/按钮随机载荷，崩溃 ' + crashes);
+  check('随机按钮解码只返回对象/空', leaks === 0, '异常返回 ' + leaks);
+  rmSync(ws, { recursive: true, force: true });
+}
 console.log('== 结论 ==');
 if (problems.length === 0) {
   console.log('✓ 安全审计通过：输入校验 / zip-slip / SSRF / 路径穿越 / 注入清洗');
