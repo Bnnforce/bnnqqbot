@@ -6323,7 +6323,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const problems131 = [];
     const { existsSync: ex131, statSync: st131, readdirSync: rd131 } = await import('node:fs');
     const { dirname: dn131, resolve: rs131, join: jn131 } = await import('node:path');
-    const gh = ['CONTRIBUTING.md'];
+    const gh = ['CONTRIBUTING.md', 'SECURITY.md'];
     try { const t = rd131(join(ROOT, '.github')); for (const n of t) if (n.endsWith('.md')) gh.push('.github/' + n); } catch { /* 无 .github */ }
     try { const it = rd131(join(ROOT, '.github', 'ISSUE_TEMPLATE')); for (const n of it) if (n.endsWith('.md')) gh.push('.github/ISSUE_TEMPLATE/' + n); } catch { /* 无模板 */ }
     const docs = ['README.md', ...gh, ...rd131(join(ROOT, 'docs')).filter((n) => n.endsWith('.md')).map((n) => 'docs/' + n)];
@@ -6685,6 +6685,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/## 目录/.test(readme141)) problems141.push('README 没有目录');
     if (!/\(\/docs\/README\.md\)|\]\(\.\/docs\/README\.md\)/.test(readme141)) problems141.push('README 没链到文档索引');
     if (!/\]\(\.\/CONTRIBUTING\.md\)/.test(readme141)) problems141.push('README 没链到贡献指南');
+    if (!ex141(join(ROOT, 'SECURITY.md'))) problems141.push('缺 SECURITY.md（开源仓库必须给安全披露入口）');
+    else {
+      const sec141 = readFileSync(join(ROOT, 'SECURITY.md'), 'utf8');
+      if (!/Security Advisories/.test(sec141)) problems141.push('SECURITY.md 没给私密报告入口（Security Advisories）');
+      if (!/不要.*公开 issue|不要.*贴/i.test(sec141)) problems141.push('SECURITY.md 没有提醒不要公开敏感信息');
+      if (!/AppSecret|token/i.test(sec141)) problems141.push('SECURITY.md 没有点名凭据类敏感数据');
+    }
+    if (!/\]\(\.\/SECURITY\.md\)/.test(readme141)) problems141.push('README 没链到安全披露');
+
 
     if (problems141.length === 0) pass('repo-presentation', '文档索引 ' + docFiles.length + ' 篇齐全 + 贡献指南 + issue/PR 模板 + README 目录与索引链接');
     else fail('repo-presentation', problems141.slice(0, 3).join(' | '));

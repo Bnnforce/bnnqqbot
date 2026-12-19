@@ -1,3 +1,13 @@
+### 3.7.10 — 开源安全披露（SECURITY.md）
+
+- 新增 [SECURITY.md](./SECURITY.md)：支持范围（仅最新版）、**GitHub Security Advisories 私密报告**入口、
+  报告需包含的信息、**禁止在公开 issue 贴 AppSecret/token/OpenID/聊天记录**；
+- 列出本项目的安全边界（面板 RPC / 路径管理 / 模块安装 / 媒体附件 / 密钥 / 提示词）；
+- 披露节奏（3 天内确认、按严重程度修复、发布前不公开细节、可协商署名）；
+- README 目录加「安全披露」链接；自检 `repo-presentation` 断言 SECURITY.md 存在且含私密入口/敏感数据提醒，docs-links 扫描范围纳入。
+
+验证：check 152/152、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.9 — 会话存在性检查的性能收口
 
 3.7.7/3.7.8 为了「外部删会话能重建」，每条消息都要向持久化求证一次；
