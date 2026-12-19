@@ -6963,6 +6963,16 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         if (it.panel !== undefined && !panelIds148.has(it.panel)) problems148.push('strip 引用了不存在的面板：' + it.panel);
       }
     }
+    // placement 枚举 + 面板/状态条与运行时注册的一致性
+    const PLACEMENTS148 = new Set(['session.tab', 'features', 'chat.panel', 'plugin']);
+    const idx148b = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    for (const p of (dg && dg.contributes && dg.contributes.panels) || []) {
+      for (const pl of p.placement || []) if (!PLACEMENTS148.has(pl)) problems148.push('面板 ' + p.id + ' placement 非法：' + pl);
+      // 没有静态 view 的面板必须有宿主注册；有 view 的可以只靠兜底
+      if (!p.view && !new RegExp("dshGo\.panel\\('" + p.id + "'").test(idx148b)) problems148.push('面板既无静态 view 也无宿主注册：' + p.id);
+    }
+    const stripId148 = (dg && dg.contributes && dg.contributes['composer.strip'] && dg.contributes['composer.strip'][0] && dg.contributes['composer.strip'][0].id) || '';
+    if (stripId148 && !new RegExp("dshGo\.strip\\('" + stripId148 + "'").test(idx148b)) problems148.push('状态条 id 与运行时注册不一致：' + stripId148);
     // 面板必须有静态 view 兜底（dsh-Go 规范：manifest 里带 view 文件即 ready，不依赖宿主注册）
     const panelList148 = (dg && dg.contributes && Array.isArray(dg.contributes.panels)) ? dg.contributes.panels : [];
     const viewRel = panelList148[0] ? panelList148[0].view : undefined;

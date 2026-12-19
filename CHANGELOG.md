@@ -1,3 +1,12 @@
+### 3.7.32 — dsh-Go 清单与运行时一致性
+
+- `placement` 只允许 dsh-Go 规范里的四种：`session.tab` / `features` / `chat.panel` / `plugin`；
+- 面板**没有静态 view** 时必须有宿主运行时 `panel(id)` 注册（否则 App 只能显示「插件还没处理」）；有 view 的可靠兜底；
+- 状态条 manifest 的 id 必须与运行时 `strip(id)` 完全一致（写错 id 时静态兜底能显示，但动态文字永远不来）；
+- 全部并入 `dshgo-adapter`，改清单/运行时不同步直接红。
+
+验证：check 157/157、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.31 — dsh-Go 交互覆盖自检
 
 `command-refs` 防的是「命令不存在」；这轮补上**面板交互**的死引用：
