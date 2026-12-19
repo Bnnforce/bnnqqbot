@@ -7177,6 +7177,21 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const smSrc = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/session-archived/.test(smSrc) || !/archived \? SessionId\(mintSessionId\(\)\)/.test(smSrc)) problems151.push('归档会话没有重建分支');
     if (!/diag\('session\.recreate'/.test(smSrc)) problems151.push('会话重建没有 diag 事件（排查时看不到）');
+    // 活体记录也必须求证：外部删会话后 this.sessions 里的记录要能被丢弃并重建
+    if (!/session record dropped \(deleted in host\)/.test(smSrc)) problems151.push('getOrCreate 没有对活体记录求证持久化（外部删会话仍复用旧记录）');
+    let live152 = true;
+    const agents152 = { get: () => undefined, create: async () => { created = { sessionId: 'session-created-152' }; return { agent: makeAgent(), dispose: async () => {} }; }, resume: async () => { throw new Error('session not found'); } };
+    const manager152 = new SessionManager(ctx151, agents152, { dataRoot: ws151, cwd: ws151, appId: '1000000000', sessionIdleTimeout: 0, provider: 'pi-ai', model: 'demo' }, quiet151);
+    manager152.modelResolver = { getSessionId: () => (live152 ? cachedId : undefined), setSessionId: () => {}, clearSessionId: () => { live152 = false; }, getEffectiveRoute: () => ({ provider: 'pi-ai', model: 'demo' }), getResumeRoute: () => ({ provider: 'pi-ai', model: 'demo' }), getPreset: () => undefined };
+    manager152.attachPrompt = () => {}; manager152.syncSessionTitleAsync = () => {};
+    const staleAgent = { status: 'running', cancel() { cancelled = true; }, followup() {}, whenIdle: async () => {} };
+    manager152.sessions.set('qqbot:1000000000:c2c:U2', { sessionKey: 'qqbot:1000000000:c2c:U2', sessionId: cachedId, agent: staleAgent, handle: { dispose: async () => {} }, scope: 'c2c', peerId: 'U2', senderId: 'U2', replyTarget: {}, lastActivity: Date.now(), turnCaller: {} });
+    created = null;
+    const rec152 = await manager152.getOrCreate('c2c', 'U2', 'U2', {});
+    // 设计上允许沿用「合法形态但已删除」的 session id 重新 create（宿主无墓碑），关键是必须真的重建、换掉旧 agent
+    if (!created || !rec152 || rec152.agent === staleAgent) problems151.push('活体记录指向已删会话时没有重建（仍复用旧 agent）');
+    rm151(ws151, { recursive: true, force: true });
+
     // sessionExists 必须把 NotFound 映射为 false（否则删会话后永远不重建）
     const { createHostAdapter: cha151 } = await import(join(ROOT, 'lib/host/adapter.js'));
     const adapter151 = cha151({ get: (n) => (n === 'sessionPersistence' ? persistence : undefined) }, quiet151);

@@ -1,3 +1,16 @@
+### 3.7.8 — 删会话修复二期：活体记录也要求证
+
+3.7.7 修好了「resume 失败后因 stat 抛 NotFound 而拒绝重建」，但还有一条路径：
+会话记录仍在内存 `this.sessions` 里、agent 也还「活着」（没有 disposed 标记），
+`getOrCreate` 的快路径会直接返回它 —— 外部删除后每轮仍拿已删会话跑。
+
+**修复**：快路径命中记录时也异步 `host.sessionExists()` 求证一次：
+- 确认不存在 → 丢记录、清 prefs、写 `session.recreate`（why=deleted），交给 `openSession` 重建；
+- 求证失败（持久化后端故障）→ 保持原行为，不误删；
+- 自检 `session-delete-recovery` 增加活体记录用例（伪造内存记录指向已删会话 → 必须真的重建、换掉旧 agent）。
+
+验证：check 152/152、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.7 — 删会话后不能新建：真正根因（宿主 stat 抛 NotFound）
 
 **去查 DSH-Go 会话协议后的结论**
