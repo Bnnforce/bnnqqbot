@@ -50,5 +50,61 @@ bench('replyStyleOf @ + 引用', 5000, () => rs.replyStyleOf({ message: msgAt, s
 bench('chunker 典型回复', 3000, () => chunker.chunkMarkdownText('第一句话。第二句话。第三句话。第四句话。……', 3500, 4));
 bench('buildPersonaCached（缓存命中）', 500, () => persona.buildPersonaCached({ workspace: '/storage/emulated/0/DSH' }));
 
+
+// ── 大数据量读取（面板「记忆 / 日志 / 历史」的真实底层开销）──
+console.log('');
+console.log('== 大数据量读取（合成数据）==');
+{
+  const { mkdtempSync, writeFileSync, rmSync, mkdirSync } = await import('node:fs');
+  const os = await import('node:os');
+  const { join } = await import('node:path');
+  const { readJsonl, readText, listFiles } = await import(R + 'lib/base/io/read.js');
+  const { readDiag } = await import(R + 'lib/transport/diag.js');
+  const tmp = mkdtempSync(join(os.tmpdir(), 'bnn-bench-'));
+
+  const lines = [];
+  for (let i = 0; i < 5000; i += 1) {
+    lines.push(JSON.stringify({ id: 'M' + i, s: 'U' + (i % 40), n: '群友' + (i % 40), t: Date.now() - i * 1000, k: i % 7 === 0 ? 'image' : 'text', x: '这是一条用于基准测试的群消息内容，长度大约几十个字符。' }));
+  }
+  const jsonl = join(tmp, 'day.jsonl');
+  writeFileSync(jsonl, lines.join('\n') + '\n');
+
+  const md = join(tmp, 'memory.md');
+  const paragraphs = [];
+  for (let i = 0; i < 2000; i += 1) paragraphs.push('## 2026-12-' + String((i % 28) + 1).padStart(2, '0') + '\n群友' + (i % 50) + '喜欢在周末打游戏、偶尔分享歌单；最近在准备考试。');
+  writeFileSync(md, paragraphs.join('\n'));
+
+  const listDir = join(tmp, 'files');
+  mkdirSync(listDir, { recursive: true });
+  for (let i = 0; i < 300; i += 1) writeFileSync(join(listDir, 'f' + i + '.md'), 'x');
+
+  const budgets = [];
+  const timed = (label, budget, fn) => {
+    const start = t0();
+    const out = fn();
+    const per = t0() - start;
+    const hit = per <= budget;
+    console.log(label.padEnd(34) + (per.toFixed(1) + ' ms').padEnd(14) + (hit ? '✓ ≤ ' : '✗ > ') + budget + 'ms');
+    if (!hit) budgets.push(label + ' ' + per.toFixed(1) + 'ms > ' + budget + 'ms');
+    return out;
+  };
+
+  const rows = timed('readJsonl 5000 行', 400, () => readJsonl(jsonl).items.length);
+  const text = timed('readText 200KB 群记忆', 60, () => readText(md, '').length);
+  const listed = timed('listFiles 300 个文件', 40, () => listFiles(listDir).length);
+  const logs = timed('readDiag 2000 行', 120, () => readDiag(2000).length);
+  if (rows !== 5000) budgets.push('readJsonl 行数不对：' + rows);
+  if (text < 80000) budgets.push('readText 读到的内容过少：' + text);
+  if (listed !== 300) budgets.push('listFiles 数量不对：' + listed);
+
+  rmSync(tmp, { recursive: true, force: true });
+  if (budgets.length > 0) {
+    console.log('✗ 大数据量读取超预算：' + budgets.join(' | '));
+    process.exitCode = 1;
+  } else {
+    console.log('✓ 大数据量读取在预算内（面板打开大群历史/长记忆不会卡）');
+  }
+}
+
 console.log('== 说明 ==');
 console.log('diag 已缓存文件大小；引用缓存查询按 key O(1)；人格按 mtime TTL 缓存。');

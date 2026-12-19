@@ -6266,6 +6266,44 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('privacy-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 129. 全新环境安装演练（真实解包 + 真实加载，不是纸面检查） ── */
+{
+  try {
+    const { spawnSync: sp129 } = await import('node:child_process');
+    const NODE_BIN129 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run129 = sp129(NODE_BIN129, [join(ROOT, 'scripts/fresh-install.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 240000 });
+    const out129 = String(run129.stdout || '') + String(run129.stderr || '');
+    if (run129.status !== 0 || !/全新环境安装演练通过/.test(out129)) {
+      const line = out129.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('fresh-install', '安装演练失败：' + (line || out129.slice(-180)));
+    } else {
+      const n129 = out129.split('\n').filter((l) => l.startsWith('✓')).length;
+      pass('fresh-install', '解包→自动装模块→加载→命令执行 全链路通过（' + n129 + ' 项断言）');
+    }
+    const pkg129 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg129.scripts || !/fresh-install/.test(pkg129.scripts['fresh-install'] || '')) fail('fresh-install', 'package.json 缺 fresh-install 脚本');
+  } catch (error) {
+    fail('fresh-install', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 130. 大数据量读取在预算内（真实执行 bench） ── */
+{
+  try {
+    const { spawnSync: sp130 } = await import('node:child_process');
+    const NODE_BIN130 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run130 = sp130(NODE_BIN130, [join(ROOT, 'scripts/bench.mjs')], { stdio: 'pipe', env: { ...process.env, BNN_DIAG_TEST: '1' }, timeout: 120000 });
+    const out130 = String(run130.stdout || '') + String(run130.stderr || '');
+    if (run130.status !== 0 || !/大数据量读取在预算内/.test(out130)) {
+      const line = out130.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ');
+      fail('bench-large', '大数据量读取超预算：' + (line || out130.slice(-160)));
+    } else {
+      const line = out130.split('\n').find((l) => l.includes('readJsonl 5000')) || '';
+      pass('bench-large', '5000 行历史 / 200KB 记忆 / 300 文件 / 2000 行日志 均在预算内（' + line.trim().slice(0, 42) + '）');
+    }
+  } catch (error) {
+    fail('bench-large', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.3.7（2026-12-19）
+
+- 全新环境安装演练 npm run fresh-install（15 项：发布物内容/自动装模块/旧件退役/加载数量/命令执行/不产生用户数据）+ fresh-install 自检。
+- 大数据量读取预算（5000 行历史 21ms / 200KB 记忆 2.5ms / 2000 行日志 3.3ms）+ bench-large 自检。
+- check 130/130、e2e 22/22、card 21/21、stage 218。
+- 发布：3.3.7。
+
 ## 3.3.6（2026-12-19）
 
 - 配置端到端生效验证 npm run config-behavior（22 项）+ config-behavior 自检。
