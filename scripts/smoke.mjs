@@ -38,6 +38,10 @@ const call = async (name, method, payload = {}) => {
   return r.value;
 };
 const st = await call('概览', M.status);
+// 备份：空工作区应该明确回 backup-empty（而不是生成空 zip）
+const bkEmpty = await raw(M.dataBackup);
+check('备份空工作区提示', Boolean(bkEmpty && bkEmpty.ok === false && String(bkEmpty.error && bkEmpty.error.code).includes('backup-empty')), bkEmpty && bkEmpty.error ? bkEmpty.error.code : 'no error');
+
 check('概览端点', st && typeof st.dataRoot === 'string', st ? st.dataRoot : 'no value');
 const ds = await call('数据汇总', M.dataSummary);
 check('数据汇总端点', Boolean(ds && Array.isArray(ds.items) && ds.items.length > 0), 'kinds=' + (ds && ds.items ? ds.items.length : '?'));
@@ -66,9 +70,21 @@ check('配置非法值被拒', Boolean(cfgBad && cfgBad.ok === false), cfgBad ? 
 const cfgOk = await cfgHandler('config.set', { replyFormat: 'markdown', expectedAppId: '1000000000' });
 check('配置合法值可保存', Boolean(cfgOk && cfgOk.ok === true), 'replyFormat=markdown');
 
-// 备份：空工作区应该明确回 backup-empty（而不是生成空 zip）
-const bkEmpty = await raw(M.dataBackup);
-check('备份空工作区提示', Boolean(bkEmpty && bkEmpty.ok === false && String(bkEmpty.error && bkEmpty.error.code).includes('backup-empty')), bkEmpty && bkEmpty.error ? bkEmpty.error.code : 'no error');
+// 人格：首次使用就能新建规则文件 → 读回 → 删除（归档）
+const pw = await raw(M.personaWrite, { dir: '规则', name: 'smoke-规则.md', text: '# 冒烟规则\n只用于用户旅程冒烟。' });
+const pr = pw && pw.ok ? await raw(M.personaRead, { dir: '规则', name: 'smoke-规则.md' }) : null;
+check('人格写入/读取', Boolean(pw && pw.ok && pr && pr.ok && String(pr.value && pr.value.text).includes('冒烟')), pw && pw.ok ? 'ok' : JSON.stringify(pw && pw.error).slice(0, 80));
+const pd = pw && pw.ok ? await raw(M.personaRemove, { dir: '规则', name: 'smoke-规则.md' }) : null;
+check('人格删除（归档）', Boolean(pd && pd.ok && pd.value && pd.value.archivedTo), pd && pd.ok ? '已归档' : JSON.stringify(pd && pd.error).slice(0, 80));
+
+// 模块配置：有声明字段的模块读一次 + 空 patch 保存（首次安装即有内置模块配置）
+const cfgKeys = Object.keys((mods && mods.configs) || {});
+if (cfgKeys.length === 0) bad('模块配置', '没有模块声明可配置项');
+else {
+  const mc = await call('模块配置读取', M.modulesConfig, { id: cfgKeys[0] });
+  const mset = await raw(M.modulesConfigSet, { id: cfgKeys[0], patch: {} });
+  check('模块配置端点', Boolean(mc && mc.fields && mset && mset.ok), cfgKeys[0] + ' fields=' + (mc && mc.fields ? mc.fields.length : '?'));
+}
 
 // 内容读写删：面板里的内容编辑走一遍（先写一条，顺便给备份造数据）
 const reg = base.registryOf();

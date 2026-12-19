@@ -7340,7 +7340,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!existsSync(p)) problems154.push('缺 scripts/smoke.mjs');
     else {
       const src = readFileSync(p, 'utf8');
-      for (const kw of ['initBase', 'initModules', 'pathsOverview', 'dataSummary', 'modulesList', 'contentWrite', 'dataBackup', '冒烟通过']) if (!src.includes(kw)) problems154.push('冒烟脚本缺：' + kw);
+      for (const kw of ['initBase', 'initModules', 'pathsOverview', 'dataSummary', 'modulesList', 'contentWrite', 'dataBackup', 'personaWrite', 'modulesConfig', '冒烟通过']) if (!src.includes(kw)) problems154.push('冒烟脚本缺：' + kw);
     }
     const pkg154 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg154.scripts || !/smoke/.test(pkg154.scripts.smoke || '')) problems154.push('package.json 缺 smoke 脚本');
