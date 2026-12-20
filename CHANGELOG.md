@@ -1,3 +1,22 @@
+### 3.7.46 — 修面板 ReferenceError（3.7.45 回归）+ 历史文档归档
+
+**真机截图（v3.7.45）**：面板显示「端点不可用：ReferenceError: client is not defined」。
+
+根因：3.7.40 加 channel 兜底时，把 `const client = connection;` 留在 `attempt()` 里面，
+而 `callChannel()` 定义在 `attempt()` 外面并用它 —— 一旦精确路由 404 触发兜底，就抛 ReferenceError。
+（截图同时证明：那条环境里精确路由确实 404、兜底分支确实被走到了。）
+
+- `client` 提到 `rpcCall` 顶层，`attempt`/`callChannel` 共用；
+- 自检加**作用域回归断言**：`const attempt` 内出现 `const client = connection` 直接红；
+- `callChannel` 仍只在成功后记忆 channel 模式。
+
+**历史文档归档**：
+- 7 份早期交付/计划/进度文档（DELIVERY/DEPLOY/DEV-NOTES/PLAN/PROGRESS/ROADMAP/TASKS，版本 0.6~1.1.7）移到 `docs/历史/`，
+  README 与索引标注「**不代表当前行为**」，指向当前 README/项目状态/长期计划；
+- 自检 `legacy-docs-archived`：根目录不允许再出现过期文档。check 165 → **166**。
+
+验证：check 166/166、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.45 — npm 包元数据工业化（peer 依赖写实）
 
 - 之前 `peerDependencies` 全是 `"*"`：npm 安装方看不出到底需要什么宿主版本，也不符合 DSH 插件生态惯例；

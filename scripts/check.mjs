@@ -7562,6 +7562,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/RPC_CHANNEL_FALLBACK/.test(cli161)) problems161.push('客户端没有 channel 备用通道');
     if (!/rpcChannelMode/.test(cli161)) problems161.push('客户端没有记住 channel 模式（每次先撞 404）');
     if (!/const value = await callChannel\(\);\s*rpcChannelMode = true/.test(cli161)) problems161.push('channel 模式在失败时也会被记住（插件启动期会把客户端锁死）');
+    // 作用域回归：connection 必须在 attempt 定义之前取，callChannel 才能共用
+    if (!/const client = connection;\s*if \(client === void 0\)[\s\S]{0,120}?const attempt = async/.test(cli161)) problems161.push('client 取用位置不对（callChannel 会 ReferenceError）');
+    if (/const attempt = async \(\) => \{\s*const client = connection;/.test(cli161)) problems161.push('client 仍定义在 attempt 内部（3.7.45 的 ReferenceError 回归）');
     if (!/端点不可用[\s\S]{0,600}?重试/.test(cli161)) problems161.push('面板端点错误没有重试按钮');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');
     const scSrc = readFileSync(join(ROOT, 'lib/commands/selfcheck.js'), 'utf8');
@@ -7651,6 +7654,28 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('package-metadata', problems164.slice(0, 3).join(' | '));
   } catch (error) {
     fail('package-metadata', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 165. 历史文档归档：根目录不许再放过期交付/计划文档 ── */
+{
+  try {
+    const problems165 = [];
+    for (const f of ['DELIVERY.md', 'DEPLOY.md', 'DEV-NOTES.md', 'PLAN.md', 'PROGRESS.md', 'ROADMAP.md', 'TASKS.md']) {
+      if (existsSync(join(ROOT, f))) problems165.push('过期文档仍在根目录：' + f + '（应归档到 docs/历史/）');
+      if (!existsSync(join(ROOT, 'docs/历史', f))) problems165.push('历史文档缺失：docs/历史/' + f);
+    }
+    const h = join(ROOT, 'docs/历史/README.md');
+    if (!existsSync(h)) problems165.push('缺 docs/历史/README.md（归档说明）');
+    else {
+      const t = readFileSync(h, 'utf8');
+      if (!/不代表当前行为/.test(t)) problems165.push('历史文档说明没有写明「不代表当前」');
+      if (!/README|项目状态/.test(t)) problems165.push('历史文档说明没有指向当前文档');
+    }
+    if (!/历史文档/.test(readFileSync(join(ROOT, 'README.md'), 'utf8'))) problems165.push('README 没有指向历史文档说明');
+    if (problems165.length === 0) pass('legacy-docs-archived', '7 份过期交付/计划文档已归档到 docs/历史/ 并在 README/索引标注「不代表当前」');
+    else fail('legacy-docs-archived', problems165.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('legacy-docs-archived', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

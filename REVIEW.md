@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.46（2026-12-20）
+
+- 修 3.7.45 面板 ReferenceError（client 作用域），加回归断言；7 份过期文档归档 docs/历史/；legacy-docs-archived 自检；check 166。
+- check 166/166、quality 全绿。
+- 发布：3.7.46（ship 脚本）。
+
 ## 3.7.45（2026-12-20）
 
 - npm 包元数据：peer 依赖由 * 改为具体范围、直接 import 的宿主包非 optional；package-metadata 自检；check 165。
