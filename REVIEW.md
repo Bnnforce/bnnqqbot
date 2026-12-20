@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.50（2026-12-20）
+
+- RPC 注册重试扩到 8 次/约 9 秒并写 rpc.registered 成功留痕（真机 HMR 叠加诊断驱动）。
+- check 167/167、quality 全绿。
+- 发布：3.7.50（ship 脚本）。
+
 ## 3.7.49（2026-12-20）
 
 - 面板 RPC 区分 401/403（unauthorized）与 404（routeMissing），client-logic 加用例。

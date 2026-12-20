@@ -7569,6 +7569,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/端点不可用[\s\S]{0,600}?重试/.test(cli161)) problems161.push('面板端点错误没有重试按钮');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');
     if (!/rpc\.register-retry/.test(rc161) || !/withRetry/.test(rc161)) problems161.push('注册撞「已注册」时没有退避重试（HMR 重载会让面板永久 404）');
+    if (!/tries >= 8/.test(rc161)) problems161.push('注册重试次数/时长不足以跨过 HMR 叠加');
+    if (!/rpc\.registered/.test(rc161)) problems161.push('重试成功后没有留痕（无法确认最终是否恢复）');
     const disposedAt161 = rc161.indexOf('let disposed = false;');
     const withRetryAt161 = rc161.indexOf('const withRetry =');
     if (disposedAt161 < 0 || withRetryAt161 < 0 || disposedAt161 > withRetryAt161) problems161.push('disposed 声明在 withRetry 之后（重试会 TDZ ReferenceError）');
