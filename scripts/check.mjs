@@ -7575,6 +7575,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (/const attempt = async \(\) => \{\s*const client = connection;/.test(cli161)) problems161.push('client 仍定义在 attempt 内部（3.7.45 的 ReferenceError 回归）');
     if (!/端点不可用[\s\S]{0,600}?重试/.test(cli161)) problems161.push('面板端点错误没有重试按钮');
     if (!/TransportProbe/.test(cli161)) problems161.push('面板错误时没有传输探针（无法定位哪一层没转发）');
+    if (/rpcCall\(BNN_METHODS\./.test(cli161)) problems161.push('面板有 rpcCall 漏传 BNN_ENDPOINT（会 endpoint.split 崩溃）');
+    if (!/client\/bad-argument/.test(cli161)) problems161.push('rpcCall 没有参数校验（漏传 endpoint 时报错看不懂）');
     if (!/POST \/api\/dsh-bnnqqbot\/admin/.test(cli161)) problems161.push('传输探针没探精确路由');
     if (!/页面地址/.test(cli161)) problems161.push('传输探针没有显示页面地址（远程/中转定位必需）');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');

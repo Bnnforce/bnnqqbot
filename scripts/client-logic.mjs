@@ -68,6 +68,12 @@ let denied = null;
 try { await h.call('dsh-bnnqqbot/admin', 'admin.status', {}); } catch (e) { denied = e; }
 check('403 映射为 unauthorized', denied instanceof RpcError && denied.code === 'transport/unauthorized' && /服务端拒绝/.test(denied.message), denied ? denied.code : 'not RpcError');
 
+// ④c 漏传 endpoint（第一参数是对象）→ 明确 client/bad-argument，而不是宿主 endpoint.split 崩溃
+h = build({ rpc: { call: async () => ({ ok: true, value: {} }) } });
+let badArgs = null;
+try { await h.call({ ids: ['state'] }, { ids: ['state'] }); } catch (e) { badArgs = e; }
+check('参数错误说清楚', badArgs instanceof RpcError && badArgs.code === 'client/bad-argument', badArgs ? badArgs.code : 'not RpcError');
+
 // ⑤ 业务失败信封 → RpcError(code)
 h = build({ rpc: { call: async () => ({ ok: false, error: { code: 'bnn/bad-param', message: '参数不对' } }) } });
 let biz = null;

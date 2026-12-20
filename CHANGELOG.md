@@ -1,3 +1,18 @@
+### 3.7.61 — 面板恢复 + 路径页按钮修复
+
+引擎重启到 v3.7.60 后面板**恢复正常**（认证 RPC 复测：`admin.status` / `paths.overview` 均 200，版本 running=disk=3.7.60）。
+
+真机新 bug：路径页「一键补全」报 `创建失败：endpoint.split is not a function`。
+根因：`pathsEnsure` / `pathsDerive` 两处调用**漏传 `BNN_ENDPOINT`**，把 payload 当成了 endpoint；
+404 后切 channel 时宿主 `assertTarget` 对非字符串 `.split` 直接 TypeError。
+
+- 两处补上 `BNN_ENDPOINT`；
+- `rpcCall` 增加参数校验：endpoint/method 必须是字符串，否则明确抛 `client/bad-argument`（不再让宿主报看不懂的 TypeError）；
+- `client-logic` 增加「参数错误说清楚」用例；自检禁止 `rpcCall(BNN_METHODS.` 这种漏参写法；
+- 认证 RPC 端到端复测：`paths.overview` 找到 1 个缺失 → `paths.ensure` 创建成功（created: backups）。
+
+验证：check 170/170、quality 17 套件全绿、e2e 22/22、card 21/21、client-logic 通过。
+
 ### 3.7.60 — 面板 404 的最后一层：诊断语句自己抛错
 
 3.7.59 上线后重启，`apply.rpc-failed` 直接写明：**`PLUGIN_VERSION is not defined`**。

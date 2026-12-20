@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.61（2026-12-20）
+
+- 面板恢复正常；修路径页 pathsEnsure/pathsDerive 漏传 endpoint 的 endpoint.split 崩溃，rpcCall 加参数校验；check 170。
+- check 170/170、quality 全绿。
+- 发布：3.7.61（ship 脚本）。
+
 ## 3.7.60（2026-12-20）
 
 - 修面板 404 最后一层：apply.rpc-begin 诊断引用不存在的 PLUGIN_VERSION 抛错导致路由不注册；自检禁止该标识符；check 170。
