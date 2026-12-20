@@ -152,6 +152,41 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
   ok('1秒内拦截', g2.yes === false && g2.reason === 'batch', g2.reason);
   nc.resetNewcomerState();
 
+  // ── ⑦ 出站发送链路（真实 send-out + OutboundBuffer + 按钮回调）──
+  console.log('\n⑦ 出站发送与按钮链路');
+  const so = await import(NEW + '/lib/transport/send-out.js');
+  const ob = await import(NEW + '/lib/transport/outbound-buffer.js');
+  const pc = await import(NEW + '/lib/features/play-channel.js');
+  const bu = await import(NEW + '/lib/features/button-utils.js');
+  const mkBot = () => ({ sent: [], async send(p) { this.sent.push(p); return { id: 'r1', ext_info: { ref_idx: 'REF1' } }; } });
+  const target = { scope: 'group', targetId: 'G_E2E', displayName: '' };
+  const bot = mkBot();
+  await so.sendOutgoing({ bot, target, text: '第一行\n第二行', config: { replyFormat: 'text' }, tag: 'e2e' });
+  ok('发出一条文本', bot.sent.length === 1 && bot.sent[0].msgType === 0 && String(bot.sent[0].content).includes('第一行'), 'msgType=' + JSON.stringify(bot.sent[0]?.msgType));
+  const botMd = mkBot();
+  await so.sendOutgoing({ bot: botMd, target, text: '## 标题', config: { replyFormat: 'markdown' }, tag: 'e2e' });
+  ok('markdown 格式透传', botMd.sent.length === 1 && botMd.sent[0].msgType === 2 && String(botMd.sent[0].markdown?.content).includes('标题'), 'msgType=' + JSON.stringify(botMd.sent[0]?.msgType));
+  const botCard = mkBot();
+  await so.sendOutgoing({ bot: botCard, target, text: '卡片\n正文', config: { replyFormat: 'text' }, keyboard: { content: { rows: [] } }, tag: 'e2e' });
+  ok('带按钮强制 markdown', botCard.sent.length === 1 && botCard.sent[0].msgType === 2 && botCard.sent[0].keyboard !== undefined, 'kb=' + Boolean(botCard.sent[0]?.keyboard));
+  // 流式关闭时 OutboundBuffer.flush 仍能发出累积文本
+  const b2 = mkBot();
+  const buf = new ob.OutboundBuffer(target, b2, 4096, console, false, { replyFormat: 'text' });
+  buf.append('缓冲文本');
+  await buf.flush({ keyboard: undefined });
+  ok('OutboundBuffer 非流式可发出', b2.sent.length >= 1 && b2.sent.some((m) => String(m.content || m.markdown?.content || '').includes('缓冲文本')), 'sent=' + b2.sent.length);
+  // 按钮回调：t:cmd 走 base.findCommand；带参数按钮拆出 args
+  let ranArgs = null;
+  const baseStub = { config: {}, findCommand: (name) => (name === '掷骰' ? { run: async (c) => { ranArgs = c.args; return '🎲 结果'; } } : null), play: { actionOf: () => null } };
+  const bot3 = mkBot();
+  const ch = new pc.PlayChannel({ getBase: () => baseStub, getBot: () => bot3, logger: {} });
+  const handled = ch.handleInteraction({ group_openid: 'G_E2E', group_member_openid: 'U1', id: 'evt1', data: { resolved: { button_data: bu.encodeButtonData({ t: 'cmd', c: '/掷骰 3d6' }) } } });
+  await new Promise((r) => setTimeout(r, 150));
+  ok('按钮触发命令并带参数', handled === true && ranArgs === '3d6', 'args=' + ranArgs);
+  ok('按钮命令返回文本被发出', bot3.sent.length === 1 && String(bot3.sent[0].content || bot3.sent[0].markdown?.content || '').includes('结果'), 'sent=' + bot3.sent.length);
+  ok('按钮回复带 @触发者', /qqbot-at-user/.test(String(bot3.sent[0]?.content || bot3.sent[0]?.markdown?.content || '')), 'mention');
+  ok('按钮指向不存在的命令返回 false', new pc.PlayChannel({ getBase: () => baseStub, getBot: () => bot3, logger: {} }).handleInteraction({ group_openid: 'G_E2E', group_member_openid: 'U1', id: 'evt2', data: { resolved: { button_data: bu.encodeButtonData({ t: 'cmd', c: '/不存在' }) } } }) === false);
+
   console.log('\n════ 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ════');
   process.exit(fail === 0 ? 0 : 1);
 })();

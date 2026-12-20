@@ -1,3 +1,17 @@
+### 3.7.69 — e2e 补出站发送与按钮链路
+
+之前的 e2e 覆盖的是 inbound/turn-meta/情感/工具/新人，**出站 send-out 和按钮点击回调**只靠静态断言——
+这轮用假 bot 真跑一遍（不打平台）：
+
+- `sendOutgoing` 文本（msgType=0）与 markdown（msgType=2）格式透传；
+- 带 keyboard 的消息强制 markdown（按钮只能挂 markdown）；
+- `OutboundBuffer` 非流式 flush 把累积文本发出；
+- 按钮 `t:cmd`：`/掷骰 3d6` → 拆出命令名+参数（args=3d6）→ 执行 → 返回文本被发出 → 正文带 @触发者；
+- 按钮指向不存在的命令 → 返回 false（不崩）；
+- e2e 由 22 → **30 项**；自检要求 e2e 输出包含该段。
+
+验证：check 171/171、quality 18 套件全绿、e2e 30/30、card 21/21。
+
 ### 3.7.68 — panel-e2e 覆盖官方兼容端点
 
 面板「管理 → 连接 / 配置 / 访问与权限」用的不是 `admin` 端点，而是三条官方兼容端点：
