@@ -1,3 +1,29 @@
+### 3.7.57 — 面板「端点不可用」真根因：插件激活失败（命令重名）
+
+引擎日志（`files/engine.log`）给出决定性证据：
+
+```
+bnnqqbot (dsh-bnnqqbot): Error: slash-command: duplicate name "自检"
+  at slashCommand(... middleware/slash-command.js:51)
+  at setupMiddlewares(... lib/gateway/middleware-setup.js:327)
+  at bootstrapGateway(... lib/gateway/bootstrap.js:98)
+  at Object.apply (lib/index.js:399)
+dsh: warning: 1 entry did not activate
+```
+
+**根因**：3.7.29 新增内置 `/自检` 命令时，模块 `misc-selfcheck` 已经有一个 `/自检`；
+`slash-command` 注册遇到重名直接抛错 → **整个插件条目未激活** → 服务端工具/RPC/网关全没挂上，
+面板自然 404（私有 channel 405 是静态兜底）。之前所有「通道」「没重启」的猜测都是这个的表象。
+
+修复：
+- 模块命令改名 **`/运行体检`**（内置 `/自检` 保留为能力更全的版本）；
+- `middleware-setup` 合并内置 + 模块命令时**按名去重**：内置优先、模块重名跳过并写 `command.duplicate` 诊断，
+  以后任何模块撞名都**不会再让整个插件激活失败**；
+- 新增自检 `command-duplicate`：内置与模块命令名必须唯一 + middleware 去重兜底存在；
+- 这条也解释了 `/自检` 在 QQ 里不可用、dshGo 面板「自检」动作没反应。
+
+验证：check 169/169、quality 17 套件全绿、e2e 22/22、card 21/21、fresh-install 通过。
+
 ### 3.7.56 — 面板 RPC 注册的根因修复（热重载后路由丢失）
 
 真机 3.7.55 探针结果：**页面地址 = `http://127.0.0.1:4145/`**（本机）、`GET /` = 200、

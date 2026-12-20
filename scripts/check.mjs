@@ -6215,7 +6215,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       // 描述里写了「仅主人」就必须有结构化 ownerOnly（否则执行层不会拦）
       if (/仅主人|只有主人/.test(desc) && c.ownerOnly !== true) problems125.push('/' + names[0] + ' 描述说仅主人但没有 ownerOnly 标记');
     }
-    const expectOwner = ['黑话加', '自检', '任务', '卡片测试', 'bili登录', '主动', '生日删', '人格切换'];
+    const expectOwner = ['黑话加', '运行体检', '任务', '卡片测试', 'bili登录', '主动', '生日删', '人格切换'];
     for (const n of expectOwner) if (!ownerCmds.includes(n)) problems125.push('缺少 ownerOnly 标记：/' + n);
 
     if (problems125.length === 0) pass('command-gates', cmds125.length + ' 个模块命令元数据规范、' + ownerCmds.length + ' 个仅主人命令执行层强制、/bot-help 可见');
@@ -7734,6 +7734,39 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('rpc-retry-suite', problems167.slice(0, 3).join(' | '));
   } catch (error) {
     fail('rpc-retry-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 169. 命令名唯一性（内置 vs 模块）：重名会让 slash-command 抛错、插件激活失败 ── */
+{
+  try {
+    const problems169 = [];
+    const { mkdtempSync: mk169, rmSync: rm169 } = await import('node:fs');
+    const os169 = await import('node:os');
+    const ws169 = mk169(join(os169.tmpdir(), 'bnn-dup-'));
+    const quiet169 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib169 } = await import(join(ROOT, 'lib/base/index.js'));
+    const base169 = ib169({ workspace: ws169, logger: quiet169 });
+    const { initModules: im169 } = await import(join(ROOT, 'lib/modules/index.js'));
+    const mods169 = await im169({ workspace: ws169, logger: quiet169, base: base169 });
+    const { buildCommandList: bcl169 } = await import(join(ROOT, 'lib/commands/index.js'));
+    const baseCmds169 = bcl169({ manager: {}, config: { access: { commandMode: 'open' } }, logger: quiet169, moduleCommands: () => [], isOwner: () => false });
+    const seen169 = new Map();
+    for (const c of baseCmds169) for (const n of Array.isArray(c.name) ? c.name : [c.name]) seen169.set(String(n), '内置');
+    for (const c of mods169.commands || []) {
+      for (const n of Array.isArray(c.name) ? c.name : [c.name]) {
+        if (seen169.has(String(n))) problems169.push('/' + n + ' 重名：内置与模块（' + (c.id || c.name) + '）');
+        else seen169.set(String(n), '模块');
+      }
+    }
+    const mw169 = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/command\.duplicate/.test(mw169) || !/seenNames/.test(mw169)) problems169.push('middleware 没有合并去重（重名会直接激活失败）');
+    const ms169 = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-selfcheck/index.mjs'), 'utf8');
+    if (!/name: '运行体检'/.test(ms169)) problems169.push('模块 misc-selfcheck 命令没改名（应为「运行体检」，避免与内置 /自检 冲突）');
+    rm169(ws169, { recursive: true, force: true });
+    if (problems169.length === 0) pass('command-duplicate', '内置与模块命令名无冲突（' + seen169.size + ' 个名字），middleware 合并去重兜底');
+    else fail('command-duplicate', problems169.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('command-duplicate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

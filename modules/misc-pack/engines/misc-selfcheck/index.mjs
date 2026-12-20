@@ -33,7 +33,8 @@ export default {
 
   register(ctx) {
     ctx.command({
-      name: '自检',
+      // 与内置 /自检 不能重名（重名会让 slash-command 注册抛错、整个插件激活失败）
+      name: '运行体检',
       ownerOnly: true,
       description: '运行时体检：数据/命令/任务/模型/权限',
       async run(c) {
