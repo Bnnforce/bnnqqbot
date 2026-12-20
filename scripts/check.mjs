@@ -73,8 +73,11 @@ const moduleEntryFiles = () => {
 };
 
 const results = [];
-const fail = (id, message) => results.push({ id, ok: false, message });
-const pass = (id, message) => results.push({ id, ok: true, message });
+// 累计耗时：每项断言记录相对于脚本启动的时间，方便找“哪一段突然变慢”。
+const START_MS = performance.now();
+const elapsed = () => Math.round(performance.now() - START_MS);
+const fail = (id, message) => results.push({ id, ok: false, message, at: elapsed() });
+const pass = (id, message) => results.push({ id, ok: true, message, at: elapsed() });
 
 /** 递归收集源码文件（跳过依赖与产物）。 */
 function walk(dir, out = []) {
@@ -204,11 +207,20 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   const syntaxTargets = jsFiles.concat(mjsFiles);
   if (jsFiles.length === 0) fail('syntax', '未扫到 lib/*.js（检查脚本失效）');
   else {
+    // 196+ 个文件逐个 spawn `node --check` 曾占 16s：改成 8 并发（顺序无关、结果一致）。
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const runCheck = promisify(execFile);
     const broken = [];
-    for (const rel of syntaxTargets) {
-      const run = spawnSync(NODE_BIN, ['--check', join(ROOT, rel)], { stdio: 'pipe' });
-      if (run.status !== 0) broken.push(rel);
-    }
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < syntaxTargets.length) {
+        const rel = syntaxTargets[cursor++];
+        try { await runCheck(NODE_BIN, ['--check', join(ROOT, rel)]); }
+        catch { broken.push(rel); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, syntaxTargets.length) }, worker));
     if (broken.length === 0) pass('syntax', `${jsFiles.length} 个 js + ${mjsFiles.length} 个 mjs 语法通过`);
     else fail('syntax', `语法失败：${broken.slice(0, 5).join(', ')}`);
   }
@@ -7733,7 +7745,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const pkg167 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg167.scripts || !/rpc-retry/.test(pkg167.scripts['rpc-retry'] || '')) problems167.push('package.json 缺 rpc-retry 脚本');
     if (!/rpc-retry-test\.mjs/.test(readFileSync(join(ROOT, 'scripts/quality-report.mjs'), 'utf8'))) problems167.push('质量报告没有跑 RPC 重试测试');
-    if (problems167.length === 0) pass('rpc-retry-suite', 'RPC 注册重试行为测试已接入（含 BNN_DIAG_TEST 隔离，质量报告 17 套件）');
+    if (problems167.length === 0) pass('rpc-retry-suite', 'RPC 注册重试行为测试已接入（含 BNN_DIAG_TEST 隔离，质量报告 18 套件）');
     else fail('rpc-retry-suite', problems167.slice(0, 3).join(' | '));
   } catch (error) {
     fail('rpc-retry-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -7815,8 +7827,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 }
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
+let prevAt = 0;
 for (const r of results) {
-  console.log(`${r.ok ? '✓' : '✗'} ${r.id.padEnd(12)} ${r.message}`);
+  const delta = r.at - prevAt;
+  prevAt = r.at;
+  // 单段耗时也打出来：>2s 的段一眼可见（这轮排查 check 从 60s 变 220s 就是靠它）。
+  console.log(`${r.ok ? '✓' : '✗'} ${r.id.padEnd(12)} ${r.message}${delta >= 2000 ? '  [' + (delta / 1000).toFixed(1) + 's]' : ''}`);
 }
 console.log('');
 console.log(`合计：${results.length - failed.length} 通过 / ${failed.length} 失败`);
