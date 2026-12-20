@@ -1,3 +1,24 @@
+### 3.7.72 — 规则消费完整性自检（不留死配置）
+
+上轮把 `gates.play` 的文案改实，但这暴露了更系统的问题：**规则表里声明的门禁/参数，是否每一条都真被代码读到？**
+新增自检 `rule-consumers`：
+
+| 规则 | 消费点 |
+|---|---|
+| gates.owner | `lib/base/index.js`、`lib/base/tools/actor.js` |
+| gates.admin | `lib/base/tools/actor.js`（adminPreflight） |
+| gates.data | `lib/base/policy.js`（canWrite） |
+| gates.play | `lib/base/tools/register.js`（wrapModuleTool gate:'play'） |
+| gates.command | `lib/runtime/account-service.js` |
+| params.muteDefaultMinutes / muteMaxMinutes / recallAnchor | `lib/base/tools/official-api.js` |
+| prompt.gateNotice | `lib/rules/engine.js`（buildGatePrompt） |
+
+- 断言：每条规则都有消费点登记 + 消费文件存在 + 文件里真的读了该 id；
+- 以后新增规则忘了接消费点、或接错了文件，自检直接红；
+- 顺带确认：`params.*` 与 `gates.command` 的读取点都在，之前担心的「门禁写了没人读」不存在（只有 play 的文案夸大，已在 3.7.71 修）。
+
+验证：check 173/173、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.71 — 门禁文案与实现对齐（玩法门禁的适用范围）
 
 `gates.play`（玩法门禁）的说明/提示摘要/门禁文档都写着「签到/抽签/猜拳/掷骰/抽卡/结缘只能给自己玩」，

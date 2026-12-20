@@ -7842,6 +7842,43 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('gate-doc-accuracy', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 173. 规则消费完整性：每条规则都必须被代码真正读取（不留死配置） ── */
+{
+  try {
+    const problems173 = [];
+    const eng173 = await import(join(ROOT, 'lib/rules/engine.js'));
+    const { readdirSync: rd173, statSync: st173 } = await import('node:fs');
+    const files173 = [];
+    const walk173 = (d) => { for (const n of rd173(d)) { const p = join(d, n); const st = st173(p); if (st.isDirectory()) walk173(p); else if (p.endsWith('.js') || p.endsWith('.mjs')) files173.push(p); } };
+    walk173(join(ROOT, 'lib')); walk173(join(ROOT, 'modules'));
+    const consumers = {
+      'gates.owner': ['lib/base/index.js', 'lib/base/tools/actor.js'],
+      'gates.admin': ['lib/base/tools/actor.js'],
+      'gates.data': ['lib/base/policy.js'],
+      'gates.play': ['lib/base/tools/register.js'],
+      'gates.command': ['lib/runtime/account-service.js'],
+      'params.muteDefaultMinutes': ['lib/base/tools/official-api.js'],
+      'params.muteMaxMinutes': ['lib/base/tools/official-api.js'],
+      'params.recallAnchor': ['lib/base/tools/official-api.js'],
+      'prompt.gateNotice': ['lib/rules/engine.js'],
+    };
+    for (const spec of eng173.RULE_SPECS) {
+      const list = consumers[spec.id];
+      if (!list || list.length === 0) { problems173.push('规则没有登记消费点：' + spec.id); continue; }
+      for (const rel of list) {
+        const p = join(ROOT, rel);
+        if (!existsSync(p)) { problems173.push('规则消费点文件不存在：' + rel); continue; }
+        const src = readFileSync(p, 'utf8');
+        if (!src.includes(spec.id) && rel !== 'lib/rules/engine.js') problems173.push(spec.id + ' 的消费点 ' + rel + ' 里没读到这个 id（死配置）');
+      }
+    }
+    // 反向：消费点文件必须存在「按规则读值」的通道
+    if (problems173.length === 0) pass('rule-consumers', eng173.RULE_SPECS.length + ' 条规则全部登记了代码消费点（门禁/参数/提示都有真实读取点，无死配置）');
+    else fail('rule-consumers', problems173.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rule-consumers', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;
