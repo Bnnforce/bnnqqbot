@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.65（2026-12-20）
+
+- panel-e2e 加 opt-in 写路径冒烟（ensure/toggle/config/content/persona，finally 清理），真机 5/5。
+- check 171/171、quality 全绿。
+- 发布：3.7.65（ship 脚本）。
+
 ## 3.7.64（2026-12-20）
 
 - panel-e2e 扩到面板全部 13 个只读端点，真机 13/13 通过；check 171。

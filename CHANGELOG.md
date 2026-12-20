@@ -1,3 +1,18 @@
+### 3.7.65 — panel-e2e 写路径冒烟（opt-in）
+
+只读端点在真机验证过了，但「写」才是配置落地的关键。`panel-e2e` 增加写路径冒烟，**默认关闭**，
+`BNN_PANEL_E2E_WRITE=1` 才执行（避免每次发版动真实数据）：
+
+- `paths.ensure` 幂等（用推导表里真实存在的 id，返回 existed）；
+- `modules.toggle` 停用 → 启用（状态还原）；
+- `modules.config.set` 空补丁（不改变值）；
+- `content.write → read → delete`（临时文件，finally 必删）；
+- `persona.write → read → remove`（临时规则，finally 必删）；
+
+真机实跑 **5/5 通过**：补全 `workspace`、无残留临时文件、模块状态已还原。
+
+验证：check 171/171、quality 18 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.64 — panel-e2e 覆盖面板全部只读端点
 
 之前 panel-e2e 只验 `status` + `paths.overview`；现在把面板 17 个子页的**数据来源端点**逐个真机呼叫：

@@ -7800,7 +7800,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!existsSync(p)) problems171.push('缺 scripts/panel-e2e.mjs');
     else {
       const src = readFileSync(p, 'utf8');
-      for (const kw of ['launch token', 'paths.overview', 'skip:', 'dsh-bnnqqbot/admin', '只读端点全部可用', 'admin.selftest', 'persona.list', 'rules.list']) if (!src.includes(kw)) problems171.push('panel-e2e 缺关键逻辑：' + kw);
+      for (const kw of ['launch token', 'paths.overview', 'skip:', 'dsh-bnnqqbot/admin', '只读端点全部可用', 'admin.selftest', 'persona.list', 'rules.list', 'BNN_PANEL_E2E_WRITE', 'persona.write']) if (!src.includes(kw)) problems171.push('panel-e2e 缺关键逻辑：' + kw);
+      if (!/finally/.test(src)) problems171.push('写路径冒烟没有 finally 清理（可能留临时文件）');
       if (/console\.log\([^)]*\btoken\b/.test(src)) problems171.push('panel-e2e 可能把 launch token 打到日志里');
     }
     const pkg171 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));

@@ -74,6 +74,38 @@ for (const [method, payload] of readCalls) {
   else readBad.push(method + ' HTTP ' + r.status + ' ' + String(r.body?.result?.error?.code || r.body?.result?.error?.message || '').slice(0, 60));
 }
 check('只读端点全部可用', readBad.length === 0, readOk + '/' + readCalls.length + (readBad.length ? ' 失败：' + readBad.slice(0, 3).join(' | ') : ''));
+
+// ── 写路径冒烟（默认关闭；BNN_PANEL_E2E_WRITE=1 才跑，跑完清理） ──
+// 只碰可恢复/幂等的写接口：补全已存在目录、模块停用→启用、临时内容/人格文件写完即删。
+if (String(process.env.BNN_PANEL_E2E_WRITE || '') === '1') {
+  const writeCalls = [];
+  const ov2 = await call('paths.overview', {});
+  const anyRow = (ov2.body?.result?.value?.rows || []).find((row) => row.displayOnly !== true);
+  const ensureDir = anyRow ? await call('paths.ensure', { ids: [anyRow.id] }) : null;
+  writeCalls.push(['paths.ensure 幂等', Boolean(ensureDir && ensureDir.body?.result?.ok === true), anyRow ? anyRow.id : 'no-row']);
+  const off = await call('modules.toggle', { id: 'nar-mood', enabled: false });
+  const on = await call('modules.toggle', { id: 'nar-mood', enabled: true });
+  writeCalls.push(['modules.toggle 停用→启用', off.body?.result?.ok === true && on.body?.result?.ok === true]);
+  const mcfg = await call('modules.config.set', { id: 'nar-mood', patch: {} });
+  writeCalls.push(['modules.config.set 空补丁', mcfg.body?.result?.ok === true]);
+  const tmpName = 'panel-e2e-tmp.json';
+  try {
+    const w = await call('content.write', { kind: 'points', name: tmpName, text: '{"probe":true}' });
+    const rd = await call('content.read', { kind: 'points', name: tmpName });
+    writeCalls.push(['content.write/read', w.body?.result?.ok === true && rd.body?.result?.ok === true]);
+  } finally {
+    await call('content.delete', { kind: 'points', name: tmpName }).catch(() => undefined);
+  }
+  const pName = 'panel-e2e-tmp.md';
+  try {
+    const pw = await call('persona.write', { dir: '规则', name: pName, text: '# panel-e2e probe' });
+    const pr = await call('persona.read', { dir: '规则', name: pName });
+    writeCalls.push(['persona.write/read', pw.body?.result?.ok === true && pr.body?.result?.ok === true]);
+  } finally {
+    await call('persona.remove', { dir: '规则', name: pName }).catch(() => undefined);
+  }
+  for (const [label, ok, detail] of writeCalls) check(label, ok === true, ok ? (detail || '') : '失败' + (detail ? '（' + detail + '）' : ''));
+}
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
 for (const p of problems) quiet('  - ' + p);
