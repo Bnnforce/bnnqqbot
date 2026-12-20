@@ -1,3 +1,14 @@
+### 3.7.45 — npm 包元数据工业化（peer 依赖写实）
+
+- 之前 `peerDependencies` 全是 `"*"`：npm 安装方看不出到底需要什么宿主版本，也不符合 DSH 插件生态惯例；
+- 现在对齐官方 dsh-qqbot 的写法：
+  - `@deepseek-ai/cordis >=4.0.1`、`schemastery >=3.18.1`、`dsh-llm / dsh-session / dsh-tools / dsh-agent-presets >=0.2.0-rc.2`、`@tencent-connect/qqbot-connector 1.2.0`；
+  - **直接 import 的宿主包（llm/session/tools/schemastery）标为非 optional**：装到不支持的环境应在安装期就暴露，而不是运行期才炸；
+  - agent-presets 只通过服务访问，保持 optional；
+- 自检 `package-metadata`：peer 版本必须具体范围、直接 import 的宿主包不得 optional、license/homepage/bugs/repository/dsh.engines 必须齐全；check 164 → **165**。
+
+验证：check 165/165、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.44 — 同类插件对照（补齐长期目标的一项）
 
 - 新增 [docs/同类插件对照.md](./docs/同类插件对照.md)（此前只有 README 的一句话表格）：

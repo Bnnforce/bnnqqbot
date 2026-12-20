@@ -7630,6 +7630,29 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('plugin-comparison', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 164. 包元数据：peer 版本是具体范围、直接 import 的宿主包必须非 optional ── */
+{
+  try {
+    const problems164 = [];
+    const pkg164 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const peers = pkg164.peerDependencies || {};
+    const meta = pkg164.peerDependenciesMeta || {};
+    for (const [name, range] of Object.entries(peers)) {
+      if (String(range).trim() === '*' || String(range).trim() === '') problems164.push('peer 版本没写范围：' + name);
+    }
+    // 直接 import 的宿主包必须声明且非 optional（否则安装后运行期才炸）
+    for (const name of ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-tools', '@deepseek-ai/schemastery']) {
+      if (!(name in peers)) problems164.push('缺 peer 声明：' + name);
+      else if (meta[name] && meta[name].optional === true) problems164.push('直接 import 的宿主包被标成 optional：' + name);
+    }
+    for (const kw of ['license', 'homepage', 'bugs', 'repository']) if (!pkg164[kw]) problems164.push('包元数据缺 ' + kw);
+    if (!pkg164.dsh || !pkg164.dsh.engines || !pkg164.dsh.engines.dsh) problems164.push('缺 dsh.engines.dsh 兼容范围');
+    if (problems164.length === 0) pass('package-metadata', 'peer 版本范围具体、直接 import 的宿主包非 optional、license/homepage/bugs/repository/engines 齐全');
+    else fail('package-metadata', problems164.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('package-metadata', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

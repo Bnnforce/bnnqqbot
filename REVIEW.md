@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.45（2026-12-20）
+
+- npm 包元数据：peer 依赖由 * 改为具体范围、直接 import 的宿主包非 optional；package-metadata 自检；check 165。
+- check 165/165、quality 全绿。
+- 发布：3.7.45（ship 脚本）。
+
 ## 3.7.44（2026-12-20）
 
 - 新增 docs/同类插件对照.md（官方/zaofan/dsh-Go/通用框架 + 取舍 + 维护约定）；plugin-comparison 自检；check 164。
