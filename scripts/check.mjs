@@ -7561,6 +7561,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/rpc/dsh-bnnqqbot')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
     if (!/RPC_CHANNEL_FALLBACK/.test(cli161)) problems161.push('客户端没有 channel 备用通道');
     if (!/rpcChannelMode/.test(cli161)) problems161.push('客户端没有记住 channel 模式（每次先撞 404）');
+    if (!/const value = await callChannel\(\);\s*rpcChannelMode = true/.test(cli161)) problems161.push('channel 模式在失败时也会被记住（插件启动期会把客户端锁死）');
+    if (!/端点不可用[\s\S]{0,600}?重试/.test(cli161)) problems161.push('面板端点错误没有重试按钮');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');
     const scSrc = readFileSync(join(ROOT, 'lib/commands/selfcheck.js'), 'utf8');
     if (!/面板通道/.test(scSrc)) problems161.push('/自检 没有显示面板 RPC 通道状态');
