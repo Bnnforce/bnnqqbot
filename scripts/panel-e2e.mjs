@@ -31,11 +31,11 @@ const cookies = login.headers.getSetCookie ? login.headers.getSetCookie() : [];
 const cookie = cookies.map((c) => c.split(';')[0]).join('; ');
 check('launch token 建立会话', login.status === 303 || login.status === 200, 'status=' + login.status);
 if (!cookie) { quiet('✗ 拿不到会话 cookie'); process.exit(1); }
-const call = async (method, payload = {}) => {
-  const res = await fetch(origin + '/api/' + endpoint, {
+const call = async (method, payload = {}, targetEndpoint = endpoint) => {
+  const res = await fetch(origin + '/api/' + targetEndpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie },
-    body: JSON.stringify({ type: 'client-request', rpcId: 'probe-' + method, method: endpoint, payload: { method, payload } }),
+    body: JSON.stringify({ type: 'client-request', rpcId: 'probe-' + targetEndpoint + '-' + method, method: targetEndpoint, payload: { method, payload } }),
   });
   const text = await res.text();
   let body = null; try { body = JSON.parse(text); } catch { /* keep null */ }
@@ -106,6 +106,24 @@ if (String(process.env.BNN_PANEL_E2E_WRITE || '') === '1') {
   }
   for (const [label, ok, detail] of writeCalls) check(label, ok === true, ok ? (detail || '') : '失败' + (detail ? '（' + detail + '）' : ''));
 }
+
+// ── 官方兼容端点（连接/配置/访问与权限 三个子页的数据来源） ──
+// 这些是面板「管理 → 连接 / 配置 / 访问与权限」真正调用的端点，和 admin 端点分开注册。
+const compatCalls = [
+  ['dsh-qqbot/bind', 'bind.state', {}],
+  ['dsh-qqbot/config', 'config.get', {}],
+  ['dsh-qqbot/config', 'commands.list', {}],
+  ['dsh-qqbot/config', 'model.options', {}],
+  ['dsh-qqbot/account', 'pair.status', {}],
+];
+let compatOk = 0;
+const compatBad = [];
+for (const [ep, method, payload] of compatCalls) {
+  const r = await call(method, payload, ep);
+  if (r.status === 200 && r.body?.result?.ok === true) compatOk += 1;
+  else compatBad.push(ep + ':' + method + ' HTTP ' + r.status + ' ' + String(r.body?.result?.error?.code || '').slice(0, 50));
+}
+check('官方兼容端点可用', compatBad.length === 0, compatOk + '/' + compatCalls.length + (compatBad.length ? ' 失败：' + compatBad.slice(0, 3).join(' | ') : ''));
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
 for (const p of problems) quiet('  - ' + p);

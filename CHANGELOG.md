@@ -1,3 +1,16 @@
+### 3.7.68 — panel-e2e 覆盖官方兼容端点
+
+面板「管理 → 连接 / 配置 / 访问与权限」用的不是 `admin` 端点，而是三条官方兼容端点：
+
+- `dsh-qqbot/bind` → `bind.state`（连接页状态）
+- `dsh-qqbot/config` → `config.get` / `commands.list` / `model.options`（配置页 + 命令权限 + 模型候选）
+- `dsh-qqbot/account` → `pair.status`（访问与权限的配对码状态）
+
+`panel-e2e` 增加对这 5 个方法的真机断言：**5/5 通过**。
+现在真机验证覆盖：13 个 admin 只读端点 + 5 个官方兼容端点 + 3 个 admin 基础端点（status/版本/paths）。
+
+验证：check 171/171、quality 18 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.67 — 自检耗时可观测 + 语法检查提速
 
 上一轮发现 `check` 从 ~60s 涨到 ~220s，先补可观测性再判断是不是代码变慢：
