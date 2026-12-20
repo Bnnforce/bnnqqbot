@@ -7562,6 +7562,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/插件详情|引擎日志/.test(cli161)) problems161.push('404 文案没有指向插件详情/引擎日志');
     if (!/PLUGIN_VERSION/.test(cli161)) problems161.push('404 文案没有带版本号');
     if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/bnnqqbot-rpc')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
+    if (!/rpcRegistry\.intercept\('\.\/api|rpcRegistry\.intercept\('\/api'/.test(rc161) && !rc161.includes("intercept('/api'")) problems161.push('没有在共享 /api channel 上注册拦截（远程 relay 只转发 /api）');
     // 宿主客户端 CHANNEL_PATTERN 只允许单段（^/[A-Za-z0-9._~-]+$）：带第二段斜杠会 invalid RPC target
     const chMatch = rc161.match(/const CHANNEL = '([^']+)'/);
     if (!chMatch || !/^\/[A-Za-z0-9._~-]+$/.test(chMatch[1])) problems161.push('channel 名不是单段（宿主会报 invalid RPC target）');
@@ -7582,6 +7583,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (disposedAt161 < 0 || withRetryAt161 < 0 || disposedAt161 > withRetryAt161) problems161.push('disposed 声明在 withRetry 之后（重试会 TDZ ReferenceError）');
     const scSrc = readFileSync(join(ROOT, 'lib/commands/selfcheck.js'), 'utf8');
     if (!/面板通道/.test(scSrc)) problems161.push('/自检 没有显示面板 RPC 通道状态');
+    if (!/api拦截/.test(scSrc)) problems161.push('/自检 没有显示 /api 拦截通道状态');
     if (problems161.length === 0) pass('rpc-diagnosable', 'RPC 404 可诊断：宿主缺注册器写 diag，面板提示查插件详情/引擎日志并带版本');
     else fail('rpc-diagnosable', problems161.slice(0, 3).join(' | '));
   } catch (error) {
@@ -7719,7 +7721,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else {
       const t = readFileSync(p, 'utf8');
       if (!/BNN_DIAG_TEST/.test(t)) problems167.push('重试测试没有设置 BNN_DIAG_TEST（会污染生产 diag）');
-      for (const kw of ['already registered', 'bnnqqbot-rpc', '有界重试']) if (!t.includes(kw)) problems167.push('重试测试缺用例：' + kw);
+      for (const kw of ['already registered', 'bnnqqbot-rpc', '有界重试', '/api 拦截载荷映射']) if (!t.includes(kw)) problems167.push('重试测试缺用例：' + kw);
     }
     const pkg167 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg167.scripts || !/rpc-retry/.test(pkg167.scripts['rpc-retry'] || '')) problems167.push('package.json 缺 rpc-retry 脚本');

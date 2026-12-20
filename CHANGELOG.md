@@ -1,3 +1,16 @@
+### 3.7.54 — 面板 RPC 第三条通道：共享 /api 拦截
+
+真机 v3.7.53 仍在 `/bnnqqbot-rpc/admin.status` 上 405（私有 channel 路由不存在），说明那种宿主/链路里
+**只保证标准 `/api` channel 被转发**（远程 relay / WebView 内嵌的常见约束）。
+
+- 新增第三条通道：`connection.rpc.intercept('/api', matcher, handler)` —— 把 `dsh-bnnqqbot/admin` 方法挂到标准 `/api` channel 上；
+- 覆盖面：浏览器直连（fetch 路由优先）、远程 relay、内嵌 WebView 都会走 `/api`；
+- `rpcTransportInfo()` / `/自检` 显示三段状态：精确路由 / **`/api拦截`** / channel；
+- `rpc-retry` 增加拦截注册与载荷映射用例；`rpc-diagnosable` 断言拦截存在；
+- 三条通道共用同一 handler，错误信封一致。
+
+验证：check 168/168、quality 17 套件全绿、e2e 22/22、card 21/21、rpc-retry 5 项通过。
+
 ### 3.7.53 — 区分「服务端没重启」与「通道不可用」
 
 真机 v3.7.52 报 `transport failure for /bnnqqbot-rpc/admin.status: HTTP 405`：405 表示该路径没有处理路由（落到静态兜底），

@@ -27,6 +27,16 @@ await new Promise((r) => setTimeout(r, 4500));
 check('fetch 重试后注册成功', Boolean(route) && attempts >= 6, 'attempts=' + attempts);
 check('channel 注册成功', Boolean(channel) && channel.ch === '/bnnqqbot-rpc', channel ? channel.ch : 'none');
 
+// 场景 A2：共享 /api channel 拦截（远程 relay 最通用的通道）
+let interceptor = null;
+const scoped2 = { connection: { fetch: { register: () => (() => Promise.resolve()) }, rpc: { handle: () => (() => Promise.resolve()), intercept: (ch, m, h) => { interceptor = { ch, m, h }; return () => Promise.resolve(); } } }, effect: (fn) => { fn(); } };
+registerPluginRpc({ inject: (_d, cb) => { cb(scoped2); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined }, 'dsh-bnnqqbot/admin', async (method, payload) => ({ ok: true, value: { method, payload } }));
+await new Promise((r) => setTimeout(r, 50));
+const matched = Boolean(interceptor && interceptor.m('dsh-bnnqqbot/admin'));
+const result2 = interceptor ? await interceptor.h('dsh-bnnqqbot/admin', { method: 'admin.status', payload: { x: 1 } }) : null;
+check('/api 拦截已注册', Boolean(interceptor) && interceptor.ch === '/api' && matched, interceptor ? interceptor.ch : 'none');
+check('/api 拦截载荷映射', Boolean(result2 && result2.ok === true && result2.value.method === 'admin.status' && result2.value.payload.x === 1), JSON.stringify(result2));
+
 // 场景 B：一直失败 → 用尽重试也不崩（进程仍可退出）
 let attemptsB = 0;
 const scopedB = { connection: { fetch: { register: () => { attemptsB += 1; throw new Error('already registered'); } }, rpc: { handle: () => { throw new Error('already registered'); } } }, effect: (fn) => { fn(); } };
