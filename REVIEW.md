@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.80（2026-12-21）
+
+- callText 瞬时传输失败重试一次（TIMEOUT/EMPTY 不重试）+ llm.retry 诊断；config-behavior 补 2 项（41）。
+- check 175/175、quality 全绿。
+- 发布：3.7.80（ship 脚本）。
+
 ## 3.7.79（2026-12-21）
 
 - config-behavior 补工具开关/replyGate/追问窗口三组（28→39 项）。

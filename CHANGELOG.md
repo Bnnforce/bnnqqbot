@@ -1,3 +1,17 @@
+### 3.7.80 — `callText` 瞬时传输失败重试一次
+
+真机诊断里 `llm.call-fail` 出现过 8 次 `DeepSeek Messages transport failed`（life-settings / life-plan 直接失败、
+生活设定/生活计划当天生成不出来），调用方没有重试。
+
+- `callText` 把单次调用抽成 `attempt()`，**瞬时传输失败自动重试一次**（间隔 600ms）；
+  - 只重试 transport/network/ECONNRESET/ECONNREFUSED/socket hang up/fetch failed/ETIMEDOUT/EAI_AGAIN；
+  - `TIMEOUT` / `EMPTY` / `NO_LLM` **不重试**（重试只会白花钱）；
+  - 诊断 `llm.retry` / `llm.retry-ok`；`p.retries` 可覆盖次数（默认 1）；
+- `config-behavior` 新增两项：mock 一次 transport failed 后成功（calls=2、拿到正文）、EMPTY 不重试（calls=1）；39 → **41 项**；
+- 顺带发现 mock 的 finish chunk 形状应是 `{type:'finish', reason:{kind}}`（不是 `finish`），测试里已按真实协议写。
+
+验证：check 175/175、config-behavior 41 项、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.79 — 配置行为端到端再补三组
 
 `config-behavior` 从 28 项扩到 **39 项**，新增：

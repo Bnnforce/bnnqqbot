@@ -221,6 +221,32 @@ console.log('== 配置项端到端生效验证（' + new Date().toISOString() + 
   await zeroMin.middleware(ctx, async () => {});
   check('followupWindowMin=0 按默认 5 分钟', zeroMin.isImplicitMention(ctx) === true, 'isImplicitMention=' + zeroMin.isImplicitMention(ctx));
 }
+
+// ── ⑪ callText 瞬时传输失败重试一次（llm.call-fail 真机出现过 transport failed）──
+{
+  const { callText } = await import(R + 'lib/base/llm.js');
+  let calls = 0;
+  const flaky = {
+    listProviders: () => [],
+    stream: async function* () {
+      calls += 1;
+      if (calls === 1) {
+        // 模拟宿主 finish=error（DeepSeek Messages transport failed）
+        yield { type: 'finish', reason: { kind: 'error', failure: { message: 'DeepSeek Messages transport failed' } } };
+        return;
+      }
+      yield { type: 'text-delta', index: 0, text: '重试成功' };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  };
+  const rr = await callText({ llm: flaky, provider: 'p', model: 'm', user: 'hi', source: 'cfg-test' });
+  check('传输失败重试一次', calls === 2 && rr.ok === true && rr.text === '重试成功', 'calls=' + calls + ' text=' + String(rr.text || '').slice(0, 20));
+  // 非瞬时错误不重试（EMPTY 重试只会白花钱）
+  let calls2 = 0;
+  const emptyLlm = { listProviders: () => [], stream: async function* () { calls2 += 1; yield { type: 'finish', reason: { kind: 'stop' } }; } };
+  const r2 = await callText({ llm: emptyLlm, provider: 'p', model: 'm', user: 'hi' });
+  check('EMPTY 不重试', calls2 === 1 && r2.ok === false && r2.error === 'EMPTY', 'calls=' + calls2 + ' err=' + r2.error);
+}
 console.log('== 结论 ==');
 if (problems.length === 0) {
   console.log('✓ 全部配置项端到端生效');
