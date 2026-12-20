@@ -1,3 +1,15 @@
+### 3.7.53 — 区分「服务端没重启」与「通道不可用」
+
+真机 v3.7.52 报 `transport failure for /bnnqqbot-rpc/admin.status: HTTP 405`：405 表示该路径没有处理路由（落到静态兜底），
+常见原因是**插件更新后引擎没重启**——网页 bundle 每次从磁盘加载（显示新版本），但服务端代码只在进程启动时加载。
+
+- `/自检` 现在把版本写成「**当前进程里运行的服务端代码版本**」，并明确提示：**比面板标题版本旧 = 没重启**；
+- QQ 里发 `/自检` 对比面板标题版本即可一眼判断；
+- 测试脚本（check/e2e/quality）统一设置 `BNN_DIAG_TEST`，不再把测试初始化写进生产诊断日志（此前确实污染过，已清理）；
+- 自检 `selfcheck-command` 增加对应断言。
+
+验证：check 168/168、quality 17 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.52 — 修 channel 通道名（invalid RPC target）
 
 真机 v3.7.50 报 `Error: connection: invalid RPC target "/rpc/dsh-bnnqqbot/admin.status"`。

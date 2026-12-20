@@ -7391,6 +7391,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/selfcheckCommand/.test(idxSrc)) problems155.push('自检命令没有注册到命令表');
     const gsrc = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
     if (!/command: '自检'/.test(gsrc)) problems155.push('dshGo 面板的「自检」动作没有对应命令');
+    const scSrc155 = readFileSync(join(ROOT, 'lib/commands/selfcheck.js'), 'utf8');
+    if (!/当前进程里运行的服务端代码版本/.test(scSrc155)) problems155.push('/自检 没写明版本是服务端运行版本（无法发现「没重启」）');
+    if (!/比面板标题的版本旧/.test(scSrc155)) problems155.push('/自检 没有「版本比面板旧=没重启」的提示');
     if (problems155.length === 0) pass('selfcheck-command', '/自检 已注册（版本/命令/数据缺失/路径/人格/任务/会话只读输出），dshGo 面板动作可执行');
     else fail('selfcheck-command', problems155.slice(0, 3).join(' | '));
   } catch (error) {
