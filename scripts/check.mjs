@@ -7957,6 +7957,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!calls.section || calls.section.name !== 'bnnqqbot:preset-qq' || !/QQ 会话约定/.test(String(calls.section.text))) problems175.push('preset 插件没有注册 QQ 会话约定段');
     if (!Array.isArray(presetMod.QQ_DENY_TOOLS) || presetMod.QQ_DENY_TOOLS.length < 15) problems175.push('QQ_DENY_TOOLS 清单异常');
     if (!/你在 QQ 群里说话/.test(String(calls.section && calls.section.text))) problems175.push('QQ 段内容不对（应包含「你在 QQ 群里说话」）');
+    if (!/只读查询.*并行/.test(String(calls.section && calls.section.text))) problems175.push('QQ 段缺少工具调用纪律（只读并行/不重复调）');
     // 预设里每个插件行都必须能解析到真实包（写错包名 = 预设 broken，会话落回宿主默认）
     const ymlText = readFileSync(join(ROOT, 'cordis.preset-qqbot.yml'), 'utf8');
     const rowNames = [...ymlText.matchAll(/^\s+name: (['\"]?)(@deepseek-ai\/[a-z0-9-]+|dsh-bnnqqbot\/preset)\1\s*$/gm)].map((m) => m[2]);

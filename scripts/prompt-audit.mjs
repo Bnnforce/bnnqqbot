@@ -26,6 +26,7 @@ const { buildRulesText, buildGatePrompt } = await import(R + 'lib/prompt/rules.j
   buildGatePrompt: (await import(R + 'lib/rules/engine.js')).buildGatePrompt,
 }));
 const { buildToolGuide } = await import(R + 'lib/prompt/tool-guide.js');
+const { QQ_PRESET_SECTION } = await import(R + 'lib/preset.js');
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 const { initModules } = await import(R + 'lib/modules/index.js');
@@ -50,6 +51,9 @@ console.log('回复判定（all）              ' + bytes(allMode) + ' B');
 console.log('门禁摘要                     ' + bytes(gate) + ' B');
 console.log('工具指引（' + ((mods.baseTools?.length ?? 0) + (mods.tools?.length ?? 0)) + ' 个工具）' + '      ' + bytes(tools) + ' B');
 console.log('合计（smart 有人格规则 + 工具指引） ' + bytes(smartPersona + '\n' + tools) + ' B');
+const qqTotal = bytes([QQ_PRESET_SECTION, smartNoPersona, tools, gate].join('\n'));
+console.log('QQ 预设约定段                 ' + bytes(QQ_PRESET_SECTION) + ' B');
+console.log('QQ 会话提示合计（约定+判定+工具+门禁） ' + qqTotal + ' B');
 
 check('门禁摘要不含实现路径', !/lib\/|modules\//.test(gate), '无 lib//modules/ 路径');
 check('门禁摘要 ≤ 1400 B', bytes(gate) <= 1400, bytes(gate) + ' B');
@@ -57,6 +61,9 @@ check('回复判定 ≤ 1600 B', bytes(smartNoPersona) <= 1600, bytes(smartNoPer
 check('工具指引 ≤ 4500 B', bytes(tools) <= 4500, bytes(tools) + ' B');
 check('工具指引要求先查记忆', /先查记忆|先查\b/.test(tools), '有「先查记忆」纪律');
 check('合计 ≤ 6500 B', bytes(smartPersona + '\n' + tools) <= 6500, bytes(smartPersona + '\n' + tools) + ' B');
+check('QQ 预设约定段 ≤ 1200 B', bytes(QQ_PRESET_SECTION) <= 1200, bytes(QQ_PRESET_SECTION) + ' B');
+check('QQ 会话提示合计 ≤ 7000 B', qqTotal <= 7000, qqTotal + ' B');
+check('QQ 约定含工具调用纪律', /只读查询.*并行|同一个只读工具不要重复调/.test(QQ_PRESET_SECTION), '并行只读/不重复调用');
 
 console.log('== 结论 ==');
 if (problems.length === 0) {
