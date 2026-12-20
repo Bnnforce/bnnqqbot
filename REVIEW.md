@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.78（2026-12-21）
+
+- README 配置表补齐 14 项缺失；requireMention/suppressRuntimeContext 文案改实；config-consumers 断言 README 齐全；config-defaults 数值等价。
+- check 175/175、quality 全绿。
+- 发布：3.7.78（ship 脚本）。
+
 ## 3.7.77（2026-12-21）
 
 - 修 RPC 轮询路径：改用 inject 子 fiber（拿得到 webServer 注入）；transport/ready 只在注册成功时置位；rpc-retry 加「失败不假装 ready」用例。

@@ -1,3 +1,19 @@
+### 3.7.78 — README 配置表补齐（14 项缺失）+ 文案与实现对齐
+
+`config-consumers` 查「48 个配置项是否都有运行时读取点」时顺带发现：**README 配置表只写了 34 项**，
+14 项配置在面板/配置里存在、README 却没写（用户不知道能调）：
+`replyGate`、`ownerPolicy`、`groupPrompt`/`directPrompt`、`atStyle`、`textChunkLimit`、`sessionIdleTimeout`、
+`maxQueue`、`processingTimeoutMs`、`askTimeoutMs`、`historyLimit`、`suppressRuntimeContext`、`proactiveDelivery`、`debug`。
+
+- README 配置表补齐这 14 项（默认值从 schema 取，`config-defaults` 校验一致）；
+- 两处误导文案改实：
+  - `requireMention` 原写「回复判定硬门控」——实际已被 `replyGate` 接管（只影响提问/审批卡片提示文案）；
+  - 运行时上下文过滤原写「默认关」——实际 `suppressRuntimeContext` 默认 **true**（关闭注入、省 token）；
+- `config-consumers` 增加断言：**每个 schema 键都必须在 README 配置表出现**（隐藏配置直接红）；
+- `config-defaults` 支持数字表达式等价比较（`30 * 60 * 1000` 与 `1800000` 视为一致）。
+
+验证：check 175/175、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.77 — RPC 轮询路径的 webServer 注入 + 通道状态不再假成功
 
 3.7.56 加的「轮询兜底」用 `ctx.get('connection')` 取连接再 `setup`。真机诊断显示：这样拿到的 proxy 绑定主插件 ctx

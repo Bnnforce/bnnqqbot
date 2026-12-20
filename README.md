@@ -148,7 +148,7 @@ QQ 会话默认挂载它（`config.preset` 默认就是 `qqbot`，面板「管�
 
 | 项 | 默认 | 说明 |
 |---|---|---|
-| `requireMention` | true | 群里是否只回 @ / 叫名字 / 追问窗口内的消息（回复判定硬门控；全量放开用 `replyGate: all`） |
+| `requireMention` | true | **已被 `replyGate` 接管**：群聊放行只认 `replyGate`（全量放开用 `replyGate: all`），本开关现在只影响提问/审批卡片的提示文案 |
 | `replyFormat` | text | 对话格式：text 纯文本 / markdown 卡片 |
 | `mentionReply` | true | 被 @ 时是否 @ 回去 |
 | `quoteReply` | true | 引用回敬：回复谁就引用谁（用本条事件的 `msg_idx`），群聊/单聊一致；带引用时不拼 @（带引用消息里平台不解析 @ 标签） |
@@ -175,6 +175,19 @@ QQ 会话默认挂载它（`config.preset` 默认就是 `qqbot`，面板「管�
 | `ownerIds` | — | 主人 OpenID（权限判定依据） |
 | `dataRoot` | — | 数据根目录覆盖（留空用 <Bot根>/用户数据） |
 | `modulesDefaultEnabled` | false | 新模块默认是否启用（安全默认关） |
+| `replyGate` | smart | 回复判定：all 每条都回 / mention 仅被 @ 或叫名字 / smart 预筛后再由模型判断沉默（`[[NOREPLY]]`） |
+| `ownerPolicy` | merge | 主人来源：merge=配置 ownerIds + 面板名单并集 / config=仅配置 / members=仅面板名单 |
+| `groupPrompt` / `directPrompt` | — | 群聊 / 私聊额外 system prompt（追加到人格段之后） |
+| `atStyle` | new | @ 标记格式：new=`<qqbot-at-user>` / legacy=`<@openid>`（老客户端不显示 @ 时切） |
+| `textChunkLimit` | 4500 | （已废弃，用 `textChunkBytes`）单条最大字符数，仅 bytes 缺失时兜底 |
+| `sessionIdleTimeout` | 1800000 | 会话闲置超时（ms），≤0 不回收 |
+| `maxQueue` | 20 | 并发队列最大长度 |
+| `processingTimeoutMs` | 1800000 | 处理超时（ms），超时中断当前 turn；≤0 不超时 |
+| `askTimeoutMs` | 300000 | 待答问题超时（ms），超时自动拒绝并提示 |
+| `historyLimit` | 10 | 群历史缓冲条数 |
+| `suppressRuntimeContext` | true | 关闭 DSH 运行时上下文注入（省 token） |
+| `proactiveDelivery` | — | 主动消息投递（c2c / group / none；含冷却） |
+| `debug` | false | 调试日志（打印收到消息与访问拦截原因；排查时临时开） |
 
 ## 数据在哪
 
@@ -333,7 +346,7 @@ export default {
 ### 内置基础设施（继承官方）
 
 - 人格注入：`{workspace}/Bot/人格/`（配置 + 规则 + 角色卡）
-- 运行时上下文过滤：`config.suppressRuntimeContext`（默认关）
+- 运行时上下文过滤：`config.suppressRuntimeContext`（默认 **true** = 关闭 DSH 运行时上下文注入，省 token；面板可关）
 - 工具可见性：DSH 的 agent preset
 - 会话 / 队列 / 超时 / 历史 / 媒体：官方原样
 

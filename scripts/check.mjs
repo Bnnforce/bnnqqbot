@@ -5919,12 +5919,16 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ① README 配置表里写出的默认值必须与 schema 一致
     const readmeDiffs = [];
+    const numOf = (t) => { try { return Function('return (' + String(t).replace(/_/g, '') + ')')(); } catch { return NaN; } };
     for (const [k, v] of Object.entries(defaults)) {
       const m = new RegExp('\\| `' + k + '` \\| ([^|]+?) \\|').exec(readme);
       if (!m) continue;
       const rv = m[1].trim();
       if (rv === v) continue;
       if (rv === '—' || v === '') continue;
+      // 数字表达式按数值比较（30 * 60 * 1000 与 1800000 等价）
+      const a = numOf(v), b = numOf(rv);
+      if (Number.isFinite(a) && Number.isFinite(b) && a === b) continue;
       readmeDiffs.push(k + '（schema=' + v + ' / README=' + rv + '）');
     }
     if (readmeDiffs.length > 0) problems118.push('README 默认值与 schema 不一致：' + readmeDiffs.slice(0, 3).join('、'));
@@ -7905,7 +7909,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       const hits = runtime174.match(new RegExp('\\b' + k + '\\b', 'g'));
       if (!hits || hits.length === 0) problems174.push('配置项没有运行时读取点（死配置）：' + k);
     }
-    if (problems174.length === 0) pass('config-consumers', top174.length + ' 个配置项全部有运行时读取点（排除验证/客户端，无死配置）');
+    // README 配置表必须写出每个配置项（缺了就没人知道它存在）
+    const readme174 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    for (const k of top174) {
+      if (!readme174.includes('`' + k + '`')) problems174.push('README 配置表没有写：' + k);
+    }
+    if (problems174.length === 0) pass('config-consumers', top174.length + ' 个配置项全部有运行时读取点且 README 配置表齐全（无死配置/无隐藏配置）');
     else fail('config-consumers', problems174.slice(0, 3).join(' | '));
   } catch (error) {
     fail('config-consumers', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
