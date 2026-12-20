@@ -97,6 +97,14 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 群里 @ 机器人，或私聊（需在面板开白名单）。被 @ 时回复会引用你那条消息（引用回敬）。
 长回复按句子自动分成多条，像人一样一条条发。
 
+### 内置 Agent 预设（qqbot）
+
+插件包自带 `cordis.preset-qqbot.yml`：声明一个 **`qqbot`** Agent 预设（`dsh-agent-preset` 行，id `qqbot`）。
+QQ 会话默认挂载它（`config.preset` 默认就是 `qqbot`，面板「管理 › 模型与提示词」可改）。
+预设内容：QQ 群聊人格（persona）+ 通用工具（bash/fs/jobs/schedule/skill/web/office/goal/present）+ 压缩套件；
+**不挂** plan-mode / subagent / plugin-manager —— 这些不属于群聊助手。
+门禁仍由插件代码强制（owner/数据/玩法/命令），预设 persona 只陈述边界。
+
 ### 内置命令
 
 | 命令 | 说明 | 谁可用 |
@@ -156,7 +164,7 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 | `messageHandlingMode` | queue | queue 排队 / interrupt 插话 |
 | `access` | — | 私聊/群/命令的开放、白名单、禁用 |
 | `cwd` | — | 工作目录（Bot 根由其推导） |
-| `provider` / `model` / `preset` | — | 模型路由 |
+| `provider` / `model` / `preset` | `qqbot` | 模型路由；`preset` 默认 `qqbot`（内置 QQ 机器人预设，见 [预设-qqbot](./docs/预设-qqbot.md)） |
 | `reasoningEffort` | （空） | 思考强度（reasoningEffort）：留空跟随模型默认；模型目录声明了可选值（如 low/medium/high）时面板直接列出 |
 | `vision` / `sendFile` | — | 图片识别（含 `vision.timeoutMs` 视觉调用超时）/ 文件发送开关 |
 | `toolsRead` | true | 注册只读工具（数据查询与官方 OpenAPI 只读能力） |

@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.73（2026-12-20）
+
+- 内置 qqbot Agent 预设（默认启用）：cordis.preset-qqbot.yml + lib/preset.js（restrict 兜底 + QQ 约定段）+ config.preset 默认 qqbot；qqbot-preset 自检；check 175。
+- check 175/175、quality 全绿。
+- 发布：3.7.73（ship 脚本）。
+
 ## 3.7.72（2026-12-20）
 
 - 新增 rule-consumers 自检（9 条规则消费点登记+读取校验，无死配置）；check 173。

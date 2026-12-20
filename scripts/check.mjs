@@ -243,7 +243,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   if (pkg.exports?.['.']?.import !== './lib/index.js') problems.push('exports["."].import 缺失');
   if (pkg.exports?.['./client']?.default !== './lib/client.js') problems.push('exports["./client"].default 缺失');
   if (pkg.dsh?.client?.platform !== 'web') problems.push('dsh.client.platform 应为 web');
-  if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') problems.push('dsh.bundle.patch 缺失');
+  const bp = pkg.dsh?.bundle?.patch;
+  const bpOk = bp === './cordis.patch.yml' || (Array.isArray(bp) && bp.includes('./cordis.patch.yml'));
+  if (!bpOk) problems.push('dsh.bundle.patch 缺失（或数组里没有 ./cordis.patch.yml）');
   if (typeof pkg.dsh?.manifestVersion !== 'number') problems.push('dsh.manifestVersion 缺失');
   if (problems.length === 0) pass('manifest', 'DSH 清单字段完整');
   else fail('manifest', problems.join('; '));
@@ -7877,6 +7879,108 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('rule-consumers', problems173.slice(0, 3).join(' | '));
   } catch (error) {
     fail('rule-consumers', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 174. 配置消费完整性：每个配置项都必须有运行时读取点（不留死配置） ── */
+{
+  try {
+    const problems174 = [];
+    const { readFileSync: rf174, readdirSync: rd174, statSync: st174, existsSync: ex174 } = await import('node:fs');
+    const cfgSrc174 = rf174(join(ROOT, 'lib/config.js'), 'utf8');
+    // 从 ConfigSchema 提取顶层 key（行首 4 空格 + 名字 + 冒号）
+    const block174 = cfgSrc174.slice(cfgSrc174.indexOf('export const ConfigSchema'));
+    const top174 = [];
+    for (const m of block174.matchAll(/^    ([A-Za-z][A-Za-z0-9]*): /gm)) top174.push(m[1]);
+    if (top174.length < 40) problems174.push('配置 key 提取失败：' + top174.length);
+    const files174 = [];
+    const walk174 = (d) => { for (const n of rd174(d)) { const p = join(d, n); const st = st174(p); if (st.isDirectory()) walk174(p); else if (/\.(js|mjs)$/.test(p)) files174.push(p); } };
+    walk174(join(ROOT, 'lib')); walk174(join(ROOT, 'modules'));
+    // 读取点：排除 config.js（定义） / client.js（UI 表单） / runtime/config-routes.js（校验） / d.ts
+    const runtime174 = files174.filter((f) => !f.endsWith('/config.js') && !f.endsWith('/client.js') && !f.endsWith('/config-routes.js') && !f.endsWith('/ui/config-form.js'))
+      .map((f) => rf174(f, 'utf8')).join('\n');
+    const allow174 = new Set(['debug']); // debug 本身是通用诊断开关（多处按 config.debug 读）
+    for (const k of top174) {
+      if (allow174.has(k)) continue;
+      const hits = runtime174.match(new RegExp('\\b' + k + '\\b', 'g'));
+      if (!hits || hits.length === 0) problems174.push('配置项没有运行时读取点（死配置）：' + k);
+    }
+    if (problems174.length === 0) pass('config-consumers', top174.length + ' 个配置项全部有运行时读取点（排除验证/客户端，无死配置）');
+    else fail('config-consumers', problems174.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('config-consumers', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 175. 内置 QQ 机器人 Agent 预设（默认启用 + 默认挂载） ── */
+{
+  try {
+    const problems175 = [];
+    const presetPath = join(ROOT, 'cordis.preset-qqbot.yml');
+    if (!existsSync(presetPath)) problems175.push('缺 cordis.preset-qqbot.yml');
+    else {
+      const y = readFileSync(presetPath, 'utf8');
+      for (const kw of ['id: preset-qqbot', "name: '@deepseek-ai/dsh-agent-preset'", 'id: qqbot', 'name: QQ 机器人', 'plugins:', '@deepseek-ai/dsh-persona', '@deepseek-ai/dsh-tool-web', 'dsh-bnnqqbot/preset']) if (!y.includes(kw)) problems175.push('预设文件缺关键字段/行：' + kw);
+      // 群聊用不到的重型工具不该挂在预设里（靠 deny 兜底不够干净）
+      for (const bad of ['tool-bash', 'tool-fs', 'plan-mode', 'tool-subagent', 'tool-plugin-manager', 'tool-goal', 'tool-schedule', 'tool-jobs']) if (new RegExp('name: [\'\"]?@deepseek-ai/dsh-' + bad.replace('tool-', 'tool-') + '|id: ' + bad).test(y)) problems175.push('QQ 预设不该挂：' + bad);
+      // 预设行里不能挂这些插件（工具是 deny 列表里出现，不是挂载）
+      if (/name: '@deepseek-ai\/dsh-plugin-manager\/tools'/.test(y)) problems175.push('QQ 预设不该挂 plugin-manager 工具');
+      if (/name: '@deepseek-ai\/dsh-tool-subagent'/.test(y)) problems175.push('QQ 预设不该挂 subagent 工具');
+      if (/name: '@deepseek-ai\/dsh-plan-mode'/.test(y)) problems175.push('QQ 预设不该挂 plan-mode');
+      if (!y.includes('name: dsh-bnnqqbot/preset')) problems175.push('QQ 预设没有挂本包的 QQ 特化入口（dsh-bnnqqbot/preset）');
+      // persona 前缀不能写死角色名（人格卡由插件注入，换人格时前缀要仍然成立）
+      if (/You are (BnnBot|爱莉希雅)/.test(y)) problems175.push('预设 persona 前缀写死了角色名（会和人格卡冲突）');
+      // QQ 预设不挂 bash/pwsh（群聊助手不需要终端），所以不再要求平台条件；
+      // 反过来要确认没挂终端类工具（上面 for bad 循环已覆盖）。
+    }
+    const pkg175 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    const bundlePatch = pkg175.dsh && pkg175.dsh.bundle && pkg175.dsh.bundle.patch;
+    if (!Array.isArray(bundlePatch) || !bundlePatch.includes('./cordis.preset-qqbot.yml')) problems175.push('package.json dsh.bundle.patch 没有包含预设 patch');
+    const fl175 = Array.isArray(pkg175.files) ? pkg175.files : [];
+    if (!fl175.includes('cordis.preset-qqbot.yml')) problems175.push('package.json files 没带预设 patch（npm 包会缺这个文件）');
+    const cfg175 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    if (!/preset: Schema\.string\(\)\.default\('qqbot'\)/.test(cfg175)) problems175.push('config.preset 默认不是 qqbot');
+    // 行为：mock ctx 驱动 preset 插件（restrict 只 deny 已知名字 + 注册 QQ 段）
+    const presetMod = await import(join(ROOT, 'lib/preset.js'));
+    const calls = { restrict: null, section: null };
+    const fakeCtx = {
+      tools: {
+        schemas: () => [{ name: 'bash' }, { name: 'read' }, { name: 'web_search' }, { name: 'play_dice' }],
+        restrict: (filter) => { calls.restrict = filter; return () => {}; },
+      },
+      systemPrompt: { section: (spec) => { calls.section = spec; return () => {}; } },
+      effect: (fn) => { fn(); },
+    };
+    presetMod.apply(fakeCtx);
+    const denyList = calls.restrict && Array.isArray(calls.restrict.deny) ? calls.restrict.deny : [];
+    if (!denyList.includes('bash') || !denyList.includes('read')) problems175.push('preset 插件没有 deny 掉已知的终端/文件工具');
+    if (denyList.includes('web_search') || denyList.includes('play_dice')) problems175.push('preset 插件误 deny 了 QQ 需要的工具');
+    if (denyList.some((n) => !['bash', 'read', 'web_search', 'play_dice'].includes(n))) problems175.push('preset 插件 deny 了目录里不存在的工具（restrict 会抛）');
+    if (!calls.section || calls.section.name !== 'bnnqqbot:preset-qq' || !/QQ 会话约定/.test(String(calls.section.text))) problems175.push('preset 插件没有注册 QQ 会话约定段');
+    if (!Array.isArray(presetMod.QQ_DENY_TOOLS) || presetMod.QQ_DENY_TOOLS.length < 15) problems175.push('QQ_DENY_TOOLS 清单异常');
+    if (!/你在 QQ 群里说话/.test(String(calls.section && calls.section.text))) problems175.push('QQ 段内容不对（应包含「你在 QQ 群里说话」）');
+    // 预设里每个插件行都必须能解析到真实包（写错包名 = 预设 broken，会话落回宿主默认）
+    const ymlText = readFileSync(join(ROOT, 'cordis.preset-qqbot.yml'), 'utf8');
+    const rowNames = [...ymlText.matchAll(/^\s+name: (['\"]?)(@deepseek-ai\/[a-z0-9-]+|dsh-bnnqqbot\/preset)\1\s*$/gm)].map((m) => m[2]);
+    if (rowNames.length < 6) problems175.push('预设插件行解析失败（' + rowNames.length + '）');
+    const probeDirs = [join(ROOT, 'node_modules')];
+    const installedDir = '/data/user/0/com.dsharnessmobile.shell/files/home/.dsh/profiles/web/node_modules';
+    if (existsSync(installedDir)) probeDirs.push(installedDir);
+    const { createRequire: cr175 } = await import('node:module');
+    for (const name of rowNames) {
+      let okResolve = false;
+      for (const dir of probeDirs) {
+        try { cr175(join(dir, '_probe.js')).resolve(name); okResolve = true; break; } catch { /* try next */ }
+      }
+      // 本包自己的子路径（dsh-bnnqqbot/preset）在仓库里通过 package.json exports 校验
+      if (!okResolve && name === 'dsh-bnnqqbot/preset') {
+        const pj175 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+        okResolve = Boolean(pj175.exports && pj175.exports['./preset'] && existsSync(join(ROOT, 'lib/preset.js')));
+      }
+      if (!okResolve) problems175.push('预设插件行解析不到包：' + name + '（预设会 broken）');
+    }
+    if (problems175.length === 0) pass('qqbot-preset', '内置 qqbot 预设（persona/QQ 工具/无终端文件计划子代理插件管理）+ preset 插件行为（restrict 已知名/QQ 段）+ ' + rowNames.length + ' 个插件行包名可解析；bundle patch + files 已带，config.preset 默认 qqbot');
+    else fail('qqbot-preset', problems175.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('qqbot-preset', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

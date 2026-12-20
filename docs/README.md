@@ -14,6 +14,7 @@
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md)
 - [同类插件对照.md](./同类插件对照.md) —— 官方/zaofan/dsh-Go 生态对照与取舍
+- [预设-qqbot.md](./预设-qqbot.md) —— 内置 QQ 机器人 Agent 预设（默认启用）
 - [官方能力对照.md](./官方能力对照.md) —— 官方 0.5.6 文件/能力逐项对照
 - [dsh-Go-适配.md](./dsh-Go-适配.md) —— dsh-Go 原生设置/入口适配与限制
 - [SDK-能力清单.md](./SDK-能力清单.md) —— 官方 SDK 24 个方法用/不用及原因
@@ -95,3 +96,4 @@
 - [静态扫描.md](./静态扫描.md)
 - [面板错误码.md](./面板错误码.md)
 - [项目状态.md](./项目状态.md)
+- [预设-qqbot.md](./预设-qqbot.md)

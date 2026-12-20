@@ -1,3 +1,24 @@
+### 3.7.73 — 内置 `qqbot` Agent 预设（默认启用）
+
+DSH 0.2.2 起 Web 会话的 agent 由 **preset** 组合（工具集/提示词段/人格），宿主自带 `standard`/`ptc`/`minimal`/`cordis`。
+QQ 群聊助手和编码会话不是一类：不需要终端/文件/计划模式/子智能体/插件管理，但需要 QQ 机器人自己的工具与群聊人格。
+
+按官方 preset 规范（`@deepseek-ai/dsh-agent-preset` 声明行，与 `dsh-web-app/presets/standard.patch.yml` 同构）新增：
+
+- **`cordis.preset-qqbot.yml`**：声明预设 `qqbot`（id `qqbot`、名称「QQ 机器人」、order 10），
+  组合 `persona`（中立前缀，不写死角色名——身份由插件人格卡注入）、`agent-instructions`、`time-context`、
+  `skill-filesystem`+`tool-skill`、`tool-web`（联网）、`tool-office`、`bnnqqbot-preset`、`compaction` 组；
+  **不挂** `tool-bash`/`tool-pwsh`/`tool-fs`/`tool-fs-search`/`tool-jobs`/`tool-schedule`/`tool-goal`/`plan-mode`/`tool-subagent`/`plugin-manager`；
+- **`lib/preset.js`**（`dsh-bnnqqbot/preset` 子路径导出）：预设侧 QQ 特化——
+  `tools.restrict({ deny })` 兜底收窄（只 deny 当前目录里确实存在的名字，避免 restrict 抛错）+
+  追加「QQ 会话约定」提示段（order 480：短句、≤200 字、不编群内事实、遵守代码门禁）；
+- `package.json`：`dsh.bundle.patch` 改数组（主 patch + 预设 patch），`files` 带 `cordis.preset-qqbot.yml`，`exports` 加 `./preset`；
+- `config.preset` 默认 **`qqbot`**（面板「管理 › 模型与提示词」可改；清空则用宿主默认）；
+- 自检 `qqbot-preset`：结构/不该挂的行/persona 不写死角色名/mock 行为（restrict 只 deny 已知名、注册 QQ 段）/12 个插件行包名可解析/默认值；
+- 新文档 [预设-qqbot](./docs/预设-qqbot.md)，README 配置表、官方能力对照同步。
+
+验证：check 175/175、`dsh --profile web --dump-config` 可见 `preset-qqbot` 行且无 bundle 跳过；`dsh-bnnqqbot/preset` 可导入；package-audit 干净。
+
 ### 3.7.72 — 规则消费完整性自检（不留死配置）
 
 上轮把 `gates.play` 的文案改实，但这暴露了更系统的问题：**规则表里声明的门禁/参数，是否每一条都真被代码读到？**

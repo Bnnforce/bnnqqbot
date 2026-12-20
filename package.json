@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.72",
+  "version": "3.7.73",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -11,7 +11,10 @@
     "./client": {
       "default": "./lib/client.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./preset": {
+      "default": "./lib/preset.js"
+    }
   },
   "description": "bnnqqbot — 以官方 dsh-qqbot 为地基的 QQ 机器人框架（模块化 + 记忆 + 玩法 + 面板）",
   "license": "MIT",
@@ -33,7 +36,10 @@
   "dsh": {
     "manifestVersion": 1,
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": [
+        "./cordis.patch.yml",
+        "./cordis.preset-qqbot.yml"
+      ]
     },
     "client": {
       "platform": "web"
@@ -57,7 +63,8 @@
     "README.md",
     "LICENSE",
     "!**/*.map",
-    "views"
+    "views",
+    "cordis.preset-qqbot.yml"
   ],
   "scripts": {
     "check": "node scripts/check.mjs",
