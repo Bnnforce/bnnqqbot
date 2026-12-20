@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.44（2026-12-20）
+
+- 新增 docs/同类插件对照.md（官方/zaofan/dsh-Go/通用框架 + 取舍 + 维护约定）；plugin-comparison 自检；check 164。
+- check 164/164、quality 全绿。
+- 发布：3.7.44（ship 脚本）。
+
 ## 3.7.43（2026-12-20）
 
 - RPC 双通道行为级自检（精确路由信封/非法信封/channel 映射/transport 状态）；check 163。

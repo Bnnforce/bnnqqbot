@@ -7612,6 +7612,24 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('rpc-dual-transport', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 163. 同类插件对照文档（长期目标明确要求） ── */
+{
+  try {
+    const problems163 = [];
+    const p = join(ROOT, 'docs/同类插件对照.md');
+    if (!existsSync(p)) problems163.push('缺 docs/同类插件对照.md');
+    else {
+      const doc = readFileSync(p, 'utf8');
+      for (const kw of ['官方', 'zaofan', 'dsh-Go', '不借鉴', '维护约定']) if (!doc.includes(kw)) problems163.push('对照文档缺小节：' + kw);
+      if (!/官方能力对照|插件评估/.test(doc)) problems163.push('对照文档没有链接到官方能力对照/插件评估');
+    }
+    if (!readFileSync(join(ROOT, 'docs/README.md'), 'utf8').includes('](./同类插件对照.md)')) problems163.push('文档索引漏了同类插件对照');
+    if (problems163.length === 0) pass('plugin-comparison', '同类插件对照齐全（官方/zaofan/dsh-Go 生态 + 取舍 + 维护约定）');
+    else fail('plugin-comparison', problems163.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('plugin-comparison', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
