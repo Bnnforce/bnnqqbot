@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.49（2026-12-20）
+
+- 面板 RPC 区分 401/403（unauthorized）与 404（routeMissing），client-logic 加用例。
+- check 167/167、quality 全绿。
+- 发布：3.7.49（ship 脚本）。
+
 ## 3.7.48（2026-12-20）
 
 - RPC 注册撞「已注册」时退避重试（抗 HMR 重载 404）；修 disposed 声明顺序；自检断言。

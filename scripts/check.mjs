@@ -7561,6 +7561,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/rpc/dsh-bnnqqbot')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
     if (!/RPC_CHANNEL_FALLBACK/.test(cli161)) problems161.push('客户端没有 channel 备用通道');
     if (!/rpcChannelMode/.test(cli161)) problems161.push('客户端没有记住 channel 模式（每次先撞 404）');
+    if (!/transport\/unauthorized/.test(cli161)) problems161.push('401/403 被折成网络错误（权限问题无法区分）');
     if (!/const value = await callChannel\(\);\s*rpcChannelMode = true/.test(cli161)) problems161.push('channel 模式在失败时也会被记住（插件启动期会把客户端锁死）');
     // 作用域回归：connection 必须在 attempt 定义之前取，callChannel 才能共用
     if (!/const client = connection;\s*if \(client === void 0\)[\s\S]{0,120}?const attempt = async/.test(cli161)) problems161.push('client 取用位置不对（callChannel 会 ReferenceError）');

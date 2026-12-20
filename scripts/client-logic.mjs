@@ -59,6 +59,12 @@ let threw = null;
 try { await h.call('dsh-bnnqqbot/admin', 'admin.status', {}); } catch (e) { threw = e; }
 check('两条都不通会抛错', Boolean(threw), threw ? String(threw.message).slice(0, 40) : '没抛');
 
+// ④b HTTP 401/403 → 独立的 unauthorized 错误（和 404 路由未注册区分开）
+h = build({ rpc: { call: async () => { throw new Error('transport failure for /api/x: HTTP 403'); } } });
+let denied = null;
+try { await h.call('dsh-bnnqqbot/admin', 'admin.status', {}); } catch (e) { denied = e; }
+check('403 映射为 unauthorized', denied instanceof RpcError && denied.code === 'transport/unauthorized' && /服务端拒绝/.test(denied.message), denied ? denied.code : 'not RpcError');
+
 // ⑤ 业务失败信封 → RpcError(code)
 h = build({ rpc: { call: async () => ({ ok: false, error: { code: 'bnn/bad-param', message: '参数不对' } }) } });
 let biz = null;

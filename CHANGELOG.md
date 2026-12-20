@@ -1,3 +1,15 @@
+### 3.7.49 — 面板 RPC 错误区分权限与路由
+
+排查「端点不可用」时，401/403（权限/登录/远程授权）和 404（路由没注册）是完全不同的问题，
+但之前客户端把非 404 统一折成「网络不可用」，误导排查方向。
+
+- HTTP 401/403 → `transport/unauthorized`：「服务端拒绝（HTTP xxx）：浏览器未登录 DSH 或当前不是 owner，远程连接也可能需要重新授权」；
+- HTTP 404 仍 → `routeMissing`（服务端 RPC 未注册 + 排查指引）；
+- 其它传输错误仍是 `transport/network`；
+- `client-logic` 增加真实执行用例（403 → unauthorized），并保持 404 切 channel 用例。
+
+验证：check 167/167、quality 全绿、e2e 22/22、card 21/21、client-logic 通过。
+
 ### 3.7.48 — RPC 注册抗 HMR（撞「已注册」自动重试）
 
 热重载（HMR/开发同步）时新旧 fiber 可能短暂并存：精确 Fetch 路由与 channel 注册会撞
