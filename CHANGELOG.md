@@ -1,3 +1,16 @@
+### 3.7.43 — RPC 双通道行为级自检
+
+3.7.40 的双通道此前只有「字符串存在」级断言；本轮补**行为级**测试（假 cordis ctx 直测）：
+
+- 精确路由必须注册到 `/api/dsh-bnnqqbot/admin`、方法含 POST；
+- 合法 `client-request` 信封 → `server-response` 且 handler 收到 `(method, payload)`；
+- 非法信封 → 返回 `bad-request` 失败信封（不是 500/崩溃）；
+- channel `/rpc/dsh-bnnqqbot` 的 handler：方法名与载荷原样映射；
+- `rpcTransportInfo()` 双通道状态为 true；
+- 自检 `rpc-dual-transport`（check 162 → **163**）。
+
+验证：check 163/163、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.42 — 通道切换健壮性 + 面板重试按钮
 
 3.7.40/41 的双通道还差两个边角：

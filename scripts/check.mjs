@@ -7572,6 +7572,46 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('rpc-diagnosable', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 162. 面板 RPC 双通道（服务端行为）：精确路由信封解析 + channel 映射 + 卸载语义 ── */
+{
+  try {
+    const problems162 = [];
+    const { registerPluginRpc, rpcTransportInfo: rti162 } = await import(join(ROOT, 'lib/rpc-carrier.js'));
+    let route162 = null;
+    let chan162 = null;
+    const scoped = {
+      connection: {
+        fetch: { register: (route) => { route162 = route; return () => Promise.resolve(); } },
+        rpc: { handle: (channel, handler) => { chan162 = { channel, handler }; return () => Promise.resolve(); } },
+      },
+      effect: (fn) => { fn(); },
+    };
+    const ctx162 = { inject: (_deps, cb) => { cb(scoped); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined };
+    const handler162 = async (method, payload) => ({ ok: true, value: { method, payload } });
+    registerPluginRpc(ctx162, 'dsh-bnnqqbot/admin', handler162);
+    if (!route162 || route162.path !== '/api/dsh-bnnqqbot/admin') problems162.push('精确路由没注册到 /api/dsh-bnnqqbot/admin');
+    if (!route162 || !Array.isArray(route162.methods) || !route162.methods.includes('POST')) problems162.push('精确路由没有 POST');
+    if (!chan162 || chan162.channel !== '/rpc/dsh-bnnqqbot') problems162.push('channel 备用路由没注册');
+    const t162 = rti162();
+    if (t162.fetchRoute !== true || t162.channel !== true) problems162.push('transport 状态没记录双通道');
+    // 精确路由：合法信封
+    const envelope = JSON.stringify({ type: 'client-request', rpcId: 'r1', method: 'dsh-bnnqqbot/admin', payload: { method: 'admin.status', payload: { x: 1 } } });
+    const res162 = await route162.fetch(new Request('http://127.0.0.1/api/dsh-bnnqqbot/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: envelope }));
+    const body162 = await res162.json();
+    if (!body162 || body162.type !== 'server-response' || body162.result.ok !== true || body162.result.value.method !== 'admin.status') problems162.push('精确路由没有正确解析/回包信封');
+    // 精确路由：非法信封 → 友好失败（不是 500）
+    const resBad = await route162.fetch(new Request('http://127.0.0.1/api/dsh-bnnqqbot/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'nope' }) }));
+    const bodyBad = await resBad.json();
+    if (!bodyBad || bodyBad.result.ok !== false || !String(bodyBad.result.error.code).includes('bad-request')) problems162.push('非法信封没有返回 bad-request');
+    // channel：方法/载荷映射
+    const chanValue = await chan162.handler('admin.status', { y: 2 });
+    if (!chanValue || chanValue.ok !== true || chanValue.value.method !== 'admin.status' || chanValue.value.payload.y !== 2) problems162.push('channel handler 映射不对');
+    if (problems162.length === 0) pass('rpc-dual-transport', '精确路由（信封/非法信封）+ channel（方法映射）+ transport 状态全部正确');
+    else fail('rpc-dual-transport', problems162.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rpc-dual-transport', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
