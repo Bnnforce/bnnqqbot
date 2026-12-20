@@ -164,6 +164,63 @@ console.log('== 配置项端到端生效验证（' + new Date().toISOString() + 
   check('目录透出思考强度', Boolean(m && m.reasoning && m.reasoning.efforts.length === 2 && m.reasoning.defaultEffort === 'low'), JSON.stringify(m && m.reasoning).slice(0, 80));
 }
 
+
+// ── ⑧ 工具开关（toolsRead/toolsWrite/toolsPlay）真的按类跳过注册 ──
+{
+  const { registerAllTools } = await import(R + 'lib/base/tools/register.js');
+  const mkReg = () => { const names = []; return { names, register: (d) => { names.push(d.name); return () => {}; } }; };
+  const tools = [
+    { name: 'read_memory', description: '', run: () => ({ ok: true }) },
+    { name: 'write_memory', description: '', run: () => ({ ok: true }) },
+    { name: 'play_dice', description: '', run: () => ({ ok: true }) },
+  ];
+  const all = mkReg();
+  registerAllTools({ toolsRegistry: all, deps: {}, moduleTools: tools, logger: { warn() {}, info() {} } });
+  check('工具全开', all.names.length === 3, all.names.join(','));
+  const noRead = mkReg();
+  registerAllTools({ toolsRegistry: noRead, deps: {}, moduleTools: tools, logger: { warn() {}, info() {} }, allow: { read: false } });
+  check('toolsRead=false', !noRead.names.includes('read_memory') && noRead.names.length === 2, noRead.names.join(','));
+  const noWrite = mkReg();
+  registerAllTools({ toolsRegistry: noWrite, deps: {}, moduleTools: tools, logger: { warn() {}, info() {} }, allow: { write: false } });
+  check('toolsWrite=false', !noWrite.names.includes('write_memory') && noWrite.names.length === 2, noWrite.names.join(','));
+  const noPlay = mkReg();
+  registerAllTools({ toolsRegistry: noPlay, deps: {}, moduleTools: tools, logger: { warn() {}, info() {} }, allow: { play: false } });
+  check('toolsPlay=false', !noPlay.names.includes('play_dice') && noPlay.names.length === 2, noPlay.names.join(','));
+}
+
+// ── ⑨ replyGate 三种取值 → 提示文本真的不同 ──
+{
+  const { buildRulesText } = await import(R + 'lib/prompt/rules.js');
+  const all = buildRulesText('all', false, undefined);
+  const mention = buildRulesText('mention', false, undefined);
+  const smart = buildRulesText('smart', false, undefined);
+  check('replyGate=all 无沉默出口', !/\[\[NOREPLY\]\]/.test(all), all.length + ' B');
+  check('replyGate=mention 无沉默出口', !/\[\[NOREPLY\]\]/.test(mention), mention.length + ' B');
+  check('replyGate=smart 有沉默出口', /\[\[NOREPLY\]\]/.test(smart) && /什么时候该回复/.test(smart), smart.length + ' B');
+  const smartWithRules = buildRulesText('smart', true, undefined);
+  check('smart+人格规则只补哨兵', /\[\[NOREPLY\]\]/.test(smartWithRules) && !/什么时候该回复/.test(smartWithRules), smartWithRules.length + ' B');
+}
+
+// ── ⑩ 追问窗口参数（followupWindowMin / followupMaxTurns）真生效 ──
+{
+  const { createFollowupWindow } = await import(R + 'lib/middleware/followup-window.js');
+  const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+  const ctx = { message: { groupOpenid: 'G2', author: { id: 'U2' }, content: '' }, state: { mention: { wasMentioned: true } } };
+  // maxTurns=0：@ 一次后不再续聊（窗口内也不给）
+  const zero = createFollowupWindow({ logger: quiet, config: { enabled: true, windowMin: 5, maxTurns: 0 } });
+  await zero.middleware(ctx, async () => {});
+  check('followupMaxTurns=0 不续聊', zero.isImplicitMention(ctx) === false, 'isImplicitMention=false');
+  // maxTurns=1：第一次续聊给，第二次不给
+  const one = createFollowupWindow({ logger: quiet, config: { enabled: true, windowMin: 5, maxTurns: 1 } });
+  await one.middleware(ctx, async () => {});
+  const first = one.isImplicitMention(ctx);
+  const second = one.isImplicitMention(ctx);
+  check('followupMaxTurns=1 只续一轮', first === true && second === false, 'first=' + first + ' second=' + second);
+  // windowMin 是「分钟」，schema 最小 1：0 会被 || 5 兜成 5 分钟（不是立即过期），这里验证下限行为
+  const zeroMin = createFollowupWindow({ logger: quiet, config: { enabled: true, windowMin: 0, maxTurns: 5 } });
+  await zeroMin.middleware(ctx, async () => {});
+  check('followupWindowMin=0 按默认 5 分钟', zeroMin.isImplicitMention(ctx) === true, 'isImplicitMention=' + zeroMin.isImplicitMention(ctx));
+}
 console.log('== 结论 ==');
 if (problems.length === 0) {
   console.log('✓ 全部配置项端到端生效');

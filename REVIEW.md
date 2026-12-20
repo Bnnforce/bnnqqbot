@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.79（2026-12-21）
+
+- config-behavior 补工具开关/replyGate/追问窗口三组（28→39 项）。
+- check 175/175、quality 全绿。
+- 发布：3.7.79（ship 脚本）。
+
 ## 3.7.78（2026-12-21）
 
 - README 配置表补齐 14 项缺失；requireMention/suppressRuntimeContext 文案改实；config-consumers 断言 README 齐全；config-defaults 数值等价。

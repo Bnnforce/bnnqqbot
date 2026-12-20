@@ -1,3 +1,13 @@
+### 3.7.79 — 配置行为端到端再补三组
+
+`config-behavior` 从 28 项扩到 **39 项**，新增：
+
+- **工具开关**（`toolsRead`/`toolsWrite`/`toolsPlay`）：真跑 `registerAllTools`，关哪类就跳过哪类（只读/写入/玩法三组各自独立）；
+- **`replyGate` 三取值**：`all`/`mention` 的提示文本里**没有** `[[NOREPLY]]` 出口；`smart` 才有，且带「什么时候该回复」；`smart` + 有人格规则时只补哨兵、不重复判定段；
+- **追问窗口参数**：`followupMaxTurns=0` 不续聊、`=1` 只续一轮（第二次 false）；`followupWindowMin=0` 按默认 5 分钟兜底（schema 最小 1，不是立即过期）。
+
+验证：check 175/175（config-behavior 39 项）、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.78 — README 配置表补齐（14 项缺失）+ 文案与实现对齐
 
 `config-consumers` 查「48 个配置项是否都有运行时读取点」时顺带发现：**README 配置表只写了 34 项**，

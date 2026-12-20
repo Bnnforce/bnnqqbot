@@ -6277,7 +6277,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       fail('config-behavior', '有配置项未生效：' + (line || out127.slice(-160)));
     } else {
       const n127 = out127.split('\n').filter((l) => l.startsWith('✓')).length;
-      pass('config-behavior', n127 + ' 项配置端到端生效（分条/上限/@样式/引用/回复判定/免@/数据/玩法/格式/模块开关）');
+      pass('config-behavior', n127 + ' 项配置端到端生效（分条/上限/@样式/引用/回复判定/免@/数据/玩法/格式/模块开关/工具开关/追问窗口）');
     }
     const pkg127 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg127.scripts || !/config-behavior/.test(pkg127.scripts['config-behavior'] || '')) fail('config-behavior', 'package.json 缺 config-behavior 脚本');
