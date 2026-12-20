@@ -12,7 +12,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const NODE_BIN = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
 const suites = [
-  ['自检（152 项断言）', ['scripts/check.mjs']],
+  ['自检（脚本全部断言）', ['scripts/check.mjs']],
   ['端到端链路', ['scripts/e2e-check.mjs']],
   ['用户旅程冒烟（全新工作区）', ['scripts/smoke.mjs']],
   ['客户端 RPC 逻辑（真实代码执行）', ['scripts/client-logic.mjs']],

@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.66（2026-12-20）
+
+- 质量报告套件标签去硬编码（152→脚本全部断言），自检禁止回潮。
+- check 171/171、quality 全绿。
+- 发布：3.7.66（ship 脚本）。
+
 ## 3.7.65（2026-12-20）
 
 - panel-e2e 加 opt-in 写路径冒烟（ensure/toggle/config/content/persona，finally 清理），真机 5/5。
