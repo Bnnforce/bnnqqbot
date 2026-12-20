@@ -7990,6 +7990,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     }
     const sm175 = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
     if (!/session\.preset-fallback/.test(sm175)) problems175.push('预设不可用落回宿主组合时没有诊断（排查只能靠猜）');
+    // dropStaleRecord 必须把该 key 的待注入上下文/存在性缓存一起清（此前只清 session+prompt）
+    const dropBlock = sm175.slice(sm175.indexOf('dropStaleRecord(key, record) {'), sm175.indexOf('dropStaleRecord(key, record) {') + 700);
+    if (!/pendingTurnContext\.delete\(key\)/.test(dropBlock)) problems175.push('dropStaleRecord 没清 pendingTurnContext');
+    if (!/existsCache\.delete/.test(dropBlock)) problems175.push('dropStaleRecord 没清 existsCache');
     const presetCmd175 = readFileSync(join(ROOT, 'lib/commands/preset.js'), 'utf8');
     if (!/config\.preset/.test(presetCmd175)) problems175.push('/preset 命令没有说明默认 preset 在哪改（config.preset）');
     if (problems175.length === 0) pass('qqbot-preset', '内置 qqbot 预设（persona/QQ 工具/无终端文件计划子代理插件管理）+ preset 插件行为（restrict 已知名/QQ 段）+ ' + rowNames.length + ' 个插件行包名可解析；bundle patch + files 已带，config.preset 默认 qqbot');

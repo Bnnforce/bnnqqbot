@@ -1,3 +1,14 @@
+### 3.7.82 — 丢弃记录时的清理补齐（内存纪律）
+
+巡检 `session-manager` 的 per-key 状态时发现：`dropStaleRecord`（外部删会话/会话失效时丢记录）只清了 `sessions`、prompt 注册与待答/待审批，
+**漏了 `pendingTurnContext` 与 `existsCache`** —— 记录丢了、这两项还挂着旧 key/旧 sessionId 的条目。
+
+- `dropStaleRecord` 补 `pendingTurnContext.delete(key)` 与 `existsCache.delete(record.sessionId)`；
+- `qqbot-preset` 自检加断言：drop 块里必须包含这两处清理（防止以后改回）；
+- 其余 per-key 状态复核：`failureNoticeAt` 有 200 条上限 + 过期清理；`disposing`/`inflight` 在 finally 里删；`sessions` 有 evictor。
+
+验证：check 175/175、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.81 — `callText` 空 prompt 守卫
 
 真机诊断里出现过 `messages: at least one message is required`（2026-12-19，3 次）：上游把空文本消息滤掉后，

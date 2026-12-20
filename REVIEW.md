@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.82（2026-12-21）
+
+- dropStaleRecord 补清 pendingTurnContext/existsCache + 自检断言。
+- check 175/175、quality 全绿。
+- 发布：3.7.82（ship 脚本）。
+
 ## 3.7.81（2026-12-21）
 
 - callText 空 prompt 守卫（EMPTY_PROMPT + llm.empty-prompt 诊断）；config-behavior 42 项。
