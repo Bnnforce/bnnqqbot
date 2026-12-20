@@ -7596,7 +7596,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/页面地址/.test(cli161)) problems161.push('传输探针没有显示页面地址（远程/中转定位必需）');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');
     if (!/rpc\.register-retry/.test(rc161) || !/withRetry/.test(rc161)) problems161.push('注册撞「已注册」时没有退避重试（HMR 重载会让面板永久 404）');
-    if (!/ctx\.get\?\.\('connection'\)/.test(rc161)) problems161.push('热重载后 inject 回调不触发时没有轮询兜底（路由会丢失）');
+    if (!/ctx\.get\?\.\('connection'\)/.test(rc161) && !/injectOnce/.test(rc161)) problems161.push('热重载后 inject 回调不触发时没有轮询兜底（路由会丢失）');
+    if (/const connection = ctx\.get\?\.\('connection'\);/.test(rc161) && /setup\(connection, webServer\)/.test(rc161)) problems161.push('轮询用 ctx.get 取 connection 注册（拿不到 webServer 注入，channel 必失败）');
     if (!/tries >= 8/.test(rc161)) problems161.push('注册重试次数/时长不足以跨过 HMR 叠加');
     if (!/rpc\.registered/.test(rc161)) problems161.push('重试成功后没有留痕（无法确认最终是否恢复）');
     const disposedAt161 = rc161.indexOf('let disposed = false;');
@@ -7743,7 +7744,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else {
       const t = readFileSync(p, 'utf8');
       if (!/BNN_DIAG_TEST/.test(t)) problems167.push('重试测试没有设置 BNN_DIAG_TEST（会污染生产 diag）');
-      for (const kw of ['already registered', 'bnnqqbot-rpc', '有界重试', '/api 拦截载荷映射']) if (!t.includes(kw)) problems167.push('重试测试缺用例：' + kw);
+      for (const kw of ['already registered', 'bnnqqbot-rpc', '有界重试', '/api 拦截载荷映射', '失败时不假装 ready']) if (!t.includes(kw)) problems167.push('重试测试缺用例：' + kw);
     }
     const pkg167 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pkg167.scripts || !/rpc-retry/.test(pkg167.scripts['rpc-retry'] || '')) problems167.push('package.json 缺 rpc-retry 脚本');

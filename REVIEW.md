@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.77（2026-12-21）
+
+- 修 RPC 轮询路径：改用 inject 子 fiber（拿得到 webServer 注入）；transport/ready 只在注册成功时置位；rpc-retry 加「失败不假装 ready」用例。
+- check 175/175、quality 全绿。
+- 发布：3.7.77（ship 脚本）。
+
 ## 3.7.76（2026-12-20）
 
 - 预设不可用落回宿主组合写 session.preset-fallback 诊断；/preset 帮助补默认 preset 指引；check 175。

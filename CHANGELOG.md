@@ -1,3 +1,18 @@
+### 3.7.77 — RPC 轮询路径的 webServer 注入 + 通道状态不再假成功
+
+3.7.56 加的「轮询兜底」用 `ctx.get('connection')` 取连接再 `setup`。真机诊断显示：这样拿到的 proxy 绑定主插件 ctx
+（只 inject 了 agents/sessions），`rpc.handle` 内部读 `webServer` 时直接报 `cannot get property "webServer" without inject`，
+私有 channel 永远注册不上；而且 `transport.*` 与 `ready` 是**按可用性**置位，失败时 `/自检` 也显示 ✓，会骗排查的人。
+
+修复：
+
+- 轮询兜底改为每次重试都建一个新的 `ctx.inject(['connection','webServer'])` 子 fiber（注入路径才有 webServer 绑定），卸载时统一 dispose；
+- `transport.fetchRoute/intercept/channel/ready` 改为**注册成功回调才置位**；`disposeAll` 全部清零；
+- `rpc-retry` 新增用例「失败时不假装 ready」（失败后四个标志必须全 false）；
+- `rpc-diagnosable` 断言轮询不得再用 `ctx.get('connection')` 直接 setup。
+
+验证：check 175/175、rpc-retry 6 项全过、client-logic 通过、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.76 — 预设可观测性（不可用时留诊断）
 
 `composePreset` 在预设不可用（resolve 失败/broken）时只打 `logger.warn` 然后落回宿主组合——QQ 会话会**静默**丢掉预设里的工具与提示段，

@@ -9,7 +9,17 @@ process.env.BNN_DIAG_TEST = '1';
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 const problems = [];
 const check = (name, cond, detail) => { if (cond) console.log('✓ ' + name.padEnd(30) + (detail || '')); else { problems.push(name); console.log('✗ ' + name.padEnd(30) + (detail || '')); } };
-const { registerPluginRpc } = await import('../lib/rpc-carrier.js');
+const { registerPluginRpc, rpcTransportInfo } = await import('../lib/rpc-carrier.js');
+
+// 场景 A3：注册失败时 transport 标志不得假装成功（fetch/intercept 失败 → 不置 true）
+let attempts3 = 0;
+let interceptor3 = null;
+const scoped3 = { connection: { fetch: { register: () => { attempts3 += 1; throw new Error('already registered'); } }, rpc: { handle: () => { throw new Error('already registered'); }, intercept: () => { throw new Error('already has an interceptor'); } } }, webServer: {}, effect: (fn) => { fn(); } };
+registerPluginRpc({ inject: (_d, cb) => { cb(scoped3); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined }, 'z/admin', async () => ({ ok: true, value: {} }));
+await new Promise((r) => setTimeout(r, 800));
+const info3 = rpcTransportInfo();
+check('失败时不假装 ready', info3.ready === false && info3.fetchRoute === false && info3.channel === false && info3.intercept === false, JSON.stringify(info3));
+
 
 // 场景 A：fetch 连续「已注册」5 次后成功（约 3.4s）
 let attempts = 0;
