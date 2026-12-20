@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.60（2026-12-20）
+
+- 修面板 404 最后一层：apply.rpc-begin 诊断引用不存在的 PLUGIN_VERSION 抛错导致路由不注册；自检禁止该标识符；check 170。
+- check 170/170、quality 全绿。
+- 发布：3.7.60（ship 脚本）。
+
 ## 3.7.59（2026-12-20）
 
 - 面板 RPC 注册移出模块初始化 try（初始化失败也能开面板），apply.failed/rpc-failed 诊断，panel-always-registered 自检；check 170。

@@ -7782,6 +7782,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (regAt < 0) problems170.push('找不到 registerAdminRpc 调用');
     if (!(catchAt < regAt && regAt < bootAt)) problems170.push('registerAdminRpc 不在初始化 try 之后/网关之前（初始化一失败面板就 404）');
     if (!/apply\.rpc-failed/.test(src)) problems170.push('RPC 注册失败没有诊断');
+    // lib/index.js 里没有 PLUGIN_VERSION（只有导出的 version）；引用它是真实事故（apply.rpc-failed: PLUGIN_VERSION is not defined）
+    if (/PLUGIN_VERSION/.test(src)) problems170.push('lib/index.js 引用了不存在的 PLUGIN_VERSION（会让 apply 抛错、面板路由不注册）');
     if (problems170.length === 0) pass('panel-always-registered', '面板 RPC 在模块初始化 try 之外注册；初始化/RPC 失败都有 apply.* 诊断');
     else fail('panel-always-registered', problems170.slice(0, 3).join(' | '));
   } catch (error) {

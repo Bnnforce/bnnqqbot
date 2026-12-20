@@ -1,3 +1,20 @@
+### 3.7.60 — 面板 404 的最后一层：诊断语句自己抛错
+
+3.7.59 上线后重启，`apply.rpc-failed` 直接写明：**`PLUGIN_VERSION is not defined`**。
+
+3.7.56 为排查加的诊断语句 `diag('apply.rpc-begin', { version: PLUGIN_VERSION })`
+引用了 `lib/index.js` 里并不存在的标识符（该文件只导出 `version`）——**诊断语句本身抛错**，
+被 3.7.59 的 catch 捕获后 `registerAdminRpc` 依旧没执行，面板 404 持续。
+
+讽刺的是：这条诊断本来是为了排查 404 而加的，结果自己成了 404 的原因。
+
+修复：
+- 改用导出的 `version`；
+- 自检 `panel-always-registered` 增加断言：**lib/index.js 不允许出现 `PLUGIN_VERSION`**（不存在标识符会让 apply 抛错）；
+- 保留 `apply.failed` / `apply.rpc-failed` 诊断：这类「初始化/注册被静默跳过」以后一眼可见。
+
+验证：check 170/170、quality 17 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.59 — 面板路由注册移出初始化 try（初始化失败也要能开面板）
 
 引擎重启后插件已激活（`bot.ready v3.7.57`），但面板仍 404：服务端日志里**没有** `apply.rpc-begin`，
