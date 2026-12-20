@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.47（2026-12-20）
+
+- 新增 client-logic：真实执行客户端 rpcCall（通道选择/记忆/失败语义），接入质量报告 16 套件；check 167。
+- check 167/167、quality 全绿。
+- 发布：3.7.47（ship 脚本）。
+
 ## 3.7.46（2026-12-20）
 
 - 修 3.7.45 面板 ReferenceError（client 作用域），加回归断言；7 份过期文档归档 docs/历史/；legacy-docs-archived 自检；check 166。

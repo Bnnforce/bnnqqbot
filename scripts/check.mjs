@@ -7678,6 +7678,25 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('legacy-docs-archived', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 166. 客户端 RPC 逻辑：真实代码执行（防 ReferenceError 类回归） ── */
+{
+  try {
+    const problems166 = [];
+    const p = join(ROOT, 'scripts/client-logic.mjs');
+    if (!existsSync(p)) problems166.push('缺 scripts/client-logic.mjs');
+    else {
+      const src166 = readFileSync(p, 'utf8');
+      for (const kw of ['rpcCall', 'RPC_CHANNEL_FALLBACK', '404 后切 channel', '记住后直连 channel']) if (!src166.includes(kw)) problems166.push('client-logic 缺用例：' + kw);
+    }
+    const pkg166 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg166.scripts || !/client-logic/.test(pkg166.scripts['client-logic'] || '')) problems166.push('package.json 缺 client-logic 脚本');
+    if (!/client-logic\.mjs/.test(readFileSync(join(ROOT, 'scripts/quality-report.mjs'), 'utf8'))) problems166.push('质量报告没有跑客户端 RPC 逻辑');
+    if (problems166.length === 0) pass('client-logic-suite', '真实执行 rpcCall 代码（通道选择/记忆/失败语义）已接入质量报告');
+    else fail('client-logic-suite', problems166.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('client-logic-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -1,3 +1,13 @@
+### 3.7.47 — 客户端 RPC 逻辑的真实执行测试
+
+3.7.45 的 `ReferenceError: client is not defined` 是**静态断言抓不到**的作用域 bug。新增 `npm run client-logic`：
+
+- 从 `lib/client.js` 切片出 `rpcCall` **真实源码**，用 `new Function` 注入 `RpcError/connection/常量` 后执行；
+- 用例：精确路由成功；404 后自动切 channel；切过后记住并直连 channel；两条通道都失败必须抛错（不吞）；业务失败信封 → RpcError 码透传；
+- 已接入质量报告（15 → **16 套件**）；自检 `client-logic-suite`；check 166 → **167**。
+
+验证：check 167/167、quality 16 套件全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.46 — 修面板 ReferenceError（3.7.45 回归）+ 历史文档归档
 
 **真机截图（v3.7.45）**：面板显示「端点不可用：ReferenceError: client is not defined」。
