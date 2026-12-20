@@ -1,3 +1,20 @@
+### 3.7.56 — 面板 RPC 注册的根因修复（热重载后路由丢失）
+
+真机 3.7.55 探针结果：**页面地址 = `http://127.0.0.1:4145/`**（本机）、`GET /` = 200、
+`POST /api/dsh-bnnqqbot/admin` = 404、私有 channel = 405。
+
+结论：**宿主进程在、网页在、插件 apply 也在跑（有 tools.register/rpc.register 日志），但热重载后
+`ctx.inject(['connection'])` 的回调偶发不再触发** → 旧 fiber 释放了路由，新 fiber 没重新注册，面板 404。
+
+修复：注册改为**双路**——
+- `ctx.inject(['connection'])` 回调（正常路径）；
+- 同时 250ms × 40 次轮询 `ctx.get('connection')`，谁先拿到 connection 谁注册（`settled` 防重复）；
+- fiber 卸载统一 dispose 全部路由并把 transport 状态清零；
+- 新增 `rpc.ready` 诊断（记录 fetch/intercept/channel 是否挂上），面板 `/自检` 可对照；
+- inject 回调拿到 connection 但缺注册器时仍写 `rpc.no-host-registry`。
+
+验证：check 168/168、quality 17 套件全绿、rpc-retry/client-logic 通过。
+
 ### 3.7.55 — 面板传输探针（无需引擎日志定位）
 
 真机连环报 404 → 405，但拿不到那台宿主/中转的引擎日志。加一个**只读探针**：面板出错时在错误下方显示
