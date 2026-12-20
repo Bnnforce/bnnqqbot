@@ -49,6 +49,31 @@ if (st.body?.result?.ok === true) {
 }
 const ov = await call('paths.overview');
 check('paths.overview 可用', ov.body?.result?.ok === true && Array.isArray(ov.body.result.value.rows), 'rows=' + (ov.body?.result?.value?.rows?.length ?? '?'));
+
+// ── 面板所有「只读」端点逐个真机呼叫：覆盖 17 个子页真正的数据来源 ──
+const readCalls = [
+  ['admin.selftest', {}],
+  ['data.summary', {}],
+  ['modules.list', {}],
+  ['modules.detail', { id: 'mem-pack' }],
+  ['modules.config', { id: 'nar-mood' }],
+  ['content.list', { kind: 'points' }],
+  ['logs.list', {}],
+  ['paths.list', {}],
+  ['paths.check', {}],
+  ['paths.derive', { input: '~' }],
+  ['tasks.list', {}],
+  ['persona.list', {}],
+  ['rules.list', {}],
+];
+let readOk = 0;
+const readBad = [];
+for (const [method, payload] of readCalls) {
+  const r = await call(method, payload);
+  if (r.status === 200 && r.body?.result?.ok === true) readOk += 1;
+  else readBad.push(method + ' HTTP ' + r.status + ' ' + String(r.body?.result?.error?.code || r.body?.result?.error?.message || '').slice(0, 60));
+}
+check('只读端点全部可用', readBad.length === 0, readOk + '/' + readCalls.length + (readBad.length ? ' 失败：' + readBad.slice(0, 3).join(' | ') : ''));
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
 for (const p of problems) quiet('  - ' + p);

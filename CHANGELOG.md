@@ -1,3 +1,16 @@
+### 3.7.64 — panel-e2e 覆盖面板全部只读端点
+
+之前 panel-e2e 只验 `status` + `paths.overview`；现在把面板 17 个子页的**数据来源端点**逐个真机呼叫：
+
+- `admin.selftest` / `data.summary` / `modules.list` / `modules.detail` / `modules.config`
+- `content.list` / `logs.list` / `paths.list` / `paths.check` / `paths.derive`
+- `tasks.list` / `persona.list` / `rules.list`
+
+共 **13 个只读端点**，真机一次跑完：**13/13 通过**（服务端 3.7.61、磁盘 3.7.63，重启后自动一致）。
+任何子页数据源在真机变成 404/500，发版时就会红。
+
+验证：check 171/171、quality 18 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.63 — 真机面板验证进入每次发版
 
 把 `panel-e2e` 加进质量报告（17 → **18 套件**）——以后**每次 `npm run ship` 都会真实访问本机引擎**：
