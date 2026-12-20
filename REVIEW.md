@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.81（2026-12-21）
+
+- callText 空 prompt 守卫（EMPTY_PROMPT + llm.empty-prompt 诊断）；config-behavior 42 项。
+- check 175/175、quality 全绿。
+- 发布：3.7.81（ship 脚本）。
+
 ## 3.7.80（2026-12-21）
 
 - callText 瞬时传输失败重试一次（TIMEOUT/EMPTY 不重试）+ llm.retry 诊断；config-behavior 补 2 项（41）。

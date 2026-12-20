@@ -246,6 +246,11 @@ console.log('== 配置项端到端生效验证（' + new Date().toISOString() + 
   const emptyLlm = { listProviders: () => [], stream: async function* () { calls2 += 1; yield { type: 'finish', reason: { kind: 'stop' } }; } };
   const r2 = await callText({ llm: emptyLlm, provider: 'p', model: 'm', user: 'hi' });
   check('EMPTY 不重试', calls2 === 1 && r2.ok === false && r2.error === 'EMPTY', 'calls=' + calls2 + ' err=' + r2.error);
+  // 空 prompt 直接拒（不发请求、不报宿主 messages 错）
+  let calls3 = 0;
+  const emptyPromptLlm = { listProviders: () => [], stream: async function* () { calls3 += 1; yield { type: 'finish', reason: { kind: 'stop' } }; } };
+  const r3 = await callText({ llm: emptyPromptLlm, provider: 'p', model: 'm', user: '   ' });
+  check('空 prompt 不发请求', calls3 === 0 && r3.ok === false && r3.error === 'EMPTY_PROMPT', 'calls=' + calls3 + ' err=' + r3.error);
 }
 console.log('== 结论 ==');
 if (problems.length === 0) {

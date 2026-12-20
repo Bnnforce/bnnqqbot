@@ -1,3 +1,14 @@
+### 3.7.81 — `callText` 空 prompt 守卫
+
+真机诊断里出现过 `messages: at least one message is required`（2026-12-19，3 次）：上游把空文本消息滤掉后，
+宿主报「至少需要一条消息」。现在 `callText` 在发请求前就拦：
+
+- 正文（`user`/`prompt`）为空或纯空白 → 直接返回 `{ ok:false, error:'EMPTY_PROMPT' }`，写诊断 `llm.empty-prompt`；
+- 不发请求、不占超时、不浪费 token；调用方（日记/群史/小传/生活计划）能明确判断「没素材」；
+- `config-behavior` 加一项：空 prompt 时 `stream` 调用次数 = 0、错误为 `EMPTY_PROMPT`；41 → **42 项**。
+
+验证：check 175/175、config-behavior 42 项、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.80 — `callText` 瞬时传输失败重试一次
 
 真机诊断里 `llm.call-fail` 出现过 8 次 `DeepSeek Messages transport failed`（life-settings / life-plan 直接失败、
