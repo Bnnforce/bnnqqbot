@@ -5282,7 +5282,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ② 门禁摘要与文档同源
     const prompt = eng.buildGatePrompt(def);
-    if (!/当前门禁/.test(prompt) || !/仅主人/.test(prompt) || !/只能给自己玩/.test(prompt)) problems92.push('门禁摘要缺关键内容');
+    if (!/当前门禁/.test(prompt) || !/仅主人/.test(prompt) || !/只能操作调用者自己的档案/.test(prompt) || !/按真实发送者给自己玩/.test(prompt)) problems92.push('门禁摘要缺关键内容');
     if (eng.buildGatePrompt({ ...def, 'prompt.gateNotice': false }) !== '') problems92.push('关闭 prompt.gateNotice 后摘要不为空');
 
     // ③ store：读写 / 非法不落盘 / 文档同步
@@ -7824,6 +7824,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('panel-e2e-suite', problems171.slice(0, 3).join(' | '));
   } catch (error) {
     fail('panel-e2e-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 172. 门禁文案与实现一致（玩法门禁只作用于工具，命令永远给自己） ── */
+{
+  try {
+    const problems172 = [];
+    const eng172 = readFileSync(join(ROOT, 'lib/rules/engine.js'), 'utf8');
+    if (!/斜杠命令（\/签到 \/抽签 \/掷骰 等）永远按真实发送者给自己玩/.test(eng172)) problems172.push('门禁摘要没说明命令不受玩法门禁影响');
+    if (!/斜杠命令（\/签到 \/抽签 \/掷骰…）：按真实发送者给自己玩/.test(eng172)) problems172.push('门禁规则文档没说明命令给自己玩');
+    if (/玩法（签到\/抽签\/猜拳\/掷骰\/抽卡\/结缘）：/.test(eng172)) problems172.push('门禁摘要还在用旧「玩法（…）」措辞');
+    const doc172 = readFileSync(join(ROOT, 'docs/门禁规则.md'), 'utf8');
+    if (!/斜杠命令（\/签到 \/抽签 \/掷骰…）/.test(doc172)) problems172.push('docs/门禁规则.md 没同步（重新 syncRuleDocs）');
+    if (problems172.length === 0) pass('gate-doc-accuracy', '门禁摘要/文档与实现一致：玩法门禁仅作用于 play_* 工具，命令永远按发送者自己玩');
+    else fail('gate-doc-accuracy', problems172.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('gate-doc-accuracy', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
