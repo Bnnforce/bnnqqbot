@@ -124,6 +124,13 @@ for (const [ep, method, payload] of compatCalls) {
   else compatBad.push(ep + ':' + method + ' HTTP ' + r.status + ' ' + String(r.body?.result?.error?.code || '').slice(0, 50));
 }
 check('官方兼容端点可用', compatBad.length === 0, compatOk + '/' + compatCalls.length + (compatBad.length ? ' 失败：' + compatBad.slice(0, 3).join(' | ') : ''));
+
+// ── 内置 qqbot 预设：真机必须能在 model.options 里看到且不 broken ──
+const mo = await call('model.options', {}, 'dsh-qqbot/config');
+const presets = (mo.body?.result?.value?.presets) || [];
+const qqPreset = presets.find((p) => p && p.id === 'qqbot');
+check('内置 qqbot 预设已列出', Boolean(qqPreset), presets.map((p) => p.id).join(','));
+check('qqbot 预设未 broken', Boolean(qqPreset) && !qqPreset.broken, qqPreset && qqPreset.broken ? String(qqPreset.broken).slice(0, 80) : 'ok');
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
 for (const p of problems) quiet('  - ' + p);

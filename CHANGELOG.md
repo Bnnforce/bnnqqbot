@@ -1,3 +1,14 @@
+### 3.7.74 — 真机验证内置预设（qqbot 已列出且未 broken）
+
+3.7.73 加了内置 `qqbot` 预设；本轮把验证落到**真实引擎**（`panel-e2e` 进发版流程，缺引擎自动跳过）：
+
+- 调 `dsh-qqbot/config` 的 `model.options` → 断言预设列表含 `qqbot`；
+- 断言 `qqbot` 的 `broken` 为空（预设组合加载成功，没落回宿主默认）；
+- 真机实测：`standard,ptc,minimal,cordis,qqbot`，**5/5 无 broken**；`config.get` 回显 `preset: qqbot`；
+- `panel-e2e-suite` 关键字同步（以后预设 broken 或没列出，发版直接红）。
+
+验证：check 175/175、quality 18 套件全绿、panel-e2e 真机通过、e2e 36/36、card 21/21。
+
 ### 3.7.73 — 内置 `qqbot` Agent 预设（默认启用）
 
 DSH 0.2.2 起 Web 会话的 agent 由 **preset** 组合（工具集/提示词段/人格），宿主自带 `standard`/`ptc`/`minimal`/`cordis`。

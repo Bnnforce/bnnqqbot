@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.74（2026-12-20）
+
+- panel-e2e 真机断言内置 qqbot 预设已列出且未 broken（5/5）；config.preset 回显 qqbot。
+- check 175/175、quality 全绿。
+- 发布：3.7.74（ship 脚本）。
+
 ## 3.7.73（2026-12-20）
 
 - 内置 qqbot Agent 预设（默认启用）：cordis.preset-qqbot.yml + lib/preset.js（restrict 兜底 + QQ 约定段）+ config.preset 默认 qqbot；qqbot-preset 自检；check 175。
