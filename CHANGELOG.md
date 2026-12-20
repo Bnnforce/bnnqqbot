@@ -1,3 +1,15 @@
+### 3.7.41 — 面板 RPC 通道可观测（/自检 直接看）
+
+3.7.40 加了双通道，但用户/维护者仍无法确认「到底哪条通道在用」。本轮补上可观测量：
+
+- `rpc-register` 内部记录 `fetchRoute` / `channel` / `channelError`，导出 `rpcTransportInfo()`；
+- `/自检` 增加一行：「面板通道: 精确路由✓ / channel✓」（或 ✗ + 失败原因）；
+- 远程/中转场景下面板打不开时，在 QQ 里发 `/自检` 就能直接看到通道状态，判断是「精确路由不可达」还是「channel 也注册失败」；
+- channel 注册成功/失败分别写 `rpc.channel` / `rpc.channel-unavailable` 诊断；
+- 自检 `rpc-diagnosable` 扩展断言。
+
+验证：check 162/162、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.40 — 面板 RPC 双通道（修「端点不可用」）
 
 用户截图：面板 v3.7.38 显示「端点不可用 / 插件未启用或当前版本不支持端内配置」。

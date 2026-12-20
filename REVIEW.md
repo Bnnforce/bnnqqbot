@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.41（2026-12-20）
+
+- RPC 通道可观测：rpcTransportInfo + /自检「面板通道」行 + rpc.channel 诊断。
+- check 162/162、quality 全绿。
+- 发布：3.7.41（ship 脚本）。
+
 ## 3.7.40（2026-12-19）
 
 - 面板 RPC 双通道（精确 Fetch 路由 + /rpc/dsh-bnnqqbot channel），客户端 404 自动切 channel；修远程/中转宿主「端点不可用」。
