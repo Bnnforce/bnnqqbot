@@ -7792,6 +7792,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('panel-always-registered', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 171. 真实引擎面板端到端脚本（开发机专用，不进发布包） ── */
+{
+  try {
+    const problems171 = [];
+    const p = join(ROOT, 'scripts/panel-e2e.mjs');
+    if (!existsSync(p)) problems171.push('缺 scripts/panel-e2e.mjs');
+    else {
+      const src = readFileSync(p, 'utf8');
+      for (const kw of ['launch token', 'paths.overview', 'skip:', 'dsh-bnnqqbot/admin']) if (!src.includes(kw)) problems171.push('panel-e2e 缺关键逻辑：' + kw);
+      if (/console\.log\([^)]*\btoken\b/.test(src)) problems171.push('panel-e2e 可能把 launch token 打到日志里');
+    }
+    const pkg171 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg171.scripts || !/panel-e2e/.test(pkg171.scripts['panel-e2e'] || '')) problems171.push('package.json 缺 panel-e2e 脚本');
+    if (!Array.isArray(pkg171.files) || pkg171.files.some((f) => String(f).includes('scripts'))) problems171.push('发布包不应包含 scripts/（panel-e2e 是开发工具）');
+    if (problems171.length === 0) pass('panel-e2e-suite', '真实引擎面板 RPC 端到端脚本就绪（认证会话→精确路由→版本/paths），缺引擎时跳过，不进发布包');
+    else fail('panel-e2e-suite', problems171.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('panel-e2e-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

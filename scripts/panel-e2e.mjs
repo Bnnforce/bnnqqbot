@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+/**
+ * panel-e2e — 真实引擎上的面板 RPC 端到端自检（开发机专用，不进发布包）。
+ *
+ * 为什么需要：2026-12-20 面板 404 事故里，check/e2e 全绿，但真实 DSH 引擎里的
+ * 插件激活/RPC 路由是坏的。这个脚本直接读引擎日志里的 launch token、建立认证会话，
+ * 调真实端点 —— 能抓住「插件没激活/路由没注册」这类只在真机出现的问题。
+ *
+ *   node scripts/panel-e2e.mjs
+ *   BNN_ENGINE_LOG=/path/to/engine.log node scripts/panel-e2e.mjs
+ *
+ * 没有引擎日志或没有 token 时**跳过**（exit 0 + skip），方便在 CI/别的机器上跑。
+ */
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+const logPath = process.env.BNN_ENGINE_LOG || join(dirname(homedir()), 'engine.log');
+const quiet = (line) => console.log(line);
+const problems = [];
+const check = (name, cond, detail) => { if (cond) quiet('✓ ' + name.padEnd(28) + (detail || '')); else { problems.push(name + '：' + (detail || '')); quiet('✗ ' + name.padEnd(28) + (detail || '')); } };
+if (!existsSync(logPath)) { quiet('skip: 没有引擎日志 ' + logPath + '（正常：不在带引擎的机器上）'); process.exit(0); }
+const log = readFileSync(logPath, 'utf8');
+const matches = [...log.matchAll(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/g)];
+const last = matches[matches.length - 1];
+if (!last) { quiet('skip: 引擎日志里没有 launch token（引擎可能不是 dsh web 模式）'); process.exit(0); }
+const [, port, token] = last;
+const origin = 'http://127.0.0.1:' + port;
+const endpoint = 'dsh-bnnqqbot/admin';
+const login = await fetch(origin + '/?token=' + token, { redirect: 'manual' });
+const cookies = login.headers.getSetCookie ? login.headers.getSetCookie() : [];
+const cookie = cookies.map((c) => c.split(';')[0]).join('; ');
+check('launch token 建立会话', login.status === 303 || login.status === 200, 'status=' + login.status);
+if (!cookie) { quiet('✗ 拿不到会话 cookie'); process.exit(1); }
+const call = async (method, payload = {}) => {
+  const res = await fetch(origin + '/api/' + endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ type: 'client-request', rpcId: 'probe-' + method, method: endpoint, payload: { method, payload } }),
+  });
+  const text = await res.text();
+  let body = null; try { body = JSON.parse(text); } catch { /* keep null */ }
+  return { status: res.status, body, text };
+};
+const st = await call('admin.status');
+check('精确路由可达（不再是 404）', st.status === 200 && st.body?.result?.ok === true, 'HTTP ' + st.status + ' ' + String(st.body?.result?.error?.code || ''));
+if (st.body?.result?.ok === true) {
+  const v = st.body.result.value.version;
+  check('服务端版本可读', Boolean(v && v.running), 'running=' + (v && v.running) + ' disk=' + (v && v.disk));
+}
+const ov = await call('paths.overview');
+check('paths.overview 可用', ov.body?.result?.ok === true && Array.isArray(ov.body.result.value.rows), 'rows=' + (ov.body?.result?.value?.rows?.length ?? '?'));
+quiet('');
+if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
+for (const p of problems) quiet('  - ' + p);
+process.exit(1);

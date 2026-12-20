@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.62（2026-12-20）
+
+- 新增 panel-e2e：真实引擎认证 RPC 端到端（status/paths），无引擎跳过，不进发布包；check 171。
+- check 171/171、quality 全绿。
+- 发布：3.7.62（ship 脚本）。
+
 ## 3.7.61（2026-12-20）
 
 - 面板恢复正常；修路径页 pathsEnsure/pathsDerive 漏传 endpoint 的 endpoint.split 崩溃，rpcCall 加参数校验；check 170。

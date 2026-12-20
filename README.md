@@ -237,6 +237,7 @@ node scripts/check.mjs           # 自检（150+ 项）
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
 node scripts/smoke.mjs           # 全新工作区用户旅程冒烟
+node scripts/panel-e2e.mjs       # 真实引擎面板 RPC 端到端（无引擎自动跳过）
 node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
 ```

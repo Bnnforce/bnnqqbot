@@ -1,3 +1,19 @@
+### 3.7.62 — 真实引擎面板端到端自检（补上事故盲区）
+
+今天的面板 404 事故暴露一个关键盲区：`check`/`e2e`/`smoke` 全绿，但**真实 DSH 引擎里插件没激活**、
+RPC 路由根本不存在——因为那些测试都在临时工作区里自己初始化，从不碰真实引擎。
+
+新增 `npm run panel-e2e`（开发机专用，不进发布包）：
+- 从引擎日志读 launch token → `GET /?token=` 建立认证会话；
+- 调真实 `/api/dsh-bnnqqbot/admin`：`admin.status`（断言 200 + 版本可读）、`paths.overview`（25 行）；
+- 断言「精确路由可达，不再是 404」——直接对应这次事故的故障点；
+- 没有引擎日志/没有 token → **跳过（exit 0）**，可安全放进日常流程；
+- 不打印 token；不进发布包（`files` 不含 scripts）；自检 `panel-e2e-suite`。
+
+刚才在本机实跑：launch token 303、精确路由 200、running=disk=3.7.61、paths rows=25，**全部通过**。
+
+验证：check 171/171、quality 17 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.61 — 面板恢复 + 路径页按钮修复
 
 引擎重启到 v3.7.60 后面板**恢复正常**（认证 RPC 复测：`admin.status` / `paths.overview` 均 200，版本 running=disk=3.7.60）。
