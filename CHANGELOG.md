@@ -1,3 +1,17 @@
+### 3.7.58 — 通道边角修复（拦截器唯一 / channel 需要 webServer）
+
+3.7.57 重启后插件**已正常激活**（`bot.ready v3.7.57`，引擎日志无 `did not activate`）。随后诊断暴露两条边角：
+
+- `/api` 拦截器：宿主**每个 channel 只允许一个 interceptor**，已被别的插件占用 → 我们注册抛
+  `shared RPC channel "/api" already has an interceptor`；这是**不可重试**错误，之前白重试 8 次刷日志。
+  现在识别为 fatal、记一条 `rpc.register-failed(fatal)` 就停；精确 Fetch 路由仍工作，不受影响。
+- 私有 channel：注册时宿主需要读 owner ctx 的 `webServer`，只 inject `connection` 会抛
+  `cannot get property "webServer" without inject`；改为 `inject(['connection','webServer'])`，
+  缺 webServer 时跳过 channel 而不是白重试。
+- `/自检`「面板通道」末尾加 `ready / not-ready`。
+
+验证：check 169/169、quality 17 套件全绿、e2e 22/22、card 21/21、rpc-retry/client-logic 通过。
+
 ### 3.7.57 — 面板「端点不可用」真根因：插件激活失败（命令重名）
 
 引擎日志（`files/engine.log`）给出决定性证据：

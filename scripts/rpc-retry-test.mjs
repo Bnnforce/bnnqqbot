@@ -20,6 +20,7 @@ const scoped = {
     fetch: { register: (r) => { attempts += 1; if (attempts < 6) throw new Error('already registered'); route = r; return () => Promise.resolve(); } },
     rpc: { handle: (ch, h) => { if (!channel) { channel = { ch, h }; return () => Promise.resolve(); } throw new Error('already registered'); } },
   },
+  webServer: {},
   effect: (fn) => { fn(); },
 };
 registerPluginRpc({ inject: (_d, cb) => { cb(scoped); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined }, 'x/admin', async () => ({ ok: true, value: { ok: true } }));
@@ -29,7 +30,7 @@ check('channel 注册成功', Boolean(channel) && channel.ch === '/bnnqqbot-rpc'
 
 // 场景 A2：共享 /api channel 拦截（远程 relay 最通用的通道）
 let interceptor = null;
-const scoped2 = { connection: { fetch: { register: () => (() => Promise.resolve()) }, rpc: { handle: () => (() => Promise.resolve()), intercept: (ch, m, h) => { interceptor = { ch, m, h }; return () => Promise.resolve(); } } }, effect: (fn) => { fn(); } };
+const scoped2 = { connection: { fetch: { register: () => (() => Promise.resolve()) }, rpc: { handle: () => (() => Promise.resolve()), intercept: (ch, m, h) => { interceptor = { ch, m, h }; return () => Promise.resolve(); } } }, webServer: {}, effect: (fn) => { fn(); } };
 registerPluginRpc({ inject: (_d, cb) => { cb(scoped2); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined }, 'dsh-bnnqqbot/admin', async (method, payload) => ({ ok: true, value: { method, payload } }));
 await new Promise((r) => setTimeout(r, 50));
 const matched = Boolean(interceptor && interceptor.m('dsh-bnnqqbot/admin'));
@@ -39,7 +40,7 @@ check('/api 拦截载荷映射', Boolean(result2 && result2.ok === true && resul
 
 // 场景 B：一直失败 → 用尽重试也不崩（进程仍可退出）
 let attemptsB = 0;
-const scopedB = { connection: { fetch: { register: () => { attemptsB += 1; throw new Error('already registered'); } }, rpc: { handle: () => { throw new Error('already registered'); } } }, effect: (fn) => { fn(); } };
+const scopedB = { connection: { fetch: { register: () => { attemptsB += 1; throw new Error('already registered'); } }, rpc: { handle: () => { throw new Error('already registered'); } } }, webServer: {}, effect: (fn) => { fn(); } };
 registerPluginRpc({ inject: (_d, cb) => { cb(scopedB); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined }, 'y/admin', async () => ({ ok: true, value: {} }));
 await new Promise((r) => setTimeout(r, 1200));
 check('持续失败不崩溃（有界重试）', attemptsB >= 3, 'attempts=' + attemptsB);

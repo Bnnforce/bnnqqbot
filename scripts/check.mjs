@@ -7606,6 +7606,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         fetch: { register: (route) => { route162 = route; return () => Promise.resolve(); } },
         rpc: { handle: (channel, handler) => { chan162 = { channel, handler }; return () => Promise.resolve(); } },
       },
+      webServer: {},
       effect: (fn) => { fn(); },
     };
     const ctx162 = { inject: (_deps, cb) => { cb(scoped); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined };
