@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.59（2026-12-20）
+
+- 面板 RPC 注册移出模块初始化 try（初始化失败也能开面板），apply.failed/rpc-failed 诊断，panel-always-registered 自检；check 170。
+- check 170/170、quality 全绿。
+- 发布：3.7.59（ship 脚本）。
+
 ## 3.7.58（2026-12-20）
 
 - 插件已激活（3.7.57）；修拦截器唯一冲突/channel 需 webServer 两条通道边角；/自检 加 ready 状态。

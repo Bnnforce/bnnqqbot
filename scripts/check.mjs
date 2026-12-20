@@ -7770,6 +7770,24 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('command-duplicate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 170. 面板端点注册必须在模块初始化 try 之外（初始化失败也要能开面板） ── */
+{
+  try {
+    const problems170 = [];
+    const src = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    const catchAt = src.indexOf('apply.failed');
+    const regAt = src.indexOf('registerAdminRpc(ctx');
+    const bootAt = src.indexOf('await bootstrapGateway');
+    if (catchAt < 0) problems170.push('模块初始化失败没有 apply.failed 诊断（真机事故就是这样静默的）');
+    if (regAt < 0) problems170.push('找不到 registerAdminRpc 调用');
+    if (!(catchAt < regAt && regAt < bootAt)) problems170.push('registerAdminRpc 不在初始化 try 之后/网关之前（初始化一失败面板就 404）');
+    if (!/apply\.rpc-failed/.test(src)) problems170.push('RPC 注册失败没有诊断');
+    if (problems170.length === 0) pass('panel-always-registered', '面板 RPC 在模块初始化 try 之外注册；初始化/RPC 失败都有 apply.* 诊断');
+    else fail('panel-always-registered', problems170.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('panel-always-registered', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {

@@ -1,3 +1,20 @@
+### 3.7.59 — 面板路由注册移出初始化 try（初始化失败也要能开面板）
+
+引擎重启后插件已激活（`bot.ready v3.7.57`），但面板仍 404：服务端日志里**没有** `apply.rpc-begin`，
+说明 `registerAdminRpc` 根本没执行 —— 它原本位于**模块初始化的大 try 内**：
+
+- 初始化某一步抛错 → 被外层 `catch` 吞成 `logger.warn('[模块] 初始化失败')`；
+- 该 warn 没进 engine.log，所以看起来一切正常；
+- 随后 `bootstrapGateway` 在 try 外照常执行 → 消息能收能发，但面板 RPC 从没注册 → 404。
+
+修复：
+- **面板端点注册移到初始化 try 之外**（`bootstrapGateway` 之前）：模块初始化失败也能打开面板排障；
+- 初始化失败写 `diag('apply.failed', {error})`；RPC 注册失败写 `diag('apply.rpc-failed')`；
+- 新增自检 `panel-always-registered`：校验「catch → registerAdminRpc → bootstrapGateway」的顺序与诊断存在；
+以后同类问题在 `/自检`/诊断日志里直接可见，不再静默。
+
+验证：check 170/170、quality 17 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.58 — 通道边角修复（拦截器唯一 / channel 需要 webServer）
 
 3.7.57 重启后插件**已正常激活**（`bot.ready v3.7.57`，引擎日志无 `did not activate`）。随后诊断暴露两条边角：
