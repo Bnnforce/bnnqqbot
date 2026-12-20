@@ -1,3 +1,15 @@
+### 3.7.48 — RPC 注册抗 HMR（撞「已注册」自动重试）
+
+热重载（HMR/开发同步）时新旧 fiber 可能短暂并存：精确 Fetch 路由与 channel 注册会撞
+「already registered」，旧 fiber 释放后才可注册。此前一次重载就可能让面板永久 404。
+
+- 注册包装层 `withRetry`：250ms 退避、最多 4 次；每次失败写 `rpc.register-retry`，用尽写 `rpc.register-failed`；
+- 路由与 channel 都走该包装；可重试期间定时器 `unref()`，fiber 卸载后不再重试；
+- 顺手修一个 TDZ：`disposed` 必须在 `withRetry` 之前声明（重试的 run() 会同步读它）；
+- 自检 `rpc-diagnosable` 增加断言（重试存在 + 声明顺序）。
+
+验证：check 167/167、quality 全绿、e2e 22/22、card 21/21、stage 218。
+
 ### 3.7.47 — 客户端 RPC 逻辑的真实执行测试
 
 3.7.45 的 `ReferenceError: client is not defined` 是**静态断言抓不到**的作用域 bug。新增 `npm run client-logic`：
