@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.76（2026-12-20）
+
+- 预设不可用落回宿主组合写 session.preset-fallback 诊断；/preset 帮助补默认 preset 指引；check 175。
+- check 175/175、quality 全绿。
+- 发布：3.7.76（ship 脚本）。
+
 ## 3.7.75（2026-12-20）
 
 - QQ 预设约定段补工具调用纪律；prompt-audit 纳入 QQ 会话提示预算（943B / 5891B）；check 175。

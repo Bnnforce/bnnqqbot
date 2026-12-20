@@ -1,3 +1,14 @@
+### 3.7.76 — 预设可观测性（不可用时留诊断）
+
+`composePreset` 在预设不可用（resolve 失败/broken）时只打 `logger.warn` 然后落回宿主组合——QQ 会话会**静默**丢掉预设里的工具与提示段，
+排查「预设为什么没生效」只能靠猜。本轮：
+
+- 落回时写诊断 **`session.preset-fallback`**（含 preset id 与错误前 200 字），与 `session.recreate` 等事件一起可查；
+- `/preset` 命令帮助补一句：默认 preset 在面板「管理 › 模型与提示词」（`config.preset`；清空 = 宿主默认）；
+- `qqbot-preset` 自检扩展：断言 `session.preset-fallback` 诊断与 `/preset` 的指引存在。
+
+验证：check 175/175、quality 18 套件全绿、e2e 36/36、card 21/21。
+
 ### 3.7.75 — QQ 预设的提示词预算与工具调用纪律
 
 内置 `qqbot` 预设多了「QQ 会话约定」提示段（`lib/preset.js`，order 480），本轮把它纳入预算与纪律：

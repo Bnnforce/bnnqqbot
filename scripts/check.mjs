@@ -7978,6 +7978,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       }
       if (!okResolve) problems175.push('预设插件行解析不到包：' + name + '（预设会 broken）');
     }
+    const sm175 = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/session\.preset-fallback/.test(sm175)) problems175.push('预设不可用落回宿主组合时没有诊断（排查只能靠猜）');
+    const presetCmd175 = readFileSync(join(ROOT, 'lib/commands/preset.js'), 'utf8');
+    if (!/config\.preset/.test(presetCmd175)) problems175.push('/preset 命令没有说明默认 preset 在哪改（config.preset）');
     if (problems175.length === 0) pass('qqbot-preset', '内置 qqbot 预设（persona/QQ 工具/无终端文件计划子代理插件管理）+ preset 插件行为（restrict 已知名/QQ 段）+ ' + rowNames.length + ' 个插件行包名可解析；bundle patch + files 已带，config.preset 默认 qqbot');
     else fail('qqbot-preset', problems175.slice(0, 3).join(' | '));
   } catch (error) {
