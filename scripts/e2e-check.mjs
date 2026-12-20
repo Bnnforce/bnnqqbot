@@ -152,6 +152,40 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
   ok('1秒内拦截', g2.yes === false && g2.reason === 'batch', g2.reason);
   nc.resetNewcomerState();
 
+  // ── ⑥b 出站防幻觉 / NOREPLY / 伪造 @ 清理 ──
+  console.log('\n⑥b 出站防幻觉与 NOREPLY');
+  {
+    const so2 = await import(NEW + '/lib/transport/send-out.js');
+    const mk2 = () => ({ sent: [], async send(p) { this.sent.push(p); return { id: 'r' }; } });
+    const tgt = { scope: 'group', targetId: 'G_E2E' };
+    // 模型只输出 NOREPLY 标记 → 一条都不发
+    const nb = mk2();
+    const nr = await so2.sendOutgoing({ bot: nb, target: tgt, text: '  [[NOREPLY]]  ', config: {} });
+    ok('NOREPLY 整条丢弃', nb.sent.length === 0 && nr.skipped === true, JSON.stringify(nr));
+    // 正文里提到 NOREPLY 不算（不能被误杀）
+    const nb2 = mk2();
+    await so2.sendOutgoing({ bot: nb2, target: tgt, text: '说明：NOREPLY 是标记', config: {} });
+    ok('正文含 NOREPLY 不误杀', nb2.sent.length === 1);
+    // 模型伪造的 @ 标签必须被清掉（线上事故：<qqbot-at-user id="..." /> 原样显示）
+    const nb3 = mk2();
+    await so2.sendOutgoing({ bot: nb3, target: tgt, text: '<qqbot-at-user id="U_FAKE" /> 你好', config: {} });
+    const c3 = String(nb3.sent[0]?.content || '');
+    ok('伪造 @ 被清理', /你好/.test(c3) && !/qqbot-at-user/.test(c3), JSON.stringify(c3.slice(0, 40)));
+    // 空文本不发送
+    const nb4 = mk2();
+    const r4 = await so2.sendOutgoing({ bot: nb4, target: tgt, text: '   ', config: {} });
+    ok('空文本不发', nb4.sent.length === 0 && r4.sent === 0);
+    // 分条：短文本一条；超长按 bytes 切但单条不超上限
+    const nb5 = mk2();
+    await so2.sendOutgoing({ bot: nb5, target: tgt, text: 'a'.repeat(9000), config: { textChunkBytes: 1000, messageSplitMax: 4 } });
+    ok('超长分条且不超平台上限', nb5.sent.length >= 2 && nb5.sent.every((m) => Buffer.byteLength(String(m.content || '')) <= 3500), 'chunks=' + nb5.sent.length);
+    // 引用只在第一条带上
+    const nb6 = mk2();
+    const ref = { message_id: 'REF_MSG' };
+    await so2.sendOutgoing({ bot: nb6, target: { ...tgt, replyStyle: { messageReference: ref } }, text: 'b'.repeat(9000), config: { textChunkBytes: 1000, messageSplitMax: 4 } });
+    ok('引用只带第一条', nb6.sent.length >= 2 && nb6.sent[0].messageReference !== undefined && nb6.sent[1].messageReference === undefined, 'n=' + nb6.sent.length);
+  }
+
   // ── ⑦ 出站发送链路（真实 send-out + OutboundBuffer + 按钮回调）──
   console.log('\n⑦ 出站发送与按钮链路');
   const so = await import(NEW + '/lib/transport/send-out.js');

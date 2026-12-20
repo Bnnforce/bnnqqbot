@@ -4618,7 +4618,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     } else if (Number(m[2]) > 0) {
       fail('e2e', Number(m[2]) + ' 项失败');
     } else {
-      if (!/出站发送与按钮链路/.test(out)) fail('e2e', '端到端缺少出站/按钮链路覆盖');
+      if (!/出站发送与按钮链路/.test(out) || !/出站防幻觉与 NOREPLY/.test(out)) fail('e2e', '端到端缺少出站/按钮链路覆盖');
       else pass('e2e', '端到端 ' + m[1] + ' 项全通过（turn-meta/情感/配置/工具/新人/出站与按钮）');
     }
   } catch (error) {
