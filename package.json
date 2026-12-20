@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.50",
+  "version": "3.7.52",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -85,7 +85,8 @@
     "quality": "node scripts/quality-report.mjs",
     "smoke": "node scripts/smoke.mjs",
     "error-docs": "node scripts/error-docs.mjs",
-    "client-logic": "node scripts/client-logic.mjs"
+    "client-logic": "node scripts/client-logic.mjs",
+    "rpc-retry": "node scripts/rpc-retry-test.mjs"
   },
   "repository": {
     "type": "git",

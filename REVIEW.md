@@ -1,5 +1,17 @@
 # 交付前审查记录
 
+## 3.7.52（2026-12-20）
+
+- 修 channel 名非法（宿主只允许单段）：/rpc/dsh-bnnqqbot → /bnnqqbot-rpc，补合法性断言。
+- check 168/168、quality 全绿。
+- 发布：3.7.52（ship 脚本）。
+
+## 3.7.51（2026-12-20）
+
+- 新增 rpc-retry 行为测试（含 diag 隔离），质量报告 17 套件；清理被手工仿真污染的诊断行。
+- check 168/168、quality 全绿。
+- 发布：3.7.51（ship 脚本）。
+
 ## 3.7.50（2026-12-20）
 
 - RPC 注册重试扩到 8 次/约 9 秒并写 rpc.registered 成功留痕（真机 HMR 叠加诊断驱动）。
@@ -62,7 +74,7 @@
 
 ## 3.7.40（2026-12-19）
 
-- 面板 RPC 双通道（精确 Fetch 路由 + /rpc/dsh-bnnqqbot channel），客户端 404 自动切 channel；修远程/中转宿主「端点不可用」。
+- 面板 RPC 双通道（精确 Fetch 路由 + /bnnqqbot-rpc channel），客户端 404 自动切 channel；修远程/中转宿主「端点不可用」。
 - check 162/162、quality 全绿。
 - 发布：3.7.40（ship 脚本）。
 

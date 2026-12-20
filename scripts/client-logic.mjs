@@ -24,7 +24,9 @@ const check = (name, cond, detail) => { if (cond) console.log('✓ ' + name.padE
 
 class RpcError extends Error { constructor(code, message, gone = false) { super(message); this.code = code; this.gone = gone; } }
 const RPC_CHANNEL = '/api';
-const RPC_CHANNEL_FALLBACK = '/rpc/dsh-bnnqqbot';
+const RPC_CHANNEL_FALLBACK = '/bnnqqbot-rpc';
+// 宿主 client 的 CHANNEL_PATTERN：^\/[A-Za-z0-9._~-]+$（只能单段）
+const CHANNEL_PATTERN = /^\/[A-Za-z0-9._~-]+$/;
 const PLUGIN_VERSION = 'test';
 const RPC_ERROR_CODES = { routeMissing: 'transport/404' };
 
@@ -36,6 +38,7 @@ let calls = [];
 let h = build({ rpc: { call: async (channel, endpoint, payload) => { calls.push(channel); return { ok: true, value: { via: channel } }; } } });
 const v1 = await h.call('dsh-bnnqqbot/admin', 'admin.status', {});
 check('精确路由成功', v1.via === '/api' && h.mode() === false, 'via=' + v1.via);
+check('channel 名单段合法', CHANNEL_PATTERN.test(RPC_CHANNEL_FALLBACK), RPC_CHANNEL_FALLBACK);
 
 // ② 精确路由 404 → 自动切 channel（3.7.45 的 ReferenceError 回归点）
 calls = [];

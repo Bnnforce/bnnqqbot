@@ -16,6 +16,7 @@ const suites = [
   ['端到端链路', ['scripts/e2e-check.mjs']],
   ['用户旅程冒烟（全新工作区）', ['scripts/smoke.mjs']],
   ['客户端 RPC 逻辑（真实代码执行）', ['scripts/client-logic.mjs']],
+  ['RPC 注册退避重试（HMR 叠加）', ['scripts/rpc-retry-test.mjs']],
   ['卡片链路', ['scripts/card-check.mjs']],
   ['安全审计', ['scripts/security-audit.mjs']],
   ['媒体/附件链路', ['scripts/media-audit.mjs']],

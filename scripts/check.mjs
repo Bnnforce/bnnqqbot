@@ -7558,7 +7558,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/服务端 RPC 未注册/.test(cli161)) problems161.push('面板 404 文案没有可操作提示');
     if (!/插件详情|引擎日志/.test(cli161)) problems161.push('404 文案没有指向插件详情/引擎日志');
     if (!/PLUGIN_VERSION/.test(cli161)) problems161.push('404 文案没有带版本号');
-    if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/rpc/dsh-bnnqqbot')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
+    if (!/rpcRegistry\.handle\(/.test(rc161) || !rc161.includes('/bnnqqbot-rpc')) problems161.push('没有注册 RPC channel 备用路由（远程/中转宿主会 404）');
+    // 宿主客户端 CHANNEL_PATTERN 只允许单段（^/[A-Za-z0-9._~-]+$）：带第二段斜杠会 invalid RPC target
+    const chMatch = rc161.match(/const CHANNEL = '([^']+)'/);
+    if (!chMatch || !/^\/[A-Za-z0-9._~-]+$/.test(chMatch[1])) problems161.push('channel 名不是单段（宿主会报 invalid RPC target）');
     if (!/RPC_CHANNEL_FALLBACK/.test(cli161)) problems161.push('客户端没有 channel 备用通道');
     if (!/rpcChannelMode/.test(cli161)) problems161.push('客户端没有记住 channel 模式（每次先撞 404）');
     if (!/transport\/unauthorized/.test(cli161)) problems161.push('401/403 被折成网络错误（权限问题无法区分）');
@@ -7601,7 +7604,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     registerPluginRpc(ctx162, 'dsh-bnnqqbot/admin', handler162);
     if (!route162 || route162.path !== '/api/dsh-bnnqqbot/admin') problems162.push('精确路由没注册到 /api/dsh-bnnqqbot/admin');
     if (!route162 || !Array.isArray(route162.methods) || !route162.methods.includes('POST')) problems162.push('精确路由没有 POST');
-    if (!chan162 || chan162.channel !== '/rpc/dsh-bnnqqbot') problems162.push('channel 备用路由没注册');
+    if (!chan162 || chan162.channel !== '/bnnqqbot-rpc') problems162.push('channel 备用路由没注册');
     const t162 = rti162();
     if (t162.fetchRoute !== true || t162.channel !== true) problems162.push('transport 状态没记录双通道');
     // 精确路由：合法信封
@@ -7702,6 +7705,26 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('client-logic-suite', problems166.slice(0, 3).join(' | '));
   } catch (error) {
     fail('client-logic-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 167. RPC 注册重试行为测试（含 diag 隔离） ── */
+{
+  try {
+    const problems167 = [];
+    const p = join(ROOT, 'scripts/rpc-retry-test.mjs');
+    if (!existsSync(p)) problems167.push('缺 scripts/rpc-retry-test.mjs');
+    else {
+      const t = readFileSync(p, 'utf8');
+      if (!/BNN_DIAG_TEST/.test(t)) problems167.push('重试测试没有设置 BNN_DIAG_TEST（会污染生产 diag）');
+      for (const kw of ['already registered', 'bnnqqbot-rpc', '有界重试']) if (!t.includes(kw)) problems167.push('重试测试缺用例：' + kw);
+    }
+    const pkg167 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg167.scripts || !/rpc-retry/.test(pkg167.scripts['rpc-retry'] || '')) problems167.push('package.json 缺 rpc-retry 脚本');
+    if (!/rpc-retry-test\.mjs/.test(readFileSync(join(ROOT, 'scripts/quality-report.mjs'), 'utf8'))) problems167.push('质量报告没有跑 RPC 重试测试');
+    if (problems167.length === 0) pass('rpc-retry-suite', 'RPC 注册重试行为测试已接入（含 BNN_DIAG_TEST 隔离，质量报告 17 套件）');
+    else fail('rpc-retry-suite', problems167.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rpc-retry-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

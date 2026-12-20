@@ -1,3 +1,29 @@
+### 3.7.52 — 修 channel 通道名（invalid RPC target）
+
+真机 v3.7.50 报 `Error: connection: invalid RPC target "/rpc/dsh-bnnqqbot/admin.status"`。
+
+根因：宿主 `dsh-client-connection` 的 `CHANNEL_PATTERN = ^/[A-Za-z0-9._~-]+$` —— **channel 只允许单段**。
+我们注册的 `/rpc/dsh-bnnqqbot` 多了第二段斜杠，client 的 `assertTarget` 在**发请求前**就拒绝；
+所以精确路由 404 后切 channel 必然走到这个错误。
+
+- channel 改为 **`/bnnqqbot-rpc`**（单段、字符合法）；服务端注册、客户端备用、测试与文档全部同步；
+- `client-logic` 增加「channel 名单段合法」断言；`rpc-diagnosable` 检查 channel 名匹配宿主 pattern；
+现在 404 后的切换链路才是真正可用的。
+
+验证：check 168/168、quality 17 套件全绿、e2e 22/22、card 21/21、client-logic/rpc-retry 通过。
+
+### 3.7.51 — RPC 重试行为测试 + 诊断日志隔离
+
+- 新增 `npm run rpc-retry`：真实驱动 `registerPluginRpc`：
+  - fetch 连续 5 次「already registered」→ 约 3.4s 后成功注册；
+  - channel 注册成功（`/bnnqqbot-rpc`）；
+  - 一直失败时有界重试、不崩、进程能退出；
+- **强制 `BNN_DIAG_TEST=1`**：今天手工仿真重试时忘了隔离，往生产诊断写了 8 行假记录（`err=no`），已清理；脚本固化隔离防再犯；
+- 接入质量报告（16 → **17 套件**）；自检 `rpc-retry-suite`；
+注意：HMR 叠加下重试窗口最长约 9 秒（8 次），日志里 `rpc.registered` 表示最终成功。
+
+验证：check 168/168、quality 17 套件全绿、e2e 22/22、card 21/21。
+
 ### 3.7.50 — RPC 注册重试扩到 9 秒（真机诊断驱动）
 
 本机诊断里看到 HMR 叠加时连续 `rpc.register-retry`（channel/fetch 都在退避），说明旧 fiber 释放要**几秒**，
@@ -93,7 +119,7 @@
 - 精确路由必须注册到 `/api/dsh-bnnqqbot/admin`、方法含 POST；
 - 合法 `client-request` 信封 → `server-response` 且 handler 收到 `(method, payload)`；
 - 非法信封 → 返回 `bad-request` 失败信封（不是 500/崩溃）；
-- channel `/rpc/dsh-bnnqqbot` 的 handler：方法名与载荷原样映射；
+- channel `/bnnqqbot-rpc` 的 handler：方法名与载荷原样映射；
 - `rpcTransportInfo()` 双通道状态为 true；
 - 自检 `rpc-dual-transport`（check 162 → **163**）。
 
@@ -131,7 +157,7 @@
 - **远程/中转（relay）**：只转发逻辑 **RPC channel**，不转发插件精确路由 → 面板 404。
 
 **修复**：
-- 服务端同时注册 `connection.rpc.handle('/rpc/dsh-bnnqqbot', …)`（host 版本 0.2.2 与 0.3 都有该 API）；
+- 服务端同时注册 `connection.rpc.handle('/bnnqqbot-rpc', …)`（host 版本 0.2.2 与 0.3 都有该 API）；
 - 客户端在精确路由 404 时**自动切到 channel**，并记住该模式（后续调用不再先撞 404）；
 - 两种通道共用同一 handler，错误信封/行为一致；channel 注册失败时写 `rpc.channel-unavailable` 诊断；
 - 自检 `rpc-diagnosable` 扩展：必须同时存在双通道。
