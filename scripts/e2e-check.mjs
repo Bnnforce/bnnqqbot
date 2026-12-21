@@ -21,6 +21,11 @@ const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';
     mentioned: true, at: Date.now() - 120000, now: Date.now(),
   });
   ok('包含来源', tm.includes('QQ 群聊'));
+  // 群号：群聊上下文给模型本群 openid（read_history 等可显式填；不填也有兜底）
+  const tmGroup = turnMetaText({ scope: 'group', groupId: 'G_GROUP_1', senderName: 'A', senderId: 'U1', at: Date.now(), now: Date.now() });
+  ok('群聊带群号', tmGroup.includes('群：G_GROUP_1'));
+  const tmC2c = turnMetaText({ scope: 'c2c', groupId: 'G_GROUP_1', senderName: 'A', senderId: 'U1', at: Date.now(), now: Date.now() });
+  ok('私聊不带群号', !tmC2c.includes('群：'));
   ok('包含发送者', tm.includes('Bnnforce'));
   ok('包含@标记', tm.includes('@ 了你'));
   ok('包含时间', /时间：\d{2}:\d{2}/.test(tm));
