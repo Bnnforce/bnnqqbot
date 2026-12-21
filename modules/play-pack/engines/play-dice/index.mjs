@@ -107,7 +107,8 @@ export default {
     async function sendPick(c) {
       const sent = await ctx.base.play.sendCard(c, {
         title: '🎲 掷骰',
-        body: '点一个直接投。',
+        body: '**点一个直接投**',
+        footer: '也可以直接发 /掷骰 2d6、/掷骰 d20、/掷骰 3d10+2。',
         buttons: [
           { text: '🎲 一个骰子', action: 'dice:1d6', style: 1 },
           { text: '🎲🎲 两个骰子', action: 'dice:2d6', style: 1 },
@@ -126,7 +127,8 @@ export default {
       if (r.ok !== true) {
         const sent = await ctx.base.play.sendCard(c, {
           title: '🎲 掷骰',
-          body: '表达式不对：' + r.error + '\n试试 `2d6` / `d20` / `3d10+2`',
+          body: '**表达式不对**\n' + r.error + '\n试试 `2d6` / `d20` / `3d10+2`',
+          footer: '格式：NdM±K，例如 2d6、d20、3d10+2。',
           buttons: [
             { text: '1d6', action: 'dice:1d6', style: 1 },
             { text: '2d6', action: 'dice:2d6', style: 1 },
@@ -144,14 +146,14 @@ export default {
       const body = [
         '**🎲 ' + r.total + ' 点**',
         '',
-        multi ? faces + bonusText : '单骰 ' + faces + bonusText,
+        multi ? '骰面 ' + faces + bonusText : '单骰 ' + faces + bonusText,
         '',
-        (r.points > 0 ? '✨ 积分 +' + r.points + '　' : '') + '💠 余额 ' + r.balance,
-        '🎯 不限次数，随时来玩',
+        (r.points > 0 ? '✨ 积分 +' + r.points + '　·　' : '') + '💠 余额 ' + r.balance,
       ].join('\n');
       const sent = await ctx.base.play.sendCard(c, {
         title: '🎲 掷骰',
         body,
+        footer: '支持 2d6 / d20 / 3d10+2；不限次数，每次 +1 分（每日上限 20）。',
         buttons: [
           { text: '🎲 再来一次', action: 'dice:' + expr, style: 1 },
           { text: '🎯 掷三个', action: 'cmd:/掷骰 3d6', style: 0 },

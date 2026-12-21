@@ -49,7 +49,8 @@ export default {
         const lines = GAMES.map((g) => '- ' + g.text + '　' + g.desc).join('\n');
         const sent = await ctx.base.play.sendCard(c, {
           title: '🎮 玩法',
-          body: lines + '\n\n点下面的按钮直接玩。',
+          body: lines,
+          footer: '点下面的按钮直接玩；积分全玩法共用同一本账。',
           buttons: [
             { text: '签到', action: 'cmd:/签到', style: 1 },
             { text: '抽签', action: 'cmd:/抽签', style: 1 },
@@ -94,7 +95,7 @@ export default {
           .join('、');
 
         const bodyText = [
-          '**' + balance + ' 分**',
+          '**💠 ' + balance + ' 分**',
           '',
           Number(used) > 0
             ? '今日收益 **+' + used + '**' + (gameText ? '（' + gameText + '）' : '')
@@ -103,6 +104,7 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '💠 我的积分',
           body: bodyText,
+          footer: '签到 / 抽签 / 猜拳 / 掷骰 / 结缘 / 抽卡 都记在这一本账里。',
           buttons: [
             { text: '签到', action: 'cmd:/签到', style: 1 },
             { text: '排行榜', action: 'cmd:/排行榜', style: 1 },
@@ -135,6 +137,7 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '🏆 积分排行榜',
           body: lines.join('\n'),
+          footer: '本群前 10 名；发 /签到 就能上榜。',
           buttons: [
             { text: '看我的', action: 'cmd:/积分', style: 1 },
             { text: '去签到', action: 'cmd:/签到', style: 1 },
@@ -200,7 +203,8 @@ export default {
         }
         await ctx.base.play.sendCard(c, {
           title: '🖼️ 来张图',
-          body: '想要更多就点下面 👇',
+          body: '**随机一张**\n图片已在上一条发出。',
+          footer: '图库在 Bot/图库/，用户自己放图。',
           buttons: [
             { text: '🖼️ 再来一张', action: 'cmd:/来张图', style: 1 },
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 0 },

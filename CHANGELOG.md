@@ -1,3 +1,24 @@
+### 3.7.94 — 玩法卡片统一版式 + 面板 UI 统一与易用性（点卡片复制命令 / 令牌一致 / 区头统一）
+
+按主人要求「优化内置玩法卡片以及设计风格，UI 设计更易用，统一风格」：
+
+**① 玩法卡片统一版式（14 处 sendCard 全部对齐）**
+- `lib/base/play/card.js` 的 `playMarkdown` 定为唯一版式：`### 标题` → 空行 → `**主结果加粗**` → 细节行（「　·　」分隔）→ 空行 → `> 底部提示`；正文/footer 自动 trim；
+- 8 个玩法模块全部改写为同一结构：首行加粗主结果、细节行、`footer` 说明规则；去掉卡片里的 `##` 二级标题（日历）；
+- 修按钮错指：抽签/结缘的「看积分」从 `cmd:/签到` 改为 `cmd:/积分`；
+- 修日历星期 bug：`Solar.getDay()` 返回的是「几号」（21），不是星期 → 改用 `getWeekInChinese()`（现在显示「星期一」）；
+- 文案口径统一：积分变化用「✨ 积分 +N　·　💠 余额 N」；抽签/结缘/抽卡/猜拳/掷骰/签到/排行榜/积分/玩法/来张图全部带 footer；
+- 新增 check 180 `play-cards`：`playMarkdown` 版式、14 处 sendCard 全带 footer、无 `##`、按钮指向、「看积分」不指 `/签到`、日历星期 2026-12-21 = 星期一（行为验证）、签到卡片首行加粗 + footer；
+
+**② 面板 UI 统一与易用性**
+- **令牌一致**：BIND/CONFIG 两张样式表的 `--imqb-*` 全部同值（radius-card 16→18、row 12→14）；CONFIG 补齐 `--imqb-radius-ctl/xs`、`--imqb-space-*`、`--imqb-shadow-*`、`--imqb-line*`（之前 CONFIG 里 `var(--imqb-radius-ctl)` 等 13 处引用未声明变量 → 控制台控件圆角为 0）；
+- **区头统一**：人格/任务/规则/主人 4 个页签从 `imqb-mgmt-head/title/desc/count` 切到统一 `imqb-pane-head/title/desc/count`（`mgmt-*` 保留为兼容别名）；新增 `.imqb-pane-desc`；
+- **玩法页可点复制**：卡片改成按钮，点一下复制命令（剪贴板）并显示「已复制 ✓」；顶行命令 + 分类标签（每日/对战/随机/账户/工具）；新增「复制全部」；
+- 新增 check 181 `ui-polish`：两张表令牌同值 + 无未声明变量、JSX 不再用 `mgmt-head/title/desc`、玩法页复制能力/剪贴板/已复制态/标签/复制全部；
+- `docs/准则-消息与按钮.md` 补「玩法卡片统一版式」；`docs/QQ-官方API-速查.md`/`官方能力对照.md`/`项目状态.md` 自检数 181。
+
+验证：check **181/181**、e2e 38/38、card 21/21、prompt-audit/security/smoke 全过。
+
 ### 3.7.93 — 仓库工作树清理（Bot/ 测试产物移出）+ 人格 Tab 文案对齐 + 文档数字收口
 
 发现：`check.mjs` 用 `workspace: ROOT` 初始化基础层，而 3.7.84 起 `initBase` 会落默认人格骨架 →

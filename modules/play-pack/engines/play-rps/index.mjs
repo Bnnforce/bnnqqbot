@@ -103,7 +103,8 @@ export default {
     async function sendPick(c) {
       const sent = await ctx.base.play.sendCard(c, {
         title: '✊ 猜拳',
-        body: '出什么？点一下就行。',
+        body: '**出什么？**\n点一下下面的按钮，直接出结果。',
+        footer: '赢 +2 / 平 0 / 输 -1（不会扣成负数）。',
         buttons: [
           { text: '✊ 石头', action: 'rps:rock', style: 1 },
           { text: '✌️ 剪刀', action: 'rps:scissors', style: 1 },
@@ -124,17 +125,19 @@ export default {
         return sendPick(c);
       }
       const verdict = r.result === 'win' ? '你赢了！' : (r.result === 'tie' ? '平局' : '你输了');
+      const verdictEmoji = r.result === 'win' ? '🎉' : (r.result === 'tie' ? '🤝' : '💧');
       const pointText = r.points === 0 ? '积分不变' : (r.points > 0 ? '积分 +' + r.points : '积分 ' + r.points);
       const body = [
-        '**你** ' + r.mine.label + ' ' + r.mine.emoji + '   vs   **我** ' + r.theirs.label + ' ' + r.theirs.emoji,
+        '**' + verdictEmoji + ' ' + verdict + '**　' + pointText,
         '',
-        '**' + verdict + '**　' + pointText + '　余额 ' + r.balance,
+        '你 ' + r.mine.label + ' ' + r.mine.emoji + '　vs　我 ' + r.theirs.label + ' ' + r.theirs.emoji,
         '',
-        '战绩：赢 ' + (r.stats.win || 0) + ' / 平 ' + (r.stats.tie || 0) + ' / 输 ' + (r.stats.lose || 0),
+        '战绩：赢 ' + (r.stats.win || 0) + '　·　平 ' + (r.stats.tie || 0) + '　·　输 ' + (r.stats.lose || 0) + '　·　💠 ' + r.balance,
       ].join('\n');
       const sent = await ctx.base.play.sendCard(c, {
         title: '✊ 猜拳',
         body,
+        footer: '赢 +2 / 平 0 / 输 -1（不会扣成负数）。',
         buttons: [
           { text: '再来一局', action: 'rps:pick', style: 1 },
           { text: '看积分', action: 'cmd:/积分', style: 0 },

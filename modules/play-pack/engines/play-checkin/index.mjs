@@ -101,16 +101,16 @@ export default {
     function checkinBody(result) {
       if (result.already) {
         return [
-          '🔥 连续 **' + result.streak + '** 天',
-          '💠 当前积分 **' + result.balance + '**',
+          '**🔥 连续 ' + result.streak + ' 天**',
           '',
-          '明天再来，或者去玩点别的 👇',
+          '今天已经签过啦，明天再来。',
+          '💠 当前积分 **' + result.balance + '**',
         ].join('\n');
       }
       return [
         '**✨ +' + result.delta + ' 积分**',
         '',
-        '🔥 连续 **' + result.streak + '** 天' + (result.delta < result.want ? '\n📌 今日已达上限 ' + DAILY_CAP + '，超出部分未发放' : ''),
+        '🔥 连续 **' + result.streak + '** 天' + (result.delta < result.want ? '　·　今日已达上限 ' + DAILY_CAP + '，超出部分未发放' : ''),
         '💠 当前积分 **' + result.balance + '**',
       ].filter(Boolean).join('\n');
     }
@@ -129,6 +129,7 @@ export default {
         const sent = await ctx.base.play.sendCard(p, {
           title: result.already ? '📅 今天已经签过了' : '✅ 签到成功',
           body,
+          footer: '每天 0 点刷新；连续签到每天多 +2，封顶 +12。',
           buttons: [
             { text: '🎲 掷骰', action: 'cmd:/掷骰', style: 1 },
             { text: '🔮 抽签', action: 'cmd:/抽签', style: 0 },

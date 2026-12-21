@@ -23,13 +23,13 @@ export default {
       const r = await L.draw(deps(), { userId, name: userName });
       if (!r.ok) {
         if (r.reason === 'NO_MONEY' || r.reason === 'INSUFFICIENT') {
-          return '积分不够，抽一次要 ' + L.LOTTERY_PRICE + ' 分（你现在 ' + (r.balance ?? 0) + '）。';
+          return '**积分不够**\n抽一次要 ' + L.LOTTERY_PRICE + ' 分，你现在 ' + (r.balance ?? 0) + ' 分。\n先去 /签到 或 /猜拳 攒一点？';
         }
-        return '抽卡失败：' + (r.text || r.reason || '未知原因');
+        return '**抽卡失败**\n' + (r.text || r.reason || '未知原因');
       }
-      const lines = ['🎲 ' + r.text];
-      if (r.refunded > 0) lines.push('积分 +' + r.refunded + '，余额 ' + (r.balance ?? '?') + '。');
-      else lines.push('花费 ' + r.spent + ' 分，余额 ' + (r.balance ?? '?') + '。');
+      const lines = ['**🎴 ' + (r.prize && r.prize.label ? r.prize.label : '抽卡') + '**', '', String(r.text || '')];
+      if (r.refunded > 0) lines.push('', '积分 +' + r.refunded + '　·　余额 ' + (r.balance ?? '?'));
+      else lines.push('', '花费 ' + r.spent + ' 分　·　余额 ' + (r.balance ?? '?'));
       if (r.imagePath) lines.push('（图片已单独发出）');
       return lines.join('\n');
     }
@@ -43,6 +43,7 @@ export default {
       const sent = await ctx.base.play.sendCard(c, {
         title: '🎴 抽卡',
         body: String(text),
+        footer: '每次 ' + LOTTERY_PRICE + ' 分；奖池有积分、图片和「谢谢参与」。',
         buttons: [
           { text: '再抽一次', action: 'lottery:once', style: 1 },
           { text: '看积分', action: 'cmd:/积分', style: 0 },

@@ -47,15 +47,17 @@ export default {
         botId: '',
       });
       if (!r.ok) {
-        if (r.reason === 'EMPTY') return '本群还没有可以结缘的人（成员台账还没有数据，聊几句再试）。';
+        if (r.reason === 'EMPTY') return '**本群还没有可以结缘的人**\n成员台账还没有数据，聊几句再来试试。';
         return '结缘失败：' + (r.error || r.reason || '未知原因');
       }
       const rec = r.record;
+      // 统一版式：首行加粗「和谁 · 什么缘分」，判词一行，积分一行
       const lines = [
-        '今天你和「' + (rec.targetName || '一位群友') + '」的缘分：' + rec.tierLabel + '（' + rec.score + '）',
+        '**今天和「' + (rec.targetName || '一位群友') + '」的缘分：' + rec.tierLabel + '**（' + rec.score + ' 分）',
         rec.verdict || '',
       ];
-      if (r.awarded > 0) lines.push('缘分积分 +' + r.awarded + '，余额 ' + (r.balance ?? '?') + '。');
+      if (r.awarded > 0) lines.push('', '缘分积分 +' + r.awarded + '　·　余额 ' + (r.balance ?? '?'));
+      else lines.push('', '今天前 3 次结缘的积分已经领完啦');
       return lines.filter(Boolean).join('\n');
     }
 
@@ -68,9 +70,10 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '💞 今日结缘',
           body: String(text),
+          footer: '每天前 3 次结缘有积分；可以反复结缘，不锁次数。',
           buttons: [
             { text: '关系榜', action: 'cmd:/关系榜', style: 1 },
-            { text: '看积分', action: 'cmd:/签到', style: 0 },
+            { text: '看积分', action: 'cmd:/积分', style: 0 },
           ],
           perRow: 2,
         });

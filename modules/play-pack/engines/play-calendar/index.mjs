@@ -73,7 +73,8 @@ export function buildCalendar(nowMs, pluginRoot) {
       ok: true,
       solar: {
         date: s.toYmd(),
-        week: '星期' + (WEEK_CN[s.getDay()] ?? ''),
+        // lunar-javascript 的 Solar.getDay() 是「日」（几号），不是星期；星期用 getWeek()/getWeekInChinese()
+        week: '星期' + (safe(() => s.getWeekInChinese()) || WEEK_CN[s.getWeek()] || ''),
         zodiac: safe(() => s.getXingZuo()),
       },
       lunar: {
@@ -102,12 +103,13 @@ export function renderCalendar(data) {
   if (!data.ok) return '农历历表未加载，只能看公历了。';
   const s = data.solar;
   const l = data.lunar;
+  // 统一版式：首行加粗公历日期 + 星期（卡片标题已是 ###，这里不再用 ## 二级标题）
   const lines = [
-    '## ' + s.date + '　' + s.week,
+    '**' + s.date + '　' + s.week + '**',
     '',
     '**农历**　' + l.text,
     '**干支**　' + l.year + '　' + l.month + '　' + l.day,
-    '**生肖**　' + l.shengxiao + '　　**星座**　' + s.zodiac,
+    '**生肖**　' + l.shengxiao + '　·　**星座**　' + s.zodiac,
   ];
   if (l.jieqi) lines.push('**节气**　' + l.jieqi);
   if (l.festivals.length > 0) lines.push('**节日**　' + l.festivals.join('、'));
@@ -134,6 +136,7 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '📅 今日',
           body,
+          footer: '农历 / 干支 / 节气 / 宜忌 全部离线计算。',
           buttons: [
             { text: '抽签', action: 'cmd:/抽签', style: 1 },
             { text: '签到', action: 'cmd:/签到', style: 0 },

@@ -1,5 +1,12 @@
 # 交付前审查记录
 
+## 3.7.94（2026-12-21）
+
+- 玩法卡片统一版式（playMarkdown 唯一版式；14 处 sendCard 带 footer；按钮修正；日历星期 bug 修复）；check 180 play-cards。
+- 面板 UI：BIND/CONFIG 令牌同值 + 补齐 CONFIG 缺失变量；区头统一 pane-*；玩法页点卡片复制命令 + 分类标签 + 复制全部；check 181 ui-polish。
+- check 181/181、e2e 38/38。
+- 发布：3.7.94（ship 脚本）。
+
 ## 3.7.93（2026-12-21）
 
 - 清理仓库工作树里的 Bot/ 测试产物（check 用 ROOT 当 workspace 导致）；check 179 repo-no-testdata 防再犯；人格 Tab 文案对齐代码化规则；docs 数字收口。

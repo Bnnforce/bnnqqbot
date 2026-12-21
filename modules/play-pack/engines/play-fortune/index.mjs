@@ -33,11 +33,13 @@ export default {
         return '抽签失败：' + (error instanceof Error ? error.message : String(error));
       }
       if (!r.ok && r.reason === 'ALREADY') {
-        return '今天已经抽过了（' + drawn.tier.label + ' ' + drawn.score + '/10）：' + drawn.line + '，明天再来。';
+        return '**' + drawn.tier.emoji + ' ' + drawn.tier.label + '**（' + drawn.score + '/10）\n'
+          + drawn.line + '\n\n今天已经抽过了，明天再来。';
       }
       if (!r.ok) return '抽签失败：' + (r.reason || '未知原因');
-      return '今日签：' + drawn.tier.label + '（' + drawn.score + '/10）\n' + drawn.line
-        + '\n积分 +' + r.points + '，余额 ' + r.balance + '。';
+      // 统一版式：首行加粗签等（主结果），签文一行，积分一行（和签到/猜拳一致）
+      return '**' + drawn.tier.emoji + ' ' + drawn.tier.label + '**（' + drawn.score + '/10）\n'
+        + drawn.line + '\n\n积分 +' + r.points + '　·　余额 ' + r.balance;
     }
 
     ctx.command({
@@ -49,8 +51,9 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '🔮 今日签',
           body: String(text),
+          footer: '每天一支签，签由日期和你的 OpenID 固定；同一天重抽是同一支。',
           buttons: [
-            { text: '看积分', action: 'cmd:/签到', style: 1 },
+            { text: '看积分', action: 'cmd:/积分', style: 1 },
             { text: '猜拳', action: 'cmd:/猜拳', style: 0 },
             { text: '掷骰', action: 'cmd:/掷骰', style: 0 },
           ],

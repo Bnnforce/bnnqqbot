@@ -8292,6 +8292,120 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('repo-no-testdata', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 180. 玩法卡片统一版式（标题/正文/底部提示/按钮指向/日历星期） ── */
+{
+  try {
+    const problems180 = [];
+    const { readdirSync: rd180, readFileSync: rf180 } = await import('node:fs');
+    const dir180 = join(ROOT, 'modules/play-pack/engines');
+    // ① 每个玩法卡片都带 footer（统一底部提示）；playMarkdown 支持 footer 输出为引用行
+    const { playMarkdown } = await import(join(ROOT, 'lib/base/play/card.js'));
+    const md180 = playMarkdown({ title: '🎲 掷骰', body: '**5 点**', footer: '说明' });
+    if (!/^### 🎲 掷骰\n\n\*\*5 点\*\*\n\n> 说明$/.test(md180)) problems180.push('playMarkdown 版式不对：' + JSON.stringify(md180));
+    if (playMarkdown({ title: 't', body: '  b  ', footer: '  ' }) !== '### t\n\nb') problems180.push('playMarkdown 没 trim 空白/footer');
+    const engineFiles = rd180(dir180).filter((n) => n.startsWith('play-') && existsSync(join(dir180, n, 'index.mjs')));
+    let cardCalls = 0; let footerCalls = 0;
+    for (const name of engineFiles) {
+      const src = rf180(join(dir180, name, 'index.mjs'), 'utf8');
+      const calls = [...src.matchAll(/sendCard\([^,]+,\s*\{([\s\S]{0,900}?)\}\)/g)];
+      for (const m of calls) {
+        cardCalls += 1;
+        if (/footer:/.test(m[1])) footerCalls += 1;
+        else problems180.push(name + ' 的玩法卡片缺 footer 底部提示');
+        if (/^## /m.test(m[1])) problems180.push(name + ' 卡片正文用了 ## 二级标题（应为加粗首行）');
+      }
+    }
+    if (cardCalls < 8) problems180.push('玩法卡片调用少于 8 处（' + cardCalls + '）');
+    // ② 按钮「看积分」必须指向 /积分（曾误指 /签到）
+    for (const name of ['play-fortune', 'play-pairing']) {
+      const src = rf180(join(dir180, name, 'index.mjs'), 'utf8');
+      if (/text: '看积分', action: 'cmd:\/签到'/.test(src)) problems180.push(name + ' 的「看积分」按钮仍指向 /签到');
+    }
+    // ③ 日历星期：Solar.getDay() 是几号不是星期，必须用 getWeekInChinese/getWeek
+    const cal180 = rf180(join(dir180, 'play-calendar', 'index.mjs'), 'utf8');
+    if (/WEEK_CN\[s\.getDay\(\)\]/.test(cal180)) problems180.push('日历星期仍用 s.getDay()（返回的是几号）');
+    if (!/getWeekInChinese/.test(cal180)) problems180.push('日历没用 getWeekInChinese');
+    const { buildCalendar } = await import(join(dir180, 'play-calendar', 'index.mjs'));
+    const c180 = buildCalendar(Date.UTC(2026, 11, 21, 4), ROOT);
+    if (!c180 || c180.ok !== true || c180.solar.week !== '星期一') problems180.push('2026-12-21 应是星期一，实际：' + (c180 && c180.solar && c180.solar.week));
+    // ④ 行为验证：/签到 卡片有 footer + 首行加粗
+    {
+      const os180 = await import('node:os');
+      const { mkdtempSync: mkt180, rmSync: rmt180 } = await import('node:fs');
+      const ws180 = mkt180(join(os180.tmpdir(), 'bnn-pc180-'));
+      const quiet180 = { info() {}, warn() {}, error() {}, debug() {} };
+      const { initBase: ib180 } = await import(join(ROOT, 'lib/base/index.js'));
+      const { createModuleData: cmd180 } = await import(join(ROOT, 'lib/data/module-data.js'));
+      const base180 = ib180({ workspace: ws180, logger: quiet180 });
+      const cmds180 = [];
+      const mod180 = await import(join(dir180, 'play-checkin', 'index.mjs'));
+      mod180.default.register({ base: base180, logger: quiet180, ...ctxShims(), data: cmd180({ dataRoot: base180.dataRoot, moduleId: 'play-checkin' }), command: (s) => cmds180.push(s), tool: () => {}, prompt: () => {}, task: () => {} });
+      const sent180 = [];
+      const bot180 = { sendMarkdown: async (t, md) => { sent180.push(md); return { messageId: 'm' }; }, send: async (p) => { sent180.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; } };
+      const UID180 = '0123456789ABCDEF0123456789ABCDEF';
+      await cmds180[0].run({ senderId: UID180, senderName: 'A', groupId: 'G_PC180', scope: 'group', peerId: 'G_PC180', args: '', bot: bot180, replyTarget: { scope: 'group', targetId: 'G_PC180' }, message: { author: { id: UID180 } } });
+      const out180 = String(sent180[0] || '');
+      if (!/^### /.test(out180)) problems180.push('签到卡片缺 ### 标题');
+      if (!/\n> /.test(out180)) problems180.push('签到卡片缺 footer 引用行');
+      if (!/\*\*✨ \+\d+ 积分\*\*/.test(out180)) problems180.push('签到卡片首行不是加粗结果');
+      rmt180(ws180, { recursive: true, force: true });
+    }
+    if (problems180.length === 0) pass('play-cards', '玩法卡片统一版式：' + cardCalls + ' 处 sendCard 全部带 footer + 首行加粗；按钮指向正确；日历星期已修');
+    else fail('play-cards', problems180.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('play-cards', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 181. 面板 UI 统一与易用性（令牌一致 / 区头统一 / 玩法可点复制） ── */
+{
+  try {
+    const problems181 = [];
+    const cli181 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const bind181 = (/const BIND_PANEL_CSS = `([\s\S]*?)`;/.exec(cli181) || [])[1] || '';
+    const cfg181 = (/const CONFIG_PANEL_CSS = `([\s\S]*?)`;/.exec(cli181) || [])[1] || '';
+    if (!bind181 || !cfg181) problems181.push('解析不到 CSS 块');
+    else {
+      // ① 两张样式表的 --imqb-* 令牌必须同值（之前 radius-card 16 vs 18、row 12 vs 14，且 CONFIG 缺 ctl/xs/shadow/space/line）
+      const grab181 = (css) => {
+        const out = {};
+        for (const m of css.matchAll(/(--imqb-[a-z0-9-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+        return out;
+      };
+      const tb = grab181(bind181); const tc = grab181(cfg181);
+      for (const k of new Set([...Object.keys(tb), ...Object.keys(tc)])) {
+        if (tb[k] !== tc[k]) problems181.push('令牌不一致 ' + k + '：BIND=' + tb[k] + ' / CONFIG=' + tc[k]);
+      }
+      // ② 两张表里用到的 var(--imqb-*) 必须在自己表里声明（或带 fallback）
+      for (const [name, css, declared] of [['BIND', bind181, tb], ['CONFIG', cfg181, tc]]) {
+        for (const m of css.matchAll(/var\((--imqb-[a-z0-9-]+)([^)]*)\)/g)) {
+          if (declared[m[1]] === undefined && !m[2].includes(',')) {
+            problems181.push(name + ' 用了未声明的 ' + m[1] + '（无 fallback）');
+          }
+        }
+      }
+      if (!/\.imqb-pane-desc\s*\{/.test(bind181 + cfg181)) problems181.push('缺 .imqb-pane-desc 区头说明样式');
+    }
+    // ③ 区头统一：JSX 不再用 mgmt-head/title/desc（统一 pane-head/title/desc）
+    if (/className: "imqb-mgmt-head"/.test(cli181)) problems181.push('仍有 imqb-mgmt-head（应统一 pane-head）');
+    if (/className: "imqb-mgmt-title"/.test(cli181)) problems181.push('仍有 imqb-mgmt-title（应统一 pane-title）');
+    if (/className: "imqb-mgmt-desc"/.test(cli181)) problems181.push('仍有 imqb-mgmt-desc（应统一 pane-desc）');
+    if (!/className: "imqb-pane-head"/.test(cli181) || !/className: "imqb-pane-desc"/.test(cli181)) problems181.push('pane-head/pane-desc 没在用');
+    // ④ 玩法页：点卡片复制命令 + 分类标签 + 已复制态 + 复制全部
+    if (!/copyPlayCmd/.test(cli181)) problems181.push('玩法页没有复制命令能力');
+    if (!/navigator\?\.clipboard\?\.writeText/.test(cli181)) problems181.push('复制没接剪贴板');
+    if (!/imqb-play-item--copied/.test(cli181)) problems181.push('缺已复制视觉态');
+    if (!/imqb-play-tag/.test(cli181)) problems181.push('玩法卡片缺分类标签');
+    if (!/复制全部/.test(cli181)) problems181.push('玩法页缺「复制全部」');
+    if (!/onClick: \(\) => \{ void copyPlayCmd\(cmd\); \}/.test(cli181)) problems181.push('玩法卡片点击没接复制');
+    if (!/\.imqb-play-tag\s*\{/.test(cli181) || !/\.imqb-play-copy\s*\{/.test(cli181)) problems181.push('玩法新样式缺失');
+    // ⑤ 玩法条目带 tag（三元素）
+    if (!/\["\/签到", "[^"]+", "每日"\]/.test(cli181)) problems181.push('PLAY_ITEMS 没带分类标签');
+    if (problems181.length === 0) pass('ui-polish', '面板令牌两张表同值且无未声明变量；区头统一 pane-*；玩法页可点复制（含分类标签/已复制态/复制全部）');
+    else fail('ui-polish', problems181.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('ui-polish', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;
