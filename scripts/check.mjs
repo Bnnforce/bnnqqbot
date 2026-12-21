@@ -338,8 +338,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 {
   try {
     const { initBase } = await import(join(ROOT, 'lib/base/index.js'));
-    const base = initBase({ workspace: ROOT, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    // ⚠️ 不能用 workspace: ROOT —— initBase 会落默认人格骨架（Bot/人格/…），
+    //    以前这条自检把测试数据写进了仓库工作树（Bot/ 被 git 跟踪）。
+    const ws10 = mkdtempSync(join(tmpdir(), 'bnn-base-'));
+    const base = initBase({ workspace: ws10, logger: { info() {}, warn() {}, error() {}, debug() {} } });
     const kinds = Object.keys(base.registryOf().kinds ?? {}).length;
+    rmSync(ws10, { recursive: true, force: true });
     if (kinds === 0) fail('base', '数据注册表为空');
     else pass('base', `基础层就绪（${kinds} 类数据）`);
   } catch (error) {
@@ -5729,7 +5733,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ③ addressee：只引用机器人消息（不 @）也算在叫机器人 → 能入站
     const { createAddressedBy } = await import(j(ROOT, 'lib/middleware/addressee.js'));
-    const addressee = createAddressedBy({ workspace: ROOT, appId: 'BOT-TEST' });
+    // 用临时 workspace，不碰仓库工作树（之前 workspace: ROOT 会读仓库里的 Bot/）
+    const wsAdd = mkdtempSync(join(tmpdir(), 'bnn-addr-'));
+    const addressee = createAddressedBy({ workspace: wsAdd, appId: 'BOT-TEST' });
+    rmSync(wsAdd, { recursive: true, force: true });
     const hit = addressee({
       message: { kind: 'group', groupOpenid: 'G-T1', content: '嗯' },
       state: { quote: { refKey: 'REFIDX_USER_SIDE', text: '是在说我没说到点子上吗？' } },
@@ -8249,6 +8256,40 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('perf-hotpath', problems178.slice(0, 3).join(' | '));
   } catch (error) {
     fail('perf-hotpath', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 179. 自检不得往仓库工作树写测试数据（Bot/ 不入库） ── */
+{
+  try {
+    const problems179 = [];
+    // ① 仓库根不得有 Bot/（那是运行期工作区目录，测试必须用临时目录）
+    if (existsSync(join(ROOT, 'Bot'))) {
+      problems179.push('仓库根出现 Bot/（自检或脚本把测试数据写进了工作树）：' + (readdirSync(join(ROOT, 'Bot')) || []).slice(0, 5).join(','));
+    }
+    // ② 自检里不得再用 workspace: ROOT 初始化会落盘的基础层（会生成 Bot/人格/…）
+    const src179 = readFileSync(join(ROOT, 'scripts/check.mjs'), 'utf8');
+    const patInit = 'initBase\\(' + '\\{' + '[^}]*' + 'workspace' + ':\\s*ROOT' + '\\)';
+    const patAddr = 'createAddressedBy\\(' + '\\{' + '[^}]*' + 'workspace' + ':\\s*ROOT' + '\\)';
+    if (new RegExp(patInit).test(src179)) problems179.push('check.mjs 仍有 initBase 用仓库根当 workspace（会往仓库写 Bot/）');
+    if (new RegExp(patAddr).test(src179)) problems179.push('check.mjs 仍有 createAddressedBy 用仓库根当 workspace');
+    // ③ 其它脚本同样不得用仓库根当 workspace 初始化
+    for (const f of ['e2e-check.mjs', 'smoke.mjs', 'card-check.mjs', 'security-audit.mjs', 'config-behavior.mjs', 'longrun-audit.mjs']) {
+      const p = join(ROOT, 'scripts', f);
+      if (!existsSync(p)) continue;
+      const s = readFileSync(p, 'utf8');
+      if (new RegExp(patInit).test(s)) problems179.push(f + ' 用仓库根当 workspace（应使用临时目录）');
+    }
+    // ④ git 跟踪清单里不得有 Bot/（防止有人把测试产物提交回仓库）
+    try {
+      const { spawnSync: sp179 } = await import('node:child_process');
+      const g = sp179('git', ['ls-files', 'Bot'], { cwd: ROOT, encoding: 'utf8', timeout: 15000 });
+      const tracked = String(g.stdout || '').trim().split('\n').filter(Boolean);
+      if (tracked.length > 0) problems179.push('git 仍跟踪 Bot/ 下文件：' + tracked.slice(0, 3).join(', '));
+    } catch { /* 非 git 环境跳过 */ }
+    if (problems179.length === 0) pass('repo-no-testdata', '仓库工作树干净：无 Bot/ 测试产物，自检/脚本全部用临时目录；git 不跟踪 Bot/');
+    else fail('repo-no-testdata', problems179.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('repo-no-testdata', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

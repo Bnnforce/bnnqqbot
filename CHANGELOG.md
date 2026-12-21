@@ -1,3 +1,17 @@
+### 3.7.93 — 仓库工作树清理（Bot/ 测试产物移出）+ 人格 Tab 文案对齐 + 文档数字收口
+
+发现：`check.mjs` 用 `workspace: ROOT` 初始化基础层，而 3.7.84 起 `initBase` 会落默认人格骨架 →
+自检把 `Bot/人格/{persona-config.json,角色卡/爱莉希雅.md,README.md}` 写进了**仓库工作树**并被 git 跟踪
+（等于把测试数据当源码提交，违反「发布包不含测试数据」的合规底线）。本轮修根：
+
+- **check 10** `initBase({ workspace: ROOT })` → 临时目录（`mkdtempSync`，用完删）；**check 115** `createAddressedBy({ workspace: ROOT })` → 临时目录；
+- **`git rm --cached Bot`** 并删除工作树里的 `Bot/`（三份测试产物）；
+- **新增 check 179 `repo-no-testdata`**：仓库根不得有 `Bot/`；`check.mjs`/其它脚本不得用仓库根当 workspace；`git ls-files Bot` 必须为空；
+- **人格 Tab 文案对齐**：描述改为「她是谁、怎么说话，全在角色卡里……规则层已代码化：门禁在管理 › 规则」；计数改为「X 张卡 · Y 条自定义规则」（不再把自动生成的 `40-门禁规则.md` 算成用户规则）；
+- 文档数字收口：`docs/官方能力对照.md` 自检 123→179 项、人格系统描述改「规则层代码化」；`docs/QQ-官方API-速查.md` 179 项；`README.md` 人格 Tab/备份说明改「自动生成的门禁文档」；`docs/项目状态.md` check 179/179。
+
+验证：check **179/179**、e2e 38/38、smoke/security/package-audit/prompt-audit 全过。
+
 ### 3.7.92 — 低优先级性能项收口（L7/L9/L10）
 
 继续按 `docs/审查-性能.md` 收口：
