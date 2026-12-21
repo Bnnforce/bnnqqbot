@@ -8,7 +8,7 @@
  */
 process.env.BNN_DIAG_TEST = '1';
 const R = new URL('..', import.meta.url).pathname;
-const { mkdtempSync, rmSync } = await import('node:fs');
+const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
 const os = await import('node:os');
 const { join } = await import('node:path');
 const problems = [];
@@ -38,9 +38,11 @@ const call = async (name, method, payload = {}) => {
   return r.value;
 };
 const st = await call('概览', M.status);
-// 备份：空工作区应该明确回 backup-empty（而不是生成空 zip）
-const bkEmpty = await raw(M.dataBackup);
-check('备份空工作区提示', Boolean(bkEmpty && bkEmpty.ok === false && String(bkEmpty.error && bkEmpty.error.code).includes('backup-empty')), bkEmpty && bkEmpty.error ? bkEmpty.error.code : 'no error');
+// 备份：全新工作区首启已有默认人格骨架（persona-config + 角色卡）→ 备份应可导出且含人格文件
+const bk = await raw(M.dataBackup);
+check('全新工作区备份含人格骨架', Boolean(bk && bk.ok === true), bk && bk.ok === false ? String(bk.error && bk.error.code) : 'ok');
+check('全新工作区人格骨架已落盘', existsSync(join(ws, 'Bot', '人格', 'persona-config.json')) && existsSync(join(ws, 'Bot', '人格', '角色卡', '爱莉希雅.md')), 'persona scaffold');
+check('全新工作区备份含人格骨架', Boolean(bk && bk.ok === true && bk.value && Number(bk.value.files) >= 2), 'files=' + (bk && bk.value ? bk.value.files : '?'));
 
 check('概览端点', st && typeof st.dataRoot === 'string', st ? st.dataRoot : 'no value');
 const ds = await call('数据汇总', M.dataSummary);

@@ -5,7 +5,7 @@
  */
 
 import { readChronicle } from './caps.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -15,9 +15,9 @@ import { assertId } from './caps.mjs';
 export function makeReadChronicleTool(deps) {
   return {
     name: 'read_chronicle',
-    description: '读取某个群的群史：一段人读的叙述 + 最近的结构化事件。只读。',
+    description: '读取某个群的群史：一段人读的叙述 + 最近的结构化事件。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       recent_events: { type: 'integer', description: '要几条最近事件，默认 5，最多 20。' },
     },
     output: {
@@ -56,8 +56,9 @@ export function makeReadChronicleTool(deps) {
         return [{ type: 'text', text: head + tail }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      // 跨群隔离：不填 group_id 时用当前会话所在群（模型没有群号）
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = readChronicle(deps, groupId, args.recent_events);
       return Promise.resolve({
         found: r.found,

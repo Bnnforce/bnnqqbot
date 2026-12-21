@@ -40,18 +40,18 @@ try { rmSync(ws, { recursive: true, force: true }); } catch {}
 console.log('== 提示词体积审查（' + new Date().toISOString() + '）==');
 
 const smartNoPersona = buildRulesText('smart', false, undefined);
-const smartPersona = buildRulesText('smart', true, undefined);
+const smartPersona = buildRulesText('smart', true, undefined); // 旧 hasPersonaRules 已不改变输出（兼容断言）
 const allMode = buildRulesText('all', false, undefined);
 const gate = buildGatePrompt(undefined);
 const tools = buildToolGuide(mods);
 
 console.log('回复判定（smart / 无人格规则） ' + bytes(smartNoPersona) + ' B');
-console.log('回复判定（smart / 有人格规则） ' + bytes(smartPersona) + ' B');
+console.log('回复判定（smart / 旧 hasPersonaRules=true 同值） ' + bytes(smartPersona) + ' B');
 console.log('回复判定（all）              ' + bytes(allMode) + ' B');
 console.log('门禁摘要                     ' + bytes(gate) + ' B');
 console.log('工具指引（' + ((mods.baseTools?.length ?? 0) + (mods.tools?.length ?? 0)) + ' 个工具）' + '      ' + bytes(tools) + ' B');
-console.log('合计（smart 有人格规则 + 工具指引） ' + bytes(smartPersona + '\n' + tools) + ' B');
-const qqTotal = bytes([QQ_PRESET_SECTION, smartNoPersona, tools, gate].join('\n'));
+console.log('合计（smart 统一判定 + 工具指引） ' + bytes(smartPersona + '\n' + tools) + ' B');
+const qqTotal = bytes([QQ_PRESET_SECTION, smartPersona, tools, gate].join('\n'));
 console.log('QQ 预设约定段                 ' + bytes(QQ_PRESET_SECTION) + ' B');
 console.log('QQ 会话提示合计（约定+判定+工具+门禁） ' + qqTotal + ' B');
 

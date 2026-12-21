@@ -97,12 +97,30 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 群里 @ 机器人，或私聊（需在面板开白名单）。被 @ 时回复会引用你那条消息（引用回敬）。
 长回复按句子自动分成多条，像人一样一条条发。
 
+### 规则层已代码化（新用户只需配置人格）
+
+从 3.7.84 起，**不再需要手写规则 md**。原先写在 `人格/规则/*.md` 里的规则各有归属：
+
+| 原来在规则 md 里 | 现在由谁负责 |
+|---|---|
+| 什么时候该回 / 怎么沉默 | 确定性预筛（@ / 名字 / 追问窗口 / 引用）+ 回复判定段（`[[NOREPLY]]` 哨兵） |
+| 谁能做什么（主人 / 数据写入 / 玩法 / 命令） | 代码门禁：面板「管理 › 规则」可调；判定与提示摘要同源（`lib/rules/engine.js`） |
+| 跨群隔离 / 群号从哪来 | 工具按**调用者所在群**解析 `group_id`（模型不持有群号） |
+| 防注入 / 输出不泄漏 | 入站框架标签转义（`lib/middleware/anti-spoof.js`）+ 出站清洗（`lib/transport/send-out-sanitize.js`） |
+| 工具名与用法 | 工具描述 + `tool-guide`（从真实工具清单生成） |
+| 她是谁、怎么说话 | 角色卡（`人格/角色卡/<名字>.md`） |
+
+**全新工作区首次启动**会自动落下 `Bot/人格/persona-config.json`、一张默认角色卡（`角色卡/爱莉希雅.md`）与 `规则/40-门禁规则.md`（自动生成）。
+换人格：把角色卡放进 `Bot/人格/角色卡/`，面板「功能 › 人格」或 QQ `/人格切换 <名字>`（仅主人）。
+人格卡写作规范见 `docs/人格卡-写作规范.md`（Character Card V2 字段分工 + 两副声音约定 + 篇幅/反模式清单）。
+
 ### 内置 Agent 预设（qqbot）
 
 插件包自带 `cordis.preset-qqbot.yml`：声明一个 **`qqbot`** Agent 预设（`dsh-agent-preset` 行，id `qqbot`）。
 QQ 会话默认挂载它（`config.preset` 默认就是 `qqbot`，面板「管理 › 模型与提示词」可改）。
-预设内容：QQ 群聊人格（persona）+ 通用工具（bash/fs/jobs/schedule/skill/web/office/goal/present）+ 压缩套件；
-**不挂** plan-mode / subagent / plugin-manager —— 这些不属于群聊助手。
+预设内容：QQ 群聊人格（persona）+ agent-instructions + 时间上下文 + 技能 + 联网（web_search/web_fetch）+ Office + 压缩套件；
+**不挂** 终端/文件读写/计划模式/子智能体/插件管理/目标/日程 —— 这些不属于群聊助手。
+QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 host 级注册，预设自动继承。
 门禁仍由插件代码强制（owner/数据/玩法/命令），预设 persona 只陈述边界。
 
 ### 内置命令

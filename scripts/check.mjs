@@ -1635,13 +1635,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       problems26.push('replyGate 默认值不是 smart（"不关心就不回"不生效）');
     }
 
-    // ⑥ install 必须把 hasPersonaRules 传进去
-    //    不传的话 buildRulesText 会额外注入一套判定，和人格规则里的打架 ——
-    //    模型在"拿不准就不回"和"满足X就回"之间摇摆，实际回得更多。
+    // ⑥ 规则层统一（2026-12-21）：不再依赖人格规则文件，smart 永远给完整判定 + 哨兵
     const instSrc = readFileSync(j(ROOT, 'lib/prompt/install.js'), 'utf8');
-    if (!/hasPersonaRules/.test(instSrc)) {
-      problems26.push('install 没传 hasPersonaRules（会和人格规则打架）');
-    }
+    if (!/buildRulesText\(/.test(instSrc)) problems26.push('install 没调 buildRulesText');
+    const smartWithOldFlag = rules.buildRulesText('smart', true);
+    if (!/什么时候该回复/.test(smartWithOldFlag)) problems26.push('smart 带旧 hasPersonaRules=true 时没给完整判定（规则层仍依赖人格卡）');
+    if (smartWithOldFlag !== smart) problems26.push('smart 输出随 hasPersonaRules 分叉（规则仍受人格规则影响）');
+    if (/该不该开口/.test(readFileSync(j(ROOT, 'lib/session/session-manager.js'), 'utf8'))) problems26.push('session-manager 还在扫描人格卡判断"该不该开口"');
 
     if (problems26.length === 0) pass('reply-gate', 'smart 规则 + 哨兵丢弃 + 不误杀');
     else fail('reply-gate', problems26.slice(0, 2).join(' | '));
@@ -3404,8 +3404,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // 从仓库位置反推工作区（<ws>/repos/<name>），再拼 Bot/人格/规则
     const wsRoot = resolve(ROOT, '..', '..');
     const rulesDir = join(wsRoot, 'Bot', '人格', '规则');
-    if (!ex(rulesDir)) {
-      pass('rules-tools', '没有规则目录（跳过）');
+    const cardsDir = join(wsRoot, 'Bot', '人格', '角色卡');
+    if (!ex(rulesDir) && !ex(cardsDir)) {
+      pass('rules-tools', '没有规则目录/角色卡目录（跳过）');
     } else {
       // ① 真实工具清单
       const { ALL_TOOL_NAMES } = await import(j(ROOT, 'lib/base/tools/index.js'));
@@ -3437,10 +3438,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       const hostTools = new Set(['web_search', 'web_fetch', 'read', 'write', 'edit', 'bash', 'glob', 'grep',
         'session_search', 'session_trace', 'todo_write', 'schedule_create', 'subagent', 'skill', 'qqbot_send_file']);
 
-      // ③ 扫规则里被反引号包起来的标识符
-      for (const f of rd8(rulesDir)) {
-        if (!f.endsWith('.md') || f.includes('.bak')) continue;
-        const src = rf8(j(rulesDir, f), 'utf8');
+      // ③ 扫规则目录与角色卡里被反引号包起来的工具族标识符（必须真实存在）
+      const scanTargets = [];
+      try { for (const f of rd8(rulesDir)) if (f.endsWith('.md')) scanTargets.push([j(rulesDir, f), f]); } catch { /* 目录不存在 */ }
+      try { for (const f of rd8(cardsDir)) if (f.endsWith('.md')) scanTargets.push([j(cardsDir, f), '角色卡/' + f]); } catch { /* 目录不存在 */ }
+      for (const [full, label] of scanTargets) {
+        const src = rf8(full, 'utf8');
         const names = new Set();
         for (const m of src.matchAll(/`([a-z][a-z0-9_]{2,})`/g)) {
           const n = m[1];
@@ -3450,7 +3453,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         }
         for (const n of names) {
           if (real.has(n) || hostTools.has(n)) continue;
-          problems59.push(f + ' 提到不存在的工具 ' + n);
+          problems59.push(label + ' 提到不存在的工具 ' + n);
+        }
+        // 角色卡里不该写工具名清单（工具用法属于工具描述与 tool-guide）
+        if (label.startsWith('角色卡/') && /(?:^|s)`(?:read_|write_|qqbot_|play_|set_persona)/.test(src)) {
+          problems59.push(label + ' 里写了工具名（人格卡不写工具清单）');
         }
       }
 
@@ -5267,7 +5274,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 {
   try {
     const { join: j } = await import('node:path');
-    const { mkdtempSync: mkt, rmSync: rmt, existsSync: ex, readFileSync: rf } = await import('node:fs');
+    const { mkdtempSync: mkt, rmSync: rmt, existsSync: ex, readFileSync: rf, readdirSync: rd92 } = await import('node:fs');
     const os = await import('node:os');
     const problems92 = [];
 
@@ -5379,13 +5386,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/自动生成/.test(doc) || !/管理操作主人门禁/.test(doc)) problems92.push('门禁文档内容不对');
     }
     if (!ex(join(ROOT, 'docs', '门禁规则.md'))) problems92.push('docs/门禁规则.md 缺失');
-    // 30-工具能力 的权限表必须提到当前门禁文档与 canManage 语义
-    const rule30 = rf(join(wsRoot, 'Bot', '人格', '规则', '30-工具能力.md'), 'utf8');
-    if (!/40-门禁规则\.md/.test(rule30)) problems92.push('30-工具能力 没指向 40-门禁规则.md');
-    // 10-群聊规则 不能再提已不存在的 qq_memory / [RECALL] / [rf:] 指令
-    const rule10 = rf(join(wsRoot, 'Bot', '人格', '规则', '10-群聊规则.md'), 'utf8');
-    if (/qq_memory/.test(rule10)) problems92.push('10-群聊规则 仍提 qq_memory（工具不存在）');
-    if (/\[RECALL\]|\[rf:|\[MEDIA:/.test(rule10)) problems92.push('10-群聊规则 仍让模型输出已废弃的控制标记');
+    // 规则层已代码化（2026-12-21）：规则目录只保留自动生成的门禁文档；手写规则 md 不得复活
+    const rulesNames = (() => { try { return rd92(join(wsRoot, 'Bot', '人格', '规则')); } catch { return []; } })();
+    const handRules = rulesNames.filter((n) => n.endsWith('.md') && n !== '40-门禁规则.md');
+    if (handRules.length > 0) problems92.push('规则目录里又出现手写规则 md（应写进人格卡或代码门禁）：' + handRules.join(','));
+    if (!rulesNames.includes('40-门禁规则.md')) problems92.push('规则目录缺自动生成的门禁文档');
+    // 人格目录要有统一写作规范（给写卡的人看）
+    if (!ex(join(wsRoot, 'Bot', '人格', '人格卡写作规范.md'))) problems92.push('人格目录缺 人格卡写作规范.md');
 
     if (problems92.length === 0) pass('rules-engine', '规则表/门禁/提示词/UI/文档同源（9 条规则，代码强制）');
     else fail('rules-engine', problems92.slice(0, 3).join(' | '));
@@ -6539,12 +6546,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         }
       }
     }
-    // 空数据 → 明确失败（不是产出一个空包）
+    // 全新工作区（只有默认人格骨架）→ 备份应成功且包含人格文件（不再有空备份分支：
+    // 2026-12-21 起 initBase 会落 persona-config.json + 默认角色卡，不存在"完全空"的工作区）
     const ws138 = mk136(j136(os136.tmpdir(), 'bnn-bak0-'));
     const base138 = ib136({ workspace: ws138, logger: quiet136 });
     const h138 = ch136({ getBase: () => base138, getModules: () => null, getCtx: () => null, logger: quiet136 });
     const r138 = await h138(M136.dataBackup, {});
-    if (!r138 || r138.ok !== false) fail('backup-export', '空数据没有明确失败（会产出空备份）');
+    if (!r138 || r138.ok !== true) fail('backup-export', '全新工作区备份失败（应含默认人格骨架）');
+    else if (!(r138.value && r138.value.files >= 2)) fail('backup-export', '全新工作区备份不含人格骨架：files=' + (r138.value && r138.value.files));
     // UI 可达性
     const cli136 = readFileSync(j136(ROOT, 'lib/client.js'), 'utf8');
     if (!/导出备份/.test(cli136) || !/dataBackup/.test(cli136)) fail('backup-export', '面板没有导出备份入口');
@@ -8002,6 +8011,89 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('qqbot-preset', problems175.slice(0, 3).join(' | '));
   } catch (error) {
     fail('qqbot-preset', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 176. 规则代码化 + 新用户零配置人格 + 出站清洗（2026-12-21 统一） ── */
+{
+  try {
+    const problems176 = [];
+    // ① 出站清洗：控制标记 / 思考块 / 工具报错 / 规则外冒 / 隐私脱敏
+    const { sanitizeOutgoing } = await import(join(ROOT, 'lib/transport/send-out-sanitize.js'));
+    const s1 = sanitizeOutgoing('你好 [RECALL] <thought>x</thought>');
+    if (/\[RECALL\]|<thought>/.test(s1.text)) problems176.push('出站清洗没删控制标记/思考块');
+    if (!/你好/.test(s1.text)) problems176.push('出站清洗误删正文');
+    const s2 = sanitizeOutgoing('工具 x 执行失败\nCodeRunFailedError: RUN_FAILED\n正常话');
+    if (/执行失败|CodeRunFailedError/.test(s2.text) || !/正常话/.test(s2.text)) problems176.push('出站清洗没删工具报错行');
+    const s3 = sanitizeOutgoing('路径 /data/user/0/a/b 和 ' + 'A'.repeat(32));
+    if (/data\/user|<A{32}>/.test(s3.text) || /A{32}/.test(s3.text)) problems176.push('出站清洗没脱敏路径/openid');
+    if (!/路径已隐去|id已隐去/.test(s3.text)) problems176.push('出站清洗脱敏占位不对');
+    const s4 = sanitizeOutgoing('正常聊天，没有标记。');
+    if (s4.hits.length !== 0 || s4.text !== '正常聊天，没有标记。') problems176.push('正常文本被误清洗');
+    // send-out 真的接上清洗（不是只造了个模块）
+    const so176 = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    if (!/sanitizeOutgoing/.test(so176)) problems176.push('send-out 没接 sanitizeOutgoing');
+    if (!/send-out\.sanitize/.test(so176)) problems176.push('send-out 清洗没有 diag');
+    // ② 规则层代码化：手写规则 md 不再留在规则目录；门禁文档仍在；规则摘要注入仍在
+    const rulesDir176 = join(resolve(ROOT, '..', '..'), 'Bot', '人格', '规则');
+    if (existsSync(rulesDir176)) {
+      const hand = readdirSync(rulesDir176).filter((n) => n.endsWith('.md') && n !== '40-门禁规则.md');
+      if (hand.length > 0) problems176.push('规则目录里还有手写规则 md：' + hand.join(','));
+    }
+    const rules176 = await import(join(ROOT, 'lib/prompt/rules.js'));
+    const smart176 = rules176.buildRulesText('smart', true, undefined);
+    if (smart176 !== rules176.buildRulesText('smart', false, undefined)) problems176.push('smart 仍受 hasPersonaRules 影响（规则层没统一）');
+    if (!/什么时候该回复/.test(smart176) || !/\[\[NOREPLY\]\]/.test(smart176)) problems176.push('smart 缺判定或哨兵');
+    // ③ 跨群隔离：工具按调用者所在群解析 group_id（模型不持有群号）
+    const actor176 = await import(join(ROOT, 'lib/base/tools/actor.js'));
+    const fakeDeps = { getCaller: () => ({ senderId: 'U', scope: 'group', targetId: 'G_GROUP', displayName: '' }) };
+    if (actor176.currentGroupId(fakeDeps, { agent: {} }) !== 'G_GROUP') problems176.push('currentGroupId 没从调用者解析群号');
+    if (actor176.currentGroupId({ getCaller: () => ({ senderId: 'U', scope: 'c2c', targetId: 'U' }) }, { agent: {} }) !== '') problems176.push('私聊时 currentGroupId 应为空');
+    const rh176 = readFileSync(join(ROOT, 'lib/base/tools/read-history.js'), 'utf8');
+    if (!/currentGroupId/.test(rh176)) problems176.push('read_history 没接当前群兜底');
+    const rm176 = readFileSync(join(ROOT, 'lib/base/tools/read-members.js'), 'utf8');
+    if (!/currentGroupId/.test(rm176)) problems176.push('read_members 没接当前群兜底');
+    const ld176 = readFileSync(join(ROOT, 'lib/modules/loader.js'), 'utf8');
+    if (!/currentGroupId:/.test(ld176)) problems176.push('模块工具依赖没有 currentGroupId');
+    // ④ 新用户零配置人格：全新工作区 initBase 自动落 persona-config + 默认角色卡
+    const { mkdtempSync: mkt176, rmSync: rmt176 } = await import('node:fs');
+    const os176 = await import('node:os');
+    const ws176 = mkt176(join(os176.tmpdir(), 'bnn-unified-'));
+    const { initBase: ib176 } = await import(join(ROOT, 'lib/base/index.js'));
+    const quiet176 = { info() {}, warn() {}, error() {}, debug() {} };
+    ib176({ workspace: ws176, logger: quiet176 });
+    const cfg176 = join(ws176, 'Bot', '人格', 'persona-config.json');
+    const card176 = join(ws176, 'Bot', '人格', '角色卡', '爱莉希雅.md');
+    if (!existsSync(cfg176)) problems176.push('全新工作区没有落 persona-config.json');
+    if (!existsSync(card176)) problems176.push('全新工作区没有落默认角色卡');
+    if (existsSync(card176)) {
+      const cardText176 = readFileSync(card176, 'utf8');
+      if (!/## 一、她是谁/.test(cardText176) || !/群友：/.test(cardText176)) problems176.push('默认角色卡是空壳（缺结构或示例）');
+      if (existsSync(join(ws176, 'Bot', '人格', '规则', '00-安全规则.md'))) problems176.push('全新工作区不应再生成手写规则 md');
+    }
+    const ps176 = await import(join(ROOT, 'lib/persona/source.js'));
+    const pt176 = ps176.buildPersonaText({ workspace: '/storage/emulated/0/DSH', persona: '爱莉希雅', scope: 'group' });
+    if (/## 规则层/.test(pt176)) problems176.push('自动生成的门禁文档仍被注入人格段（和门禁摘要重复）');
+    if (!/## 人格层/.test(pt176)) problems176.push('人格卡没注入');
+    rmt176(ws176, { recursive: true, force: true });
+    // ⑤ 人格目录统一：写作规范 + README 提到代码门禁
+    const spec176 = existsSync(join(resolve(ROOT, '..', '..'), 'Bot', '人格', '人格卡写作规范.md'))
+      ? readFileSync(join(resolve(ROOT, '..', '..'), 'Bot', '人格', '人格卡写作规范.md'), 'utf8') : '';
+    if (!/Character Card V2/.test(spec176)) problems176.push('写作规范没写 Character Card V2 字段分工');
+    if (!/两副声音/.test(spec176)) problems176.push('写作规范没统一「两副声音」术语');
+    if (/Layer\s*0\s*[–-]\s*9/.test(spec176.replace(/不再使用[^。]*。/, '')) && /Layer\s*0\s*[–-]\s*9/.test(spec176)) {
+      // 允许在「不再使用 Layer 0–9」说明里出现一次；出现多次视为旧结构残留
+      const times = (spec176.match(/Layer\s*0\s*[–-]\s*9/g) || []).length;
+      if (times > 1) problems176.push('写作规范仍以 Layer 0–9 为主结构');
+    }
+    const card176r = readFileSync(join(resolve(ROOT, '..', '..'), 'Bot', '人格', '角色卡', '爱莉希雅.md'), 'utf8');
+    if (/^# Layer 0/m.test(card176r)) problems176.push('爱莉希雅卡仍是 Layer 0 旧结构');
+    const ex176 = (card176r.match(/^群友：/gm) || []).length;
+    if (ex176 < 30) problems176.push('爱莉希雅卡示例少于 30 条（' + ex176 + '）');
+    if ([...card176r].length > 5200) problems176.push('爱莉希雅卡超过 5200 字上限（' + [...card176r].length + '）');
+    if (problems176.length === 0) pass('rule-codegate', '规则层代码化：手写规则 md 已清（只留生成的门禁文档）+ 出站清洗 + 跨群 group_id 兜底 + 全新工作区默认人格骨架 + 人格卡 v13（' + ex176 + ' 条示例）');
+    else fail('rule-codegate', problems176.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rule-codegate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

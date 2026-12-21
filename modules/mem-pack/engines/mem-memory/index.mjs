@@ -256,19 +256,19 @@ export default {
     /* ── 工具：让模型按关键词读群记忆 ── */
     ctx.tool({
       name: 'read_group_memory',
-      description: '读取某个群的群记忆（群综合卡）。可带 keyword 只看命中的记忆行。只读，不写。',
+      description: '读取某个群的群记忆（群综合卡）。可带 keyword 只看命中的记忆行。只读，不写。group_id 不填则用当前会话所在的群。',
       parameters: {
         type: 'object',
         properties: {
-          group_id: { type: 'string', description: '群 openid' },
+          group_id: { type: 'string', description: '群 openid；不填则用当前会话所在的群' },
           keyword: { type: 'string', description: '只看含这个词的记忆行，可省略' },
         },
-        required: ['group_id'],
       },
-      run: async (args) => {
-        const groupId = String((args && (args.group_id ?? args.groupId)) ?? '').trim();
+      run: async (args, callCtx) => {
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const groupId = String((args && (args.group_id ?? args.groupId)) ?? '').trim() || fromCaller;
         const keyword = String((args && args.keyword) ?? '').trim();
-        if (!groupId) return { ok: false, error: '缺少 group_id' };
+        if (!groupId) return { ok: false, error: '缺少 group_id（当前不在群聊上下文里，请显式给出群 openid）' };
         if (!base || !memoryKinds || !deps) return { ok: false, error: NO_BASE };
         try {
           const picked = pickMemoryLines(groupId, keyword);

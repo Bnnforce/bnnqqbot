@@ -35,3 +35,4 @@ export const diag = (event, data) => {
   try { need('diag')(event, data); } catch { /* 诊断失败不影响业务 */ }
 };
 export const assertId = (...args) => need('valid').assertId(...args);
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

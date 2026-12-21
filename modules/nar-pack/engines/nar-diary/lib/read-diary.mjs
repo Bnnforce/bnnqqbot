@@ -5,7 +5,7 @@
  */
 
 import { readDiary } from './caps.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -15,9 +15,9 @@ import { assertId } from './caps.mjs';
 export function makeReadDiaryTool(deps) {
   return {
     name: 'read_diary',
-    description: '读取某个群的日记。不给日期就返回最近一篇。只读。',
+    description: '读取某个群的日记。不给日期就返回最近一篇。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       date: { type: 'string', description: 'YYYY-MM-DD；不填=最近一篇。' },
     },
     output: {
@@ -39,8 +39,9 @@ export function makeReadDiaryTool(deps) {
         return [{ type: 'text', text: v.date + ' 的日记：\n' + v.text + (v.truncated ? '\n（已截断）' : '') }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      // 跨群隔离：不填 group_id 时用当前会话所在群（模型没有群号）
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = readDiary(deps, groupId, args.date);
       return Promise.resolve({
         found: r.found,

@@ -197,8 +197,9 @@ console.log('== 配置项端到端生效验证（' + new Date().toISOString() + 
   check('replyGate=all 无沉默出口', !/\[\[NOREPLY\]\]/.test(all), all.length + ' B');
   check('replyGate=mention 无沉默出口', !/\[\[NOREPLY\]\]/.test(mention), mention.length + ' B');
   check('replyGate=smart 有沉默出口', /\[\[NOREPLY\]\]/.test(smart) && /什么时候该回复/.test(smart), smart.length + ' B');
+  // 规则层统一后：smart 不再按人格规则分叉（旧 hasPersonaRules=true 输出与 false 完全相同）
   const smartWithRules = buildRulesText('smart', true, undefined);
-  check('smart+人格规则只补哨兵', /\[\[NOREPLY\]\]/.test(smartWithRules) && !/什么时候该回复/.test(smartWithRules), smartWithRules.length + ' B');
+  check('smart 输出与人格规则无关', smartWithRules === smart && /\[\[NOREPLY\]\]/.test(smartWithRules) && /什么时候该回复/.test(smartWithRules), smartWithRules.length + ' B');
 }
 
 // ── ⑩ 追问窗口参数（followupWindowMin / followupMaxTurns）真生效 ──

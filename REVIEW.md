@@ -1,5 +1,13 @@
 # 交付前审查记录
 
+## 3.7.84（2026-12-21）
+
+- 规则 md 代码化：手写规则归档；出站清洗（控制标记/思考块/工具报错/规则外冒/隐私脱敏）；跨群 group_id 兜底（currentGroupId）；smart 回复判定统一（不再依赖人格规则）。
+- 新用户零配置人格：`lib/persona/scaffold.js` 全新工作区自动落 persona-config + 默认角色卡 + README。
+- 人格规范统一（Character Card V2 分工 + 两副声音）；爱莉希雅 v13.0（5108 字/40 示例）；Bot 人格 README 重写；docs/人格卡-写作规范.md。
+- check 176/176（新增 rule-codegate）、quality 18 套件全绿、e2e 36/36、card 21/21。
+- 发布：3.7.84（ship 脚本）。
+
 ## 3.7.83（2026-12-21）
 
 - 面板 Agent 预设字段帮助补内置 qqbot 预设说明；自检断言。

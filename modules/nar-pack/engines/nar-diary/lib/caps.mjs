@@ -25,3 +25,4 @@ export const listDiaryDays = (deps, gid) => need('kinds').diary.listDiaryDays(de
 export const dayKeyOf = (...args) => need('personaMath').dayKeyOf(...args);
 export const callText = (_deps, p) => need('callText')(p);
 export const assertId = (...args) => need('valid').assertId(...args);
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

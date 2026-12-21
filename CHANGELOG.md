@@ -1,3 +1,29 @@
+### 3.7.84 — 规则 md 代码化 + 新用户零配置 + 人格统一规范 + 爱莉希雅 v13.0
+
+主人要求：把规则 md 尽量全部转化为代码门禁，只留工具调用；新用户只需配置人格即可；
+统一人格卡规范（上网对照 Character Card V2 / SillyTavern 规范），并按 `资料/爱莉希雅/` 重写爱莉希雅人格卡。本轮落地：
+
+**① 规则 md → 代码门禁**
+- 手写规则 md（00-安全规则 / 05-人格适配 / 10-群聊规则 / 20-发散思维 / 30-工具能力）归档到 `资料/归档/人格规则-md-20261221/`，规则目录只留自动生成的 `40-门禁规则.md`；
+- 新增**出站清洗** `lib/transport/send-out-sanitize.js`（接在 `send-out.js` 唯一出口）：删废弃控制标记（[RECALL]/[rf:]/[MEDIA:]/[ROUTE]/[QUOTE]）、思考块、工具报错行/异常类行、「本轮异常结束/STREAM_CUT」、规则编号/规则层标题/sytem-reminder 标签；脱敏本机路径、32 位 openid、16+ 位长数字串；清洗后为空 → 整条不发；诊断 `send-out.sanitize`；
+- **跨群隔离**：新增 `lib/base/tools/actor.js` 的 `currentGroupId()`；`read_history`/`read_members`/`read_diary`/`read_chronicle`/`read_group_memory` 等 group 域读工具改为 `group_id` 可省略 → 用调用者所在群（模型不持有群号，不能逼它编）；模块工具依赖注入 `currentGroupId`；
+- 回复判定统一：`buildRulesText('smart')` 不再按 `hasPersonaRules` 分叉（原来靠扫描人格卡里的「该不该开口」判断）；`session-manager` 的 `hasPersonaRules` 固定 false；smart 永远给「什么时候该回复 + 沉默哨兵 + 当前门禁」；
+- `lib/persona/source.js` 跳过自动生成的 `40-门禁规则.md`（不再与 `buildRulesText` 的门禁摘要重复注入）；用户自定义规则 md 仍照常加载；
+
+**② 新用户只需配置人格（零配置脚手架）**
+- 新增 `lib/persona/scaffold.js`：全新工作区首次 `initBase` 自动落下 `Bot/人格/persona-config.json`、`角色卡/爱莉希雅.md`（默认卡不是空壳：身份/内核/矛盾/两副声音/示例/硬边界）、`规则/40-门禁规则.md` 生成、`人格/README.md` 说明；幂等不覆盖已有；失败只记日志；
+- 备份空工作区语义随之变化：全新工作区有默认人格骨架 → 备份应成功且含人格文件（smoke/check 断言已更新）；
+
+**③ 人格规范统一 + 爱莉希雅 v13.0**
+- `Bot/人格/人格卡写作规范.md` 重写为统一规范（8867→10671 字）：什么是/不是人格卡、好卡五特征、Character Card V2 字段与本项目结构对应表、八节推荐结构、篇幅配比、反模式清单、两副声音规范（统一术语，旧称「第二人格」弃用）、验证方法（静态/动态/素材可信度 A-D 级）、参考来源（Character Card V2 spec、SillyTavern Character Design/Personas、Lost in the Middle、Trappu PLists）；新增「与代码门禁的分工」表；
+- `角色卡/爱莉希雅.md` v13.0 重写：5108 字（旧 16129 字），40 条分场景示例（占 50%）、10 条硬边界、3 组反例对照、两副声音 A/B 带触发器、语言指纹保留反直觉数据（～约1%、句号55%/问号22%、……约34%、对不对/不是吗/你看约106次、♪约1.9%）；依据 `资料/爱莉希雅/`（角色理解纯净版、完整一生、剧情背景与人物介绍、角色档案、05_语言风格与台词库）核对，官方留白不补设定；不再用 Layer 0–9；
+- `Bot/人格/README.md` 重写：规则去哪了（代码门禁/出站清洗/跨群隔离/工具描述/人格卡）、新用户零配置说明、切换规则（仅主人）；`docs/人格卡-写作规范.md` 同步进仓库文档；
+
+**④ 自检**
+- 新增 check 176 `rule-codegate`：出站清洗 6 项（标记/思考块/工具报错/脱敏/正常文本不误伤/接线+diag）、规则目录无手写 md、smart 不分叉、currentGroupId 与工具兜底、全新工作区骨架、门禁文档不重复注入、规范含 Character Card V2 与两副声音、卡结构/示例数/字数；
+- 更新 check 44（reply-gate 不再依赖 hasPersonaRules）、108 ⑦（规则目录无手写 md + 规范存在）、77（扫规则目录+角色卡，角色卡不写工具名清单）、136（备份空语义）；smoke/config-behavior/prompt-audit 同步；
+- check **176/176**、quality 18 套件全绿、e2e 36/36、card 21/21、security/smoke/migration/prompt-audit 全过；
+
 ### 3.7.83 — 面板预设字段说明补齐
 
 内置 `qqbot` 预设设为默认后，面板「管理 › 模型与提示词 › Agent 预设」的帮助文案还是通用的一句「新会话使用的 Agent 预设」。
