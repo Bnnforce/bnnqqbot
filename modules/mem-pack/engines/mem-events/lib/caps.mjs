@@ -19,3 +19,5 @@ export const assertId = (...args) => need('valid').assertId(...args);
 export const gateOfDeps = (...args) => need('actor').gateOfDeps(...args);
 export const isOwnerId = (...args) => need('actor').isOwnerId(...args);
 export const resolveRequestedBy = (...args) => need('actor').resolveRequestedBy(...args);
+
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

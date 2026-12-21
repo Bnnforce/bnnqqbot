@@ -16,3 +16,5 @@ export const relationsOf = (deps, gid, uid, limit) => need('kinds').relations.re
 export const scoreOf = (deps, gid, uid) => need('kinds').relations.scoreOf(deps, gid, uid);
 export const readPairing = (deps, gid, date) => need('kinds').relations.readPairing(deps, gid, date);
 export const assertId = (...args) => need('valid').assertId(...args);
+
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

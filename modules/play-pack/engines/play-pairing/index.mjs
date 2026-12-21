@@ -83,13 +83,16 @@ export default {
       description: '帮群友算今日结缘（群内抽一位群友，给缘分档位与判词）。只能在群里用。',
       parameters: {
         user_id: { type: 'string', required: true, description: '发起结缘的群友 OpenID' },
-        group_id: { type: 'string', required: true, description: '群 OpenID' },
+        group_id: { type: 'string', description: '群 OpenID；不填用当前会话所在的群' },
       },
       // gate: 'play' 由模块工具包装器统一按真实调用者判定（只能给自己玩）
       gate: 'play',
-      async run({ user_id, group_id }) {
-        if (!user_id || !group_id) return { ok: false, error: '缺少 user_id 或 group_id' };
-        const text = await once({ userId: String(user_id), groupId: String(group_id) });
+      async run({ user_id, group_id }, callCtx) {
+        // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const gid = String(group_id ?? '').trim() || fromCaller;
+        if (!user_id || !gid) return { ok: false, error: '缺少 user_id 或 group_id（当前不在群聊上下文里，请显式给出群 openid）' };
+        const text = await once({ userId: String(user_id), groupId: String(gid) });
         return { ok: true, text };
       },
     });

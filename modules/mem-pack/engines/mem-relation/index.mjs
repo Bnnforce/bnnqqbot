@@ -174,12 +174,14 @@ export default {
       name: 'read_group_relation',
       description: '读取群内某人的关系档案（亲密度、互动次数、张力），或列出本群最亲近的几对。',
       parameters: {
-        group_id: { type: 'string', required: true, description: '群 OpenID' },
+        group_id: { type: 'string', description: '群 OpenID；不填用当前会话所在的群' },
         user_id: { type: 'string', description: '要查的人的 OpenID；不填则返回本群最亲近的几对' },
       },
-      async run({ group_id, user_id }) {
-        const groupId = String(group_id ?? '');
-        if (!groupId) return { ok: false, error: '缺少 group_id' };
+      async run({ group_id, user_id }, callCtx) {
+        // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const groupId = String(group_id ?? '').trim() || fromCaller;
+        if (!groupId) return { ok: false, error: '缺少 group_id（当前不在群聊上下文里，请显式给出群 openid）' };
         if (user_id) {
           const rows = R.relationsOf(ctx.base.deps, groupId, String(user_id), 5);
           return { ok: true, user_id: String(user_id), items: rows ?? [] };

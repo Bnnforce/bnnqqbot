@@ -8057,6 +8057,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ④ 新用户零配置人格：全新工作区 initBase 自动落 persona-config + 默认角色卡
     const { mkdtempSync: mkt176, rmSync: rmt176 } = await import('node:fs');
     const os176 = await import('node:os');
+    const { readdirSync: rd176, statSync: st176 } = await import('node:fs');
     const ws176 = mkt176(join(os176.tmpdir(), 'bnn-unified-'));
     const { initBase: ib176 } = await import(join(ROOT, 'lib/base/index.js'));
     const quiet176 = { info() {}, warn() {}, error() {}, debug() {} };
@@ -8103,6 +8104,35 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         if (!/她的轻是盔甲|一句话/.test(compact176)) problems176.push('compact 缺一句话定调');
         if (/这一面 另一面/.test(compact176)) problems176.push('compact 带出表格表头噪声');
       }
+    }
+    // ⑦ 群号兜底全覆盖：任何群域工具都不再强制 group_id（模型拿不到群号）；base.deps 带 currentGroupId
+    {
+      const reqTools = [];
+      const scan = (root) => {
+        const walk = (dir) => {
+          let names = [];
+          try { names = rd176(dir); } catch { return; }
+          for (const n of names) {
+            const full = join(dir, n);
+            let st; try { st = st176(full); } catch { continue; }
+            if (st.isDirectory()) { walk(full); continue; }
+            if (!/\.(js|mjs)$/.test(n)) continue;
+            const src = readFileSync(full, 'utf8');
+            if (/group_id:\s*\{[^}]*required:\s*true/.test(src)) reqTools.push(full.replace(ROOT + '/', ''));
+            if (/required:\s*\[[^\]]*'group_id'/.test(src)) reqTools.push(full.replace(ROOT + '/', ''));
+          }
+        };
+        walk(root);
+      };
+      scan(join(ROOT, 'lib/base/tools'));
+      scan(join(ROOT, 'modules'));
+      if (reqTools.length > 0) problems176.push('仍有工具强制 group_id：' + reqTools.slice(0, 3).join(', '));
+      const ws176b = mkt176(join(os176.tmpdir(), 'bnn-gid-'));
+      const { initBase: ib176b } = await import(join(ROOT, 'lib/base/index.js'));
+      const b176b = ib176b({ workspace: ws176b, logger: quiet176 });
+      if (typeof b176b.deps.currentGroupId !== 'function') problems176.push('base.deps 缺 currentGroupId（模块工具无法兜底群号）');
+      if (typeof b176b.deps.getCaller !== 'function') problems176.push('base.deps 缺 getCaller');
+      rmt176(ws176b, { recursive: true, force: true });
     }
     if (problems176.length === 0) pass('rule-codegate', '规则层代码化：手写规则 md 已清（只留生成的门禁文档）+ 出站清洗 + 跨群 group_id 兜底 + 全新工作区默认人格骨架 + 人格卡 v13（' + ex176 + ' 条示例）');
     else fail('rule-codegate', problems176.slice(0, 3).join(' | '));

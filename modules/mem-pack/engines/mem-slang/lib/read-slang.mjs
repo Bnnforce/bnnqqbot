@@ -5,7 +5,7 @@
  */
 
 import { readSlang, readCandidates } from './slang.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -15,9 +15,9 @@ import { assertId } from './caps.mjs';
 export function makeReadSlangTool(deps) {
   return {
     name: 'read_slang',
-    description: '读取某个群的群内黑话本：已确认的词与释义（会注入上下文的那份），以及待确认候选数。只读。',
+    description: '读取某个群的群内黑话本：已确认的词与释义（会注入上下文的那份），以及待确认候选数。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       limit: { type: 'integer', description: '最多几条，默认 20，上限 40。' },
     },
     output: {
@@ -47,8 +47,8 @@ export function makeReadSlangTool(deps) {
         return [{ type: 'text', text: '黑话（' + value.total + '，候选 ' + value.candidates + '）\n' + lines.join('\n') }];
       },
     },
-    execute(args) {
-      const gid = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const gid = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const limit = Math.min(40, Math.max(1, Number(args.limit) || 20));
       const r = readSlang(deps, gid);
       const c = readCandidates(deps, gid);

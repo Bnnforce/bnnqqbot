@@ -3,14 +3,14 @@
  *
  * @module dsh-bnnqqbot/tools/read-events
  */
-import { listGroupEvents, assertId } from './caps.mjs';
+import { listGroupEvents, assertId, currentGroupIdOf } from './caps.mjs';
 
 export function makeReadEventsTool(deps) {
   return {
     name: 'read_events',
     description: '读群里发生过的人生事件（考试、生病、换工作、旅行等）。可按状态筛。只读。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       status: { type: 'string', description: '只看某种状态：open（未结）、done（已结）、expired（过期）。不填看全部。' },
       limit: { type: 'integer', description: '最多返回几条，默认 20，上限 100。' },
     },
@@ -39,8 +39,8 @@ export function makeReadEventsTool(deps) {
         return [{ type: 'text', text: lines.join('\n') }];
       },
     },
-    execute(args) {
-      const gid = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const gid = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const limit = Math.min(100, Math.max(1, Number(args.limit) || 20));
       const list = listGroupEvents(deps, gid, { status: args.status ? String(args.status) : '', limit });
       return {

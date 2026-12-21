@@ -15,3 +15,5 @@ export const listHistoryDays = (deps, gid) => need('kinds').history.listHistoryD
 export const readHistory = (deps, gid, day, opts) => need('kinds').history.readHistory(deps, gid, day, opts);
 export const dayKeyOf = (...args) => need('personaMath').dayKeyOf(...args);
 export const assertId = (...args) => need('valid').assertId(...args);
+
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

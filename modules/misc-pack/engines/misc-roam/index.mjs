@@ -414,9 +414,9 @@ export default {
     /* ── 工具：read_roam（她的漫游足迹，只读；旧工具名保持不变） ── */
     ctx.tool({
       name: 'read_roam',
-      description: '读机器人的漫游记录：她看过哪些视频、最后看的是哪个、今天主动说过几次话。只读。',
+      description: '读机器人的漫游记录：她看过哪些视频、最后看的是哪个、今天主动说过几次话。只读。group_id 不填则用当前会话所在的群。',
       parameters: {
-        group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+        group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
         limit: { type: 'integer', description: '最多返回几个看过的视频，默认 20，上限 100。' },
       },
       output: {
@@ -428,8 +428,10 @@ export default {
           return [{ type: 'text', text: lines.join('\n') }];
         },
       },
-      run: async (args) => {
-        const gid = String(args?.group_id ?? '').trim();
+      run: async (args, callCtx) => {
+        // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const gid = String(args?.group_id ?? '').trim() || fromCaller;
         if (!/^[0-9A-Fa-f]{8,64}$/.test(gid)) return { found: false, error: 'group_id 不合法', note: 'group_id 不合法' };
         const limit = Math.min(100, Math.max(1, Number(args?.limit) || 20));
         let roam = null;

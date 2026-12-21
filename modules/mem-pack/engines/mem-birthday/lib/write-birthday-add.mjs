@@ -8,7 +8,7 @@
  */
 
 import {
-  addBirthday, getEntry, canWrite, denyMessage, assertId,
+  addBirthday, getEntry, canWrite, denyMessage, assertId, currentGroupIdOf,
   ownerIdsOf, rulesOf, resolveRequestedBy,
 } from './caps.mjs';
 
@@ -22,7 +22,7 @@ export function makeWriteBirthdayAddTool(deps) {
     name: 'write_birthday_add',
     description: '给某个群的生日档加一条记录。写之前先确认这个人的生日，别猜。同名同日已存在会报错不覆盖。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       name: { type: 'string', required: true, description: '这个人的名字（用于文件名，≤40 字，不含路径分隔符）。' },
       month: { type: 'integer', required: true, description: '月 1-12。' },
       day: { type: 'integer', required: true, description: '日 1-31。' },
@@ -58,7 +58,7 @@ export function makeWriteBirthdayAddTool(deps) {
       if (!verdict.allowed) return { ok: false, file: '', line: '', error: denyMessage(verdict) };
 
       const r = await addBirthday(deps, {
-        groupId: args.group_id,
+        groupId: assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id'),
         name: args.name,
         month: args.month,
         day: args.day,

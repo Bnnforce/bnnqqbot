@@ -3,7 +3,7 @@
  *
  * @module dsh-bnnqqbot/tools/write-event
  */
-import { appendEvent, assertId, gateOfDeps, isOwnerId, resolveRequestedBy } from './caps.mjs';
+import { appendEvent, assertId, gateOfDeps, isOwnerId, resolveRequestedBy, currentGroupIdOf } from './caps.mjs';
 
 export function makeWriteEventTool(deps) {
   return {
@@ -11,7 +11,7 @@ export function makeWriteEventTool(deps) {
     description: '记录一条群里的人生事件（如「某人要去考试」）。只记确有其事的事，不要编。仅主人可用。',
     parameters: {
       user_id: { type: 'string', required: true, description: '当事人 openid。' },
-      group_id: { type: 'string', required: true, description: '群 openid。' },
+      group_id: { type: 'string', description: '群 openid；不填用当前会话所在的群。' },
       summary: { type: 'string', required: true, description: '一句话摘要，最多 200 字。' },
       type: { type: 'string', description: '类型标签，如 exam / sick / job / travel / note。不填默认 note。' },
       keywords: { type: 'array', items: { type: 'string' }, description: '关键词，便于以后检索。' },
@@ -32,7 +32,7 @@ export function makeWriteEventTool(deps) {
     },
     async execute(args, exec) {
       const uid = assertId(args.user_id, 'user_id');
-      const gid = assertId(args.group_id, 'group_id');
+      const gid = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const summary = String(args.summary || '').trim();
       if (!summary) return { ok: false, error: '摘要不能为空' };
       // 门禁：events 是 system 类数据（程序维护）；模型要写必须主人发起。

@@ -27,3 +27,5 @@ export const denyMessage = (...args) => need('dataPolicy').denyMessage(...args);
 export const ownerIdsOf = (...args) => need('actor').ownerIdsOf(...args);
 export const rulesOf = (...args) => need('actor').rulesOf(...args);
 export const resolveRequestedBy = (...args) => need('actor').resolveRequestedBy(...args);
+
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

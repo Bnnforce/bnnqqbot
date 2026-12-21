@@ -175,15 +175,17 @@ export default {
       parameters: {
         type: 'object',
         properties: {
-          group_id: { type: 'string', description: '群 openid' },
+          group_id: { type: 'string', description: '群 openid；不填用当前会话所在的群' },
           user_id: { type: 'string', description: '群友 openid' },
         },
-        required: ['group_id', 'user_id'],
+        required: ['user_id'],
       },
-      run: async (args) => {
-        const groupKey = String(args?.group_id ?? '');
+      run: async (args, callCtx) => {
+        // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const groupKey = String(args?.group_id ?? '').trim() || fromCaller;
         const userKey = String(args?.user_id ?? '');
-        if (!groupKey || !userKey) return { ok: false, error: '缺少 group_id 或 user_id' };
+        if (!groupKey || !userKey) return { ok: false, error: '缺少 group_id 或 user_id（当前不在群聊上下文里，请显式给出群 openid）' };
         const today = dayKey();
         const mine = load(groupKey)[userKey] ?? { lastDay: '', streak: 0, totalDays: 0 };
         return {

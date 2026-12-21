@@ -8,7 +8,7 @@
  */
 
 import {
-  birthdayFileName, removeBirthday, getEntry, canWrite, denyMessage, assertId,
+  birthdayFileName, removeBirthday, getEntry, canWrite, denyMessage, assertId, currentGroupIdOf,
   ownerIdsOf, rulesOf, resolveRequestedBy,
 } from './caps.mjs';
 
@@ -22,7 +22,7 @@ export function makeWriteBirthdayRemoveTool(deps) {
     name: 'write_birthday_remove',
     description: '从生日档删掉一条记录。不真删，会移到归档目录，可以恢复。同一天可能有多个人，必须给名字。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       name: { type: 'string', required: true, description: '要删的那个人的名字（要和文件名里的一致）。' },
       month: { type: 'integer', required: true, description: '月 1-12。' },
       day: { type: 'integer', required: true, description: '日 1-31。' },
@@ -62,7 +62,7 @@ export function makeWriteBirthdayRemoveTool(deps) {
       } catch (e) {
         return { ok: false, archivedTo: '', error: e instanceof Error ? e.message : String(e) };
       }
-      const r = await removeBirthday(deps, { groupId: args.group_id, fileName });
+      const r = await removeBirthday(deps, { groupId: assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id'), fileName });
       return r.ok ? { ok: true, archivedTo: r.archivedTo } : { ok: false, archivedTo: '', error: r.error };
     },
   };

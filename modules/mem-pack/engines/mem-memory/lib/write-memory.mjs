@@ -7,7 +7,7 @@
  */
 
 import {
-  appendMemory, toMemoryLine, getEntry, canWrite, denyMessage, assertId, assertText,
+  appendMemory, toMemoryLine, getEntry, canWrite, denyMessage, assertId, assertText, currentGroupIdOf,
   ownerIdsOf, rulesOf, resolveRequestedBy,
 } from './caps.mjs';
 
@@ -21,9 +21,9 @@ const MAX_LINE = 500;
 export function makeWriteMemoryTool(deps) {
   return {
     name: 'write_memory',
-    description: '往某个群的群记忆末尾追加一条记忆（带日期）。只追加，不覆盖不删除。写之前先想清楚这条值不值得长期记住。',
+    description: '往某个群的群记忆末尾追加一条记忆（带日期）。只追加，不覆盖不删除。写之前先想清楚这条值不值得长期记住。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       text: { type: 'string', required: true, description: '要记住的这一条，一句话，最多 500 字。' },
       requested_by: { type: 'string', required: true, description: '发起人 openid（谁让你记的）。权限按注册表的 writable 判定，不要编。' },
     },
@@ -45,7 +45,8 @@ export function makeWriteMemoryTool(deps) {
       }],
     },
     async execute(args, exec) {
-      const groupId = assertId(args.group_id, 'group_id');
+      // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       // 真实发起人：会话记录里的发送者优先（模型传的 requested_by 不可信）
       const requestedBy = assertId(resolveRequestedBy(deps, exec, args), 'requested_by');
       const raw = assertText(args.text, 'text', MAX_LINE * 2);

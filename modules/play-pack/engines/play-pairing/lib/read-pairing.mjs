@@ -4,7 +4,7 @@
  * @module dsh-bnnbot/tools/read-pairing
  */
 
-import { readPairing, assertId } from './caps.mjs';
+import { readPairing, assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -14,9 +14,9 @@ import { readPairing, assertId } from './caps.mjs';
 export function makeReadPairingTool(deps) {
   return {
     name: 'read_pairing',
-    description: '读取某个群某天的结缘结果（谁和谁、缘分分、档位、判词）。只读。',
+    description: '读取某个群某天的结缘结果（谁和谁、缘分分、档位、判词）。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid。' },
+      group_id: { type: 'string', description: '群 openid；不填用当前会话所在的群。' },
       date: { type: 'string', description: 'YYYY-MM-DD；不填=最近一天。' },
     },
     output: {
@@ -52,8 +52,8 @@ export function makeReadPairingTool(deps) {
         return [{ type: 'text', text: v.date + ' 结缘 ' + v.items.length + ' 对：' + body }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = readPairing(deps, groupId, args.date);
       return Promise.resolve({
         found: r.found,

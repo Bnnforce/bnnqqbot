@@ -5,7 +5,7 @@
  */
 
 import { buildMemoir } from './memoir.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -15,9 +15,9 @@ import { assertId } from './caps.mjs';
 export function makeReadMemoirTool(deps) {
   return {
     name: 'read_memoir',
-    description: '生成一段「群回忆录」：按最近 N 天的群消息，让她用一段话讲这个群发生了什么。只读，不写盘。',
+    description: '生成一段「群回忆录」：按最近 N 天的群消息，让她用一段话讲这个群发生了什么。只读，不写盘。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       days: { type: 'integer', description: '回看天数，默认 7，上限 60。' },
     },
     output: {
@@ -38,8 +38,8 @@ export function makeReadMemoirTool(deps) {
         return [{ type: 'text', text: value.text }];
       },
     },
-    async execute(args) {
-      const gid = assertId(args.group_id, 'group_id');
+    async execute(args, exec) {
+      const gid = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = await buildMemoir(deps, { groupId: gid, days: args.days });
       if (!r.ok) return { ok: false, error: r.error };
       return {

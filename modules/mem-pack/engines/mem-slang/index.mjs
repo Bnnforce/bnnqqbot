@@ -213,13 +213,14 @@ export default {
       parameters: {
         type: 'object',
         properties: {
-          group_id: { type: 'string', description: '群 openid' },
+          group_id: { type: 'string', description: '群 openid；不填用当前会话所在的群' },
         },
-        required: ['group_id'],
       },
-      run: async (args) => {
-        const groupId = String((args && (args.group_id ?? args.groupId)) ?? '').trim();
-        if (!groupId) return { ok: false, error: '缺少 group_id' };
+      run: async (args, callCtx) => {
+        // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const groupId = String((args && (args.group_id ?? args.groupId)) ?? '').trim() || fromCaller;
+        if (!groupId) return { ok: false, error: '缺少 group_id（当前不在群聊上下文里，请显式给出群 openid）' };
         if (!base || !slangDomain || !deps) return { ok: false, error: NO_BASE };
         try {
           const r = slangDomain.readSlang(deps, groupId);

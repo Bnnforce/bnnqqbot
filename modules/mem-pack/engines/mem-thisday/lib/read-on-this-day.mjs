@@ -5,7 +5,7 @@
  */
 
 import { onThisDay } from './on-this-day.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -17,7 +17,7 @@ export function makeReadOnThisDayTool(deps) {
     name: 'read_on_this_day',
     description: '去年今天：从长期存档里翻出同一个「月-日」的历史消息（只给内容与昵称，不给 openid）。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       limit: { type: 'integer', description: '最多几条，默认 20，上限 50。' },
     },
     output: {
@@ -40,8 +40,8 @@ export function makeReadOnThisDayTool(deps) {
         return [{ type: 'text', text: '去年今天（' + value.dates.length + ' 天有记录）\n' + lines.join('\n') }];
       },
     },
-    execute(args) {
-      const gid = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const gid = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       return onThisDay(deps, { groupId: gid, limit: args.limit });
     },
   };

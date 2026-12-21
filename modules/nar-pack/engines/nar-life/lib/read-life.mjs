@@ -5,7 +5,7 @@
  */
 
 import { readLife } from './caps.mjs';
-import { assertId } from './caps.mjs';
+import { assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -15,9 +15,9 @@ import { assertId } from './caps.mjs';
 export function makeReadLifeTool(deps) {
   return {
     name: 'read_life',
-    description: '读取某个群最近的生活流（她今天做了什么、状态如何）。只读。',
+    description: '读取某个群最近的生活流（她今天做了什么、状态如何）。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       limit: { type: 'integer', description: '最多几条，默认 15，上限 40。' },
     },
     output: {
@@ -49,8 +49,8 @@ export function makeReadLifeTool(deps) {
         return [{ type: 'text', text: '今天 ' + v.count + ' 条生活记录：\n' + body }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = readLife(deps, groupId, args.limit);
       return Promise.resolve({
         found: r.found,

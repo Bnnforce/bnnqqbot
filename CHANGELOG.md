@@ -1,3 +1,25 @@
+### 3.7.88 — 群域工具群号兜底全覆盖 + 门禁文档补全代码强制点
+
+上轮给 `read_history`/`read_members`/`read_diary` 等加了「不填 group_id = 当前群」，但还有一批群域工具仍强制 `group_id`
+（`read_memory`/`write_memory`/`read_group_memory`/`read_group_slang`/`read_birthday`/`write_birthday_*`/`read_relation`/`read_group_relation`/
+`read_events`/`write_event`/`read_on_this_day`/`read_memoir`/`read_life`/`read_pairing`/`play_pairing`/`checkin_status`/`read_roam`）。
+模型上下文里不持有群号 → 只能猜/编。本轮把**所有群域工具**统一成「不填 = 调用者所在群」：
+
+- `base.deps` 补 `getCaller` / `isOwner` / `canManage` / `currentGroupId`（模块工具用 `{...base.deps}` 构造 toolDeps，之前缺这些能力）；
+- 模块工具 run 第二参 `callCtx.caller` 直接拿当前群；各模块 caps 增 `currentGroupIdOf(deps, exec)`；
+- 覆盖：mem-memory(read/write)、mem-slang(read_group_slang/read_slang)、mem-birthday(read/write add/remove)、mem-relation(read_group_relation/read_relation)、
+  mem-events(read_events/write_event)、mem-thisday(read_on_this_day)、nar-memoir、nar-life、play-pairing(read_pairing/play_pairing)、play-checkin(checkin_status)、misc-roam(read_roam)；
+- 所有群域工具的参数说明统一为「不填用当前会话所在的群」；私聊/系统回合没有群 → 明确报「当前不在群聊上下文里，请显式给出群 openid」；
+- check 176 新增断言：扫描 `lib/base/tools` + `modules`，**任何工具都不得再强制 `group_id`**；`base.deps` 必须带 `currentGroupId`/`getCaller`；
+- 门禁文档「代码强制点」补全：回复判定统一、出站清洗、跨群隔离、防注入（`40-门禁规则.md` + `docs/门禁规则.md` 重新生成）。
+
+验证：check 176/176、e2e 38/38、security/smoke/migration/config-behavior/prompt-audit 全过、card 21/21。
+
+### 3.7.87 — 同 3.7.86（发版顺延）
+
+首次发版（3.7.86）在质量报告校验处失败：上一轮残留的 `docs/质量报告.md` 仍记录失败套件，被自检拦下；
+重新生成质量报告后再次发版，版本号按 patch 顺延为 **3.7.87**，内容与 3.7.86 一致（compact 身份提醒适配 v13 + 6 项断言 + 规范同步）。
+
 ### 3.7.86 — 人格卡 v13 的压缩版身份提醒修复（长对话切 compact）
 
 人格卡 v13 换成八节结构后，`lib/base/overlay/compact.mjs`（`personaCompactAfter` 到阈值后注入 ≤1500 字身份提醒）

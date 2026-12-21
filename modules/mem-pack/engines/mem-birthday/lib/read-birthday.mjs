@@ -6,7 +6,7 @@
  * @module dsh-bnnbot/tools/read-birthday
  */
 
-import { listBirthdaysDetailed, assertId } from './caps.mjs';
+import { listBirthdaysDetailed, assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -16,9 +16,9 @@ import { listBirthdaysDetailed, assertId } from './caps.mjs';
 export function makeReadBirthdayTool(deps) {
   return {
     name: 'read_birthday',
-    description: '读取某个群的生日档，按日期排序。可以按月份筛，也可以按群友筛。只读。',
+    description: '读取某个群的生日档，按日期排序。可以按月份筛，也可以按群友筛。只读。group_id 不填则用当前会话所在的群。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       month: { type: 'integer', description: '只取这个月（1-12）。不填=全年。' },
       limit: { type: 'integer', description: '最多返回几条，默认 40，上限 200。' },
     },
@@ -52,8 +52,8 @@ export function makeReadBirthdayTool(deps) {
         return [{ type: 'text', text: head + body }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const all = listBirthdaysDetailed(deps, groupId);
       const month = Number.isFinite(Number(args.month)) && Number(args.month) > 0 ? Number(args.month) : 0;
       const limit = Math.min(Math.max(Number(args.limit) || 40, 1), 200);

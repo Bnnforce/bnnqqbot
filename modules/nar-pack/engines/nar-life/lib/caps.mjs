@@ -64,3 +64,5 @@ export const diag = (event, data) => {
 
 export const readLife = (deps, gid, limit) => need('kinds').life.readLife(deps, gid, limit);
 export const assertId = (...args) => need('valid').assertId(...args);
+
+export const currentGroupIdOf = (deps, exec) => { try { return (deps && typeof deps.currentGroupId === 'function' ? deps.currentGroupId(exec && exec.agent) : '') || ''; } catch { return ''; } };

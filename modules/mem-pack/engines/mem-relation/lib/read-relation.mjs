@@ -4,7 +4,7 @@
  * @module dsh-bnnbot/tools/read-relation
  */
 
-import { relationsOf, readInteractions, scoreOf, assertId } from './caps.mjs';
+import { relationsOf, readInteractions, scoreOf, assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -16,7 +16,7 @@ export function makeReadRelationTool(deps) {
     name: 'read_relation',
     description: '读取某个群友的关系：关系分与等级（L0-L3）、临时态度、消息数，以及和其他人的互动亲密度。只读。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid。' },
+      group_id: { type: 'string', description: '群 openid；不填用当前会话所在的群。' },
       user_id: { type: 'string', required: true, description: '要查的人 openid。' },
       limit: { type: 'integer', description: '最多几条，默认 10，上限 30。' },
     },
@@ -58,8 +58,8 @@ export function makeReadRelationTool(deps) {
         return [{ type: 'text', text: (head ? head + '。' : '') + '互动（表内 ' + v.tableSize + ' 条）：' + body }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const userId = assertId(args.user_id, 'user_id');
       const table = readInteractions(deps, groupId);
       const items = relationsOf(deps, groupId, userId, args.limit);

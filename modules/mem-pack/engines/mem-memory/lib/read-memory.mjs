@@ -4,7 +4,7 @@
  * @module dsh-bnnbot/tools/read-memory
  */
 
-import { readMemory, assertId } from './caps.mjs';
+import { readMemory, assertId, currentGroupIdOf } from './caps.mjs';
 
 /**
  * 造工具。
@@ -16,7 +16,7 @@ export function makeReadMemoryTool(deps) {
     name: 'read_memory',
     description: '读取某个群的群记忆（群综合卡 + 成员数）。只读，不写。要记东西用 write_memory。',
     parameters: {
-      group_id: { type: 'string', required: true, description: '群 openid（32 位十六进制）。' },
+      group_id: { type: 'string', description: '群 openid（32 位十六进制）；不填用当前会话所在的群。' },
       max_chars: { type: 'integer', description: '最多返回多少字，默认 3000，上限 6000。' },
     },
     output: {
@@ -38,8 +38,9 @@ export function makeReadMemoryTool(deps) {
         return [{ type: 'text', text: v.text + tail + (v.truncated ? '\n（已截断）' : '') }];
       },
     },
-    execute(args) {
-      const groupId = assertId(args.group_id, 'group_id');
+    execute(args, exec) {
+      // 跨群隔离：不填 group_id 时用当前会话所在群（模型不持有群号）
+      const groupId = assertId(String(args.group_id ?? '').trim() || currentGroupIdOf(deps, exec), 'group_id');
       const r = readMemory(deps, groupId, args.max_chars);
       return Promise.resolve({
         found: r.found,
