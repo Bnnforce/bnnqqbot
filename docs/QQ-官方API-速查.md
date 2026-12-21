@@ -320,4 +320,4 @@ cat $SDK/dist/protocol/api/routes.js        # 所有路径
 sed -n '100,160p' $SDK/dist/protocol/api/messages.js   # 请求体与 msg_type
 ```
 
-改完记得跑 `node scripts/check.mjs`（全量断言，当前 182 项）。
+改完记得跑 `node scripts/check.mjs`（全量断言，当前 183 项）。

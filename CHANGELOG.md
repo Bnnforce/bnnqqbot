@@ -1,3 +1,17 @@
+### 3.7.96 — 面板组件最小渲染自检（client-render）+ 客户端渲染回归加锁
+
+3.7.94 白屏事故（`playMsg` 未声明 → `main` 槽位 ReferenceError）的教训：语法检查、作用域扫描之外，
+还缺一道「真的把组件渲染一遍」的运行时冒烟。本轮补上：
+
+- 新增 `scripts/client-render-check.mjs`：最小 react mock + 最小 ctx mock 加载 `lib/client.js`，
+  注册全部席位（settings.section / settings.section.icon / tab / sidebar.right.pane.tab / main / plugins.detail.actions / sidebar.panellist），
+  逐个递归渲染并跑 effect，捕获运行时异常；支持 `BNN_CLIENT_JS` 覆盖；
+- 新增 check 183 `client-render`：脚本必须通过 + 行为验证（注入 `void __bnn_render_probe__` 必须渲染失败）；
+- 实测：3.7.94 坏 client 渲染 `settings.section:qqbot` / `main:bnnqqbot` 均报 `playMsg is not defined`；修复后 6 个组件全部通过；
+- 文档自检数 182 → 183；`package.json` 加 `client-render` 脚本。
+
+验证：check **183/183**、e2e 38/38。
+
 ### 3.7.95 — 修 3.7.94 面板白屏（playMsg/playCopied/copyPlayCmd 未声明）+ client-scope 自检防回归
 
 3.7.94 的玩法页改造把 `playCopied` / `playMsg` / `copyPlayCmd` 写进了 JSX，却忘了在 `BnnSection` 里声明 state/函数。

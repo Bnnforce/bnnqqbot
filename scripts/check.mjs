@@ -8456,6 +8456,52 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('client-scope', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 183. 面板组件最小渲染冒烟（防 ReferenceError/运行时白屏） ── */
+{
+  try {
+    const problems183 = [];
+    const p183 = join(ROOT, 'scripts/client-render-check.mjs');
+    if (!existsSync(p183)) problems183.push('缺 scripts/client-render-check.mjs');
+    else {
+      const { spawnSync: sp183 } = await import('node:child_process');
+      const NODE_BIN183 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+      const run183 = sp183(NODE_BIN183, [p183], { stdio: 'pipe', timeout: 60000 });
+      const out183 = String(run183.stdout || '') + String(run183.stderr || '');
+      if (run183.status !== 0) {
+        const line = out183.split('\n').filter((l) => l.includes('✗')).slice(0, 3).join(' | ');
+        problems183.push('面板组件渲染失败（真机会白屏/缺块）：' + (line || out183.slice(-120)));
+      } else if (!/面板组件全部渲染通过/.test(out183)) {
+        problems183.push('client-render 输出不对：' + out183.slice(-100));
+      }
+    }
+    // 行为验证：脚本要能抓出「未声明标识符」导致的渲染异常
+    {
+      const { readFileSync: rf183, writeFileSync: wf183, mkdtempSync: mk183, rmSync: rm183 } = await import('node:fs');
+      const os183 = await import('node:os');
+      const tmp183 = mk183(join(os183.tmpdir(), 'bnn-render-'));
+      const src183 = rf183(join(ROOT, 'lib', 'client.js'), 'utf8');
+      const broken183 = src183.replace('function apply(ctx) {', 'function apply(ctx) {\n\t\t\tvoid __bnn_render_probe__;');
+      if (broken183 === src183) problems183.push('client-render 行为验证注入失败（找不到 function apply）');
+      else {
+        wf183(join(tmp183, 'client.js'), broken183, 'utf8');
+        const { spawnSync: sp183b } = await import('node:child_process');
+        const run183b = sp183b(process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath), [p183], {
+          stdio: 'pipe', timeout: 60000,
+          env: { ...process.env, BNN_CLIENT_JS: join(tmp183, 'client.js') },
+        });
+        const out183b = String(run183b.stdout || '') + String(run183b.stderr || '');
+        if (run183b.status !== 1 || !/__bnn_render_probe__/.test(out183b)) {
+          problems183.push('client-render 没抓出注入的未声明引用（status=' + run183b.status + '）');
+        }
+      }
+      rm183(tmp183, { recursive: true, force: true });
+    }
+    if (problems183.length === 0) pass('client-render', '面板组件最小渲染通过（未声明引用注入会被抓出；3.7.94 playMsg 白屏已加锁）');
+    else fail('client-render', problems183.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('client-render', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;

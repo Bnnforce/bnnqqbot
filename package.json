@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.95",
+  "version": "3.7.96",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -96,7 +96,8 @@
     "rpc-retry": "node scripts/rpc-retry-test.mjs",
     "panel-e2e": "node scripts/panel-e2e.mjs",
     "config-matrix": "node scripts/config-matrix.mjs",
-    "client-scope": "node scripts/client-scope-check.mjs"
+    "client-scope": "node scripts/client-scope-check.mjs",
+    "client-render": "node scripts/client-render-check.mjs"
   },
   "repository": {
     "type": "git",
