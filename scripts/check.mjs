@@ -8080,16 +8080,30 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       ? readFileSync(join(resolve(ROOT, '..', '..'), 'Bot', '人格', '人格卡写作规范.md'), 'utf8') : '';
     if (!/Character Card V2/.test(spec176)) problems176.push('写作规范没写 Character Card V2 字段分工');
     if (!/两副声音/.test(spec176)) problems176.push('写作规范没统一「两副声音」术语');
-    if (/Layer\s*0\s*[–-]\s*9/.test(spec176.replace(/不再使用[^。]*。/, '')) && /Layer\s*0\s*[–-]\s*9/.test(spec176)) {
-      // 允许在「不再使用 Layer 0–9」说明里出现一次；出现多次视为旧结构残留
-      const times = (spec176.match(/Layer\s*0\s*[–-]\s*9/g) || []).length;
-      if (times > 1) problems176.push('写作规范仍以 Layer 0–9 为主结构');
+    // 「Layer 0–9」只允许出现在「不再使用/旧结构」的说明里；作为结构模板出现视为旧规范残留
+    for (const mm of spec176.matchAll(/Layer\s*0\s*[–-]\s*9/g)) {
+      const ctx176 = spec176.slice(Math.max(0, mm.index - 40), mm.index + 30);
+      if (!/不再使用|旧|历史|弃用|作废/.test(ctx176)) { problems176.push('写作规范仍以 Layer 0–9 为主结构'); break; }
     }
     const card176r = readFileSync(join(resolve(ROOT, '..', '..'), 'Bot', '人格', '角色卡', '爱莉希雅.md'), 'utf8');
     if (/^# Layer 0/m.test(card176r)) problems176.push('爱莉希雅卡仍是 Layer 0 旧结构');
     const ex176 = (card176r.match(/^群友：/gm) || []).length;
     if (ex176 < 30) problems176.push('爱莉希雅卡示例少于 30 条（' + ex176 + '）');
     if ([...card176r].length > 5200) problems176.push('爱莉希雅卡超过 5200 字上限（' + [...card176r].length + '）');
+    // ⑥ 压缩版身份提醒（长对话切 compact）能从 v13 卡正确提取
+    {
+      const cm176 = await import(join(ROOT, 'lib/base/overlay/compact.mjs'));
+      const compact176 = cm176.buildCompactOverlay(card176r, '爱莉希雅');
+      if (!compact176) problems176.push('compact 提取为空（长对话会回退完整卡）');
+      else {
+        if ([...compact176].length > 1500) problems176.push('compact 超过 1500 字');
+        if (!/两副声音/.test(compact176)) problems176.push('compact 缺两副声音');
+        if (!/禁语\/不做|硬边界/.test(compact176) && !/不自称头衔/.test(compact176)) problems176.push('compact 缺硬边界/禁语');
+        if (!/雷区/.test(compact176)) problems176.push('compact 缺雷区/反例');
+        if (!/她的轻是盔甲|一句话/.test(compact176)) problems176.push('compact 缺一句话定调');
+        if (/这一面 另一面/.test(compact176)) problems176.push('compact 带出表格表头噪声');
+      }
+    }
     if (problems176.length === 0) pass('rule-codegate', '规则层代码化：手写规则 md 已清（只留生成的门禁文档）+ 出站清洗 + 跨群 group_id 兜底 + 全新工作区默认人格骨架 + 人格卡 v13（' + ex176 + ' 条示例）');
     else fail('rule-codegate', problems176.slice(0, 3).join(' | '));
   } catch (error) {
