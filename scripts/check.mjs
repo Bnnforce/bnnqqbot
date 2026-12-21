@@ -8225,7 +8225,27 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (updates < 2 || completed !== 1) problems178.push('M6 finish 没强制推送最终文本（updates=' + updates + '）');
     // 行为验证：M1 access 中间件复用（同一 access 引用只建一次）
     //   —— 通过源码结构断言（不启动完整网关）；缓存变量存在即可
-    if (problems178.length === 0) pass('perf-hotpath', 'M1–M8 热路径修复回归：accessPolicy 复用/配对码前置/入站按需 prune/session 索引/toolCalls 按会话清/流式增量阈值/附件一次归类/字节数只算一次');
+    // L7 群历史有界（包装器 LRU/TTL）；L9 qq-api 缓存 TTL 淘汰 + 有界；L10 附件限并发
+    const hs178 = readFileSync(join(ROOT, 'lib/features/history-store.js'), 'utf8');
+    if (!/wrapBounded/.test(hs178) || !/MAX_GROUPS/.test(hs178) || !/IDLE_MS/.test(hs178)) problems178.push('L7 群历史没有有界淘汰');
+    if (!/append\(groupKey, entry, limit\)/.test(hs178) || !/list\(groupKey, limit\)/.test(hs178)) problems178.push('L7 包装器接口与 SDK HistoryStore 不一致');
+    const qa178 = readFileSync(join(ROOT, 'lib/base/qq-api.js'), 'utf8');
+    if (!/if \(hit !== undefined\) cache\.delete\(key\)/.test(qa178)) problems178.push('L9 过期缓存没删');
+    if (!/cache\.size >= 256/.test(qa178)) problems178.push('L9 缓存没有上限');
+    const att178 = readFileSync(join(ROOT, 'lib/transport/attachment.js'), 'utf8');
+    if (!/CONCURRENCY = 2/.test(att178) || !/slots\[i\] =/.test(att178)) problems178.push('L10 附件下载没有限并发');
+    // 行为验证：L7 有界（超过 MAX_GROUPS 后清最旧）
+    {
+      const hsMod = await import(join(ROOT, 'lib/features/history-store.js'));
+      const s178 = hsMod.getHistoryStore();
+      for (let i = 0; i < 230; i += 1) {
+        s178.append('G_KEY_' + i, { messageId: 'm' + i, senderId: 'U', senderName: 'A', content: 'x', timestamp: Date.now() }, 50);
+      }
+      if (s178.size() > 200) problems178.push('L7 群历史超过上限仍在增长（size=' + s178.size() + '）');
+      if (s178.list('G_KEY_0', 5).length !== 0) problems178.push('L7 最旧群历史没被淘汰');
+      if (s178.list('G_KEY_229', 5).length === 0) problems178.push('L7 最新群历史被误删');
+    }
+    if (problems178.length === 0) pass('perf-hotpath', 'M1–M8 + L7/L9/L10 热路径回归：accessPolicy 复用/配对码前置/入站按需 prune/session 索引/toolCalls 按会话清/流式增量阈值/附件一次归类/字节数只算一次/群历史有界/qq-api 缓存淘汰/附件限并发');
     else fail('perf-hotpath', problems178.slice(0, 3).join(' | '));
   } catch (error) {
     fail('perf-hotpath', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
