@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.90（2026-12-21）
+
+- 性能热路径 M1–M8 收口：accessPolicy 复用、配对码前置、入站按需 prune、session 索引、toolCalls 按会话清、流式增量阈值+节流、附件一次归类、出站字节数只算一次；check 178 perf-hotpath。
+- check 178/178、e2e 38/38。
+- 发布：3.7.90（ship 脚本）。
+
 ## 3.7.89（2026-12-21）
 
 - 配置矩阵脚本化（scripts/config-matrix.mjs + check 177）；工具指引消除未分类（fire_proactive/module_ping）；docs 数字对齐（84→52、42→176、2376→2422）+ check 142 断言。

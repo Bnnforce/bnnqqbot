@@ -1,3 +1,19 @@
+### 3.7.90 — 性能热路径 M1–M8 收口（每条消息/每次发送/流式）
+
+按 `docs/审查-性能.md` 的 M1–M8 逐项修完并加回归断言（check 178 `perf-hotpath`）：
+
+- **M1** `accessPolicy` 闭包复用：`middleware-setup.js` 缓存 access 对象引用与中间件，引用未变不重建（原来每条消息新建闭包+选项对象）；
+- **M2** 配对码前置判断：先 `/^[2-9A-HJ-NP-Z]{6}$/` 再进 `isActivePairCode`（绝大多数消息不触发配对状态 `refresh`）；`refresh()` 已按 stat ino+mtime+size 签名只在变化时重读；
+- **M3** `QqInputRegistry.register()` 按需 prune（表过半或距上次 ≥60s），`has()` 懒删过期项；
+- **M4** `findBySessionId` 惰性 `_bySessionId` 索引（O(1)），会话变动置空重建；
+- **M5** `toolCalls` 记 `sessionId`，`resetTurnState` 按会话清残留条目（+1000 条上限兜底）；
+- **M6** 流式输出：节流 200→350ms；`StreamingWriter` 记 `lastPushedLength`，增量 <64 字符跳过重复全量 update；`finish()`/`reset()` 强制推送（新 attempt 整体重写）；
+- **M7** 入站附件一次归类：`assembleAgentBody` 入口算 `kinds`，`buildUserContent`/`buildAttachmentTags`/`isEmptyMessage`/`buildDynamicCtx` 复用；
+- **M8** 出站 `bodyBytes = Buffer.byteLength(body,'utf8')` 只算一次，复用于超限判断/diag/no-anchor；
+- `docs/审查-性能.md` 的 M1–M8 全部标注「✅ 已修 3.7.90」并补修法；check 178 含 M6 行为验证（小增量不 update、finish 强制推最终文本）。
+
+验证：check **178/178**、e2e 38/38、security/smoke/config-behavior/prompt-audit/longrun/stress/concurrency 全过。
+
 ### 3.7.89 — 配置矩阵自动化（52 键 / 0 死配置）+ 工具指引无未分类 + 文档数字对齐
 
 - **配置矩阵改为脚本生成**：新增 `scripts/config-matrix.mjs`（`--check` 只校验），从 `lib/config.js` schema 键扫 `lib/**`+`modules/**` 读取点，生成 `docs/配置矩阵.md`（含 Schema 默认值、一致性结论、面板 RPC 覆盖）；修掉旧矩阵里 `provider`/`preset`/`reasoningEffort`/`cwd`/`dataRoot`/`media` 漏读取点、键数仍写 84 的陈旧内容；

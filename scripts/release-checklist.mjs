@@ -27,6 +27,9 @@ const run = (name, script, required = true) => {
 
 // 先写一份「进行中」占位：check 里的 release-doc 断言会读这份文档，
 // 若沿用上一次失败的结果会变成「因旧失败而永远失败」的死锁。
+const cliPH = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+const subPH = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(cliPH) || [])[1] || '';
+const subPHCount = [...subPH.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
 writeFileSync(join(ROOT, 'docs/发布核对.md'), [
   '# 发布核对（自动生成）',
   '',
@@ -37,7 +40,9 @@ writeFileSync(join(ROOT, 'docs/发布核对.md'), [
   '',
   '## 手动核对（需要维护者操作）',
   '',
-  '- ⬜ 待确认（真机回归项见最终结果）',
+  '| 项目 | 状态 | 说明 |',
+  '|---|---|---|',
+  '| 面板 ' + subPHCount + ' 个子页可打开 | ⬜ 待确认 | 真机操作 |',
   '',
 ].join('\n'));
 
@@ -79,7 +84,10 @@ for (const [name, ok] of staticRows) lines.push('| ' + name + ' | ' + (ok ? '✅
 lines.push('', '## 手动核对（需要维护者操作）', '');
 lines.push('| 项目 | 状态 | 说明 |');
 lines.push('|---|---|---|');
-for (const t of ['重启 DSH 后插件加载无报错','群消息 @ 回复正常','引用回敬渲染正常','卡片/按钮可点','媒体发送（图/文件）','面板 16 个子页可打开','面板导出备份可用']) {
+const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+const subTabs = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(cliSrc) || [])[1] || '';
+const subPageCount = [...subTabs.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
+for (const t of ['重启 DSH 后插件加载无报错','群消息 @ 回复正常','引用回敬渲染正常','卡片/按钮可点','媒体发送（图/文件）','面板 ' + subPageCount + ' 个子页可打开','面板导出备份可用']) {
   lines.push('| ' + t + ' | ⬜ 待确认 | 真机操作 |');
 }
 lines.push('', '## 结论', '');

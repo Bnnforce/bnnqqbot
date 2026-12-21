@@ -6793,6 +6793,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (/❌ 失败/.test(doc)) problems143.push('发布核对文档里有失败项');
       if (!/⬜ 待确认/.test(doc)) problems143.push('发布核对文档没有手动待确认项（会被误当全部完成）');
       if (!/插件版本/.test(doc)) problems143.push('发布核对文档没有版本信息');
+    // 手动项里的子页数必须与实现一致（曾写死 16，实际 17）
+    const sub143 = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(readFileSync(join(ROOT, 'lib/client.js'), 'utf8')) || [])[1] || '';
+    const subN143 = [...sub143.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
+    if (!new RegExp('面板 ' + subN143 + ' 个子页可打开').test(doc)) problems143.push('发布核对手动项子页数应为 ' + subN143);
     }
     const pj143 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     if (!pj143.scripts || !/release-checklist/.test(pj143.scripts['release-checklist'] || '')) problems143.push('package.json 缺 release-checklist 脚本');
@@ -8168,6 +8172,63 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('config-matrix', problems177.slice(0, 3).join(' | '));
   } catch (error) {
     fail('config-matrix', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 178. 性能热路径 M1–M8 修复回归（每条消息/每次发送/流式） ── */
+{
+  try {
+    const problems178 = [];
+    // M1 accessPolicy 复用
+    const mw178 = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/cachedAccess/.test(mw178) || !/cachedPolicy/.test(mw178)) problems178.push('M1 accessPolicy 未缓存复用');
+    // M2 配对码前置格式判断
+    if (!/\[2-9A-HJ-NP-Z\]\{6\}/.test(mw178)) problems178.push('M2 配对码缺前置格式判断');
+    // M3 入站登记按需 prune
+    const qq178 = readFileSync(join(ROOT, 'lib/transport/qq-input-origin.js'), 'utf8');
+    if (!/PRUNE_INTERVAL_MS/.test(qq178) || !/maxEntries \/ 2/.test(qq178)) problems178.push('M3 QqInputRegistry 仍每条 prune');
+    // M4 findBySessionId O(1) 索引
+    const sm178 = readFileSync(join(ROOT, 'lib/session/session-manager.js'), 'utf8');
+    if (!/_bySessionId/.test(sm178) || !/invalidateSessionIndex/.test(sm178)) problems178.push('M4 findBySessionId 没有索引');
+    // M5 toolCalls 按会话清理
+    const ob178 = readFileSync(join(ROOT, 'lib/transport/outbound.js'), 'utf8');
+    if (!/info\.sessionId === sessionId/.test(ob178)) problems178.push('M5 resetTurnState 没清本会话 toolCalls');
+    if (!/this\.toolCalls\.set\(event\.callId, \{[^}]*sessionId/.test(ob178)) problems178.push('M5 onToolCall 没记 sessionId');
+    // M6 流式：增量阈值 + 节流调大 + finish/reset 强制
+    const sw178 = readFileSync(join(ROOT, 'lib/transport/streaming-writer.js'), 'utf8');
+    if (!/MIN_UPDATE_DELTA/.test(sw178) || !/lastPushedLength/.test(sw178)) problems178.push('M6 流式没有增量阈值');
+    if (!/forceNextUpdate = true/.test(sw178)) problems178.push('M6 finish/reset 没有强制推送');
+    const obb178 = readFileSync(join(ROOT, 'lib/transport/outbound-buffer.js'), 'utf8');
+    if (!/STREAM_THROTTLE_MS = 350/.test(obb178)) problems178.push('M6 流式节流未调到 350ms');
+    // M7 入站附件一次归类
+    const ib178 = readFileSync(join(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/const kinds = atts\.map\(\(a\) => classifyContentType/.test(ib178)) problems178.push('M7 assembleAgentBody 没有一次归类');
+    if (!/buildAttachmentTags\(msg\.attachments, kinds\)/.test(ib178)) problems178.push('M7 buildAttachmentTags 没复用 kinds');
+    if (!/buildDynamicCtx\(msg, state, kinds\)/.test(ib178)) problems178.push('M7 buildDynamicCtx 没复用 kinds');
+    // M8 出站只算一次字节数
+    const so178 = readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8');
+    if (!/const bodyBytes = Buffer\.byteLength\(body, 'utf8'\)/.test(so178)) problems178.push('M8 没有 bodyBytes 只算一次');
+    if ((so178.match(/Buffer\.byteLength\(body/g) || []).length !== 1) problems178.push('M8 仍在多处重复 Buffer.byteLength(body)');
+    // 行为验证：M6 增量阈值（小增量不 update，finish 强制推最终）
+    const { StreamingWriter } = await import(join(ROOT, 'lib/transport/streaming-writer.js'));
+    let updates = 0; let completed = 0;
+    const fakeBot = { openStream: () => ({ update: async (t) => { updates += 1; }, complete: async () => { completed += 1; } }) };
+    const w178 = new StreamingWriter({ bot: fakeBot, target: { scope: 'c2c', targetId: 'U', msgId: 'M' }, logger: { debug() {}, warn() {}, error() {} }, throttleMs: 5 });
+    w178.append('hello');
+    await new Promise((r) => setTimeout(r, 30));
+    const u1 = updates;
+    w178.append(' world'); // 增量 6 < 64 → 跳过
+    await new Promise((r) => setTimeout(r, 30));
+    const u2 = updates;
+    await w178.finish();
+    if (u1 !== 1) problems178.push('M6 首次 update 没发（u1=' + u1 + '）');
+    if (u2 !== 1) problems178.push('M6 小增量仍重复 update（u2=' + u2 + '）');
+    if (updates < 2 || completed !== 1) problems178.push('M6 finish 没强制推送最终文本（updates=' + updates + '）');
+    // 行为验证：M1 access 中间件复用（同一 access 引用只建一次）
+    //   —— 通过源码结构断言（不启动完整网关）；缓存变量存在即可
+    if (problems178.length === 0) pass('perf-hotpath', 'M1–M8 热路径修复回归：accessPolicy 复用/配对码前置/入站按需 prune/session 索引/toolCalls 按会话清/流式增量阈值/附件一次归类/字节数只算一次');
+    else fail('perf-hotpath', problems178.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('perf-hotpath', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
