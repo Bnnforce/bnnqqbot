@@ -1,3 +1,19 @@
+### 3.7.95 — 修 3.7.94 面板白屏（playMsg/playCopied/copyPlayCmd 未声明）+ client-scope 自检防回归
+
+3.7.94 的玩法页改造把 `playCopied` / `playMsg` / `copyPlayCmd` 写进了 JSX，却忘了在 `BnnSection` 里声明 state/函数。
+`node --check` 与自检都能过（语法合法），但浏览器一渲染 `main` 槽位就抛 `ReferenceError: playMsg is not defined`，
+整个设置页崩溃 —— 真机表现是**黑屏只剩左上角一个小图标**。真机 boot-diag 抓到：
+`slot entry crashed in 'main': ReferenceError: playMsg is not defined`。
+
+- **修根**：在 `BnnSection` 里补上 `playCopied` / `playMsg` state 与 `copyPlayCmd`（剪贴板 + 已复制态 + 超时复位）；
+- **新增 `scripts/client-scope-check.mjs`**：用 acorn 做作用域分析，扫 `lib/client.js` 全部未声明标识符；
+  acorn 从 DSH 安装目录解析（发布包不带它），找不到就 skip；支持 `BNN_CLIENT_JS` 覆盖便于行为验证；
+- **新增 check 182 `client-scope`**：脚本结果必须为 0 + 行为验证（注入 `void __bnn_undefined_probe__` 必须被抓出）；
+- 实测对 3.7.94 的坏 client 能抓出 3 个未定义标识符（copyPlayCmd / playMsg / playCopied），修复后为 0；
+- 文档自检数 179 → 182；`package.json` 加 `client-scope` 脚本。
+
+验证：check **182/182**、e2e 38/38、smoke/security/prompt-audit 全过。
+
 ### 3.7.94 — 玩法卡片统一版式 + 面板 UI 统一与易用性（点卡片复制命令 / 令牌一致 / 区头统一）
 
 按主人要求「优化内置玩法卡片以及设计风格，UI 设计更易用，统一风格」：

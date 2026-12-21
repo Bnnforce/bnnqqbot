@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.95（2026-12-21）
+
+- 修 3.7.94 面板白屏：补 `playCopied`/`playMsg`/`copyPlayCmd` 声明；新增 client-scope 静态扫描（acorn 作用域分析）+ check 182；文档自检数 182。
+- check 182/182、e2e 38/38。
+- 发布：3.7.95（ship 脚本）。
+
 ## 3.7.94（2026-12-21）
 
 - 玩法卡片统一版式（playMarkdown 唯一版式；14 处 sendCard 带 footer；按钮修正；日历星期 bug 修复）；check 180 play-cards。

@@ -8406,6 +8406,56 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('ui-polish', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 182. 面板 client.js 未定义标识符扫描（防 ReferenceError 白屏） ── */
+{
+  try {
+    const problems182 = [];
+    const p182 = join(ROOT, 'scripts/client-scope-check.mjs');
+    if (!existsSync(p182)) problems182.push('缺 scripts/client-scope-check.mjs');
+    else {
+      const { spawnSync: sp182 } = await import('node:child_process');
+      const NODE_BIN182 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+      const run182 = sp182(NODE_BIN182, [p182], { stdio: 'pipe', timeout: 60000 });
+      const out182 = String(run182.stdout || '') + String(run182.stderr || '');
+      if (run182.status !== 0) {
+        const line = out182.split('\n').filter((l) => l.includes('✗')).slice(0, 3).join(' | ');
+        problems182.push('client.js 有未定义标识符（运行时会白屏）：' + (line || out182.slice(-120)));
+      } else if (!/未定义标识符 = 0|跳过/.test(out182)) {
+        problems182.push('client-scope 输出不对：' + out182.slice(-100));
+      }
+    }
+    // 行为验证：脚本本身要能抓出未声明标识符（用临时副本注入一个）
+    {
+      const { readFileSync: rf182, writeFileSync: wf182, mkdtempSync: mk182, rmSync: rm182 } = await import('node:fs');
+      const os182 = await import('node:os');
+      const tmp182 = mk182(join(os182.tmpdir(), 'bnn-scope-'));
+      const { mkdirSync: md182 } = await import('node:fs');
+      md182(join(tmp182, 'lib'), { recursive: true });
+      const src182 = rf182(join(ROOT, 'lib', 'client.js'), 'utf8');
+      // 注入一个未声明的引用（放在 apply 函数体里，语法合法）
+      const broken182 = src182.replace('function apply(ctx) {', 'function apply(ctx) {\n\t\t\tvoid __bnn_undefined_probe__;');
+      if (broken182 === src182) problems182.push('client-scope 行为验证注入失败（找不到 function apply）');
+      else {
+        wf182(join(tmp182, 'lib', 'client.js'), broken182, 'utf8');
+        // 复制脚本到临时目录并改 CLIENT 路径不现实 —— 直接要求脚本支持 BNN_CLIENT_JS 覆盖
+        const { spawnSync: sp182b } = await import('node:child_process');
+        const run182b = sp182b(process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath), [p182], {
+          stdio: 'pipe', timeout: 60000,
+          env: { ...process.env, BNN_CLIENT_JS: join(tmp182, 'lib', 'client.js') },
+        });
+        const out182b = String(run182b.stdout || '') + String(run182b.stderr || '');
+        if (run182b.status !== 1 || !/__bnn_undefined_probe__/.test(out182b)) {
+          problems182.push('client-scope 没抓出注入的未定义标识符（status=' + run182b.status + '）');
+        }
+      }
+      rm182(tmp182, { recursive: true, force: true });
+    }
+    if (problems182.length === 0) pass('client-scope', '面板 client.js 未定义标识符 = 0（3.7.94 playMsg 白屏回归已加锁）');
+    else fail('client-scope', problems182.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('client-scope', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;
