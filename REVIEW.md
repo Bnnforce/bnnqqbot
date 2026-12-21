@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.83（2026-12-21）
+
+- 面板 Agent 预设字段帮助补内置 qqbot 预设说明；自检断言。
+- check 175/175、quality 全绿。
+- 发布：3.7.83（ship 脚本）。
+
 ## 3.7.82（2026-12-21）
 
 - dropStaleRecord 补清 pendingTurnContext/existsCache + 自检断言。

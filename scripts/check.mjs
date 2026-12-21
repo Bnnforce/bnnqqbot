@@ -7996,6 +7996,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/existsCache\.delete/.test(dropBlock)) problems175.push('dropStaleRecord 没清 existsCache');
     const presetCmd175 = readFileSync(join(ROOT, 'lib/commands/preset.js'), 'utf8');
     if (!/config\.preset/.test(presetCmd175)) problems175.push('/preset 命令没有说明默认 preset 在哪改（config.preset）');
+    const cli175 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/内置 qqbot 预设/.test(cli175)) problems175.push('面板 preset 字段没有说明内置 qqbot 预设');
     if (problems175.length === 0) pass('qqbot-preset', '内置 qqbot 预设（persona/QQ 工具/无终端文件计划子代理插件管理）+ preset 插件行为（restrict 已知名/QQ 段）+ ' + rowNames.length + ' 个插件行包名可解析；bundle patch + files 已带，config.preset 默认 qqbot');
     else fail('qqbot-preset', problems175.slice(0, 3).join(' | '));
   } catch (error) {
