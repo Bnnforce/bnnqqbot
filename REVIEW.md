@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 3.7.89（2026-12-21）
+
+- 配置矩阵脚本化（scripts/config-matrix.mjs + check 177）；工具指引消除未分类（fire_proactive/module_ping）；docs 数字对齐（84→52、42→176、2376→2422）+ check 142 断言。
+- check 177/177、e2e 38/38。
+- 发布：3.7.89（ship 脚本）。
+
 ## 3.7.88（2026-12-21）
 
 - 群域工具群号兜底全覆盖（base.deps 补 currentGroupId/getCaller；20+ 个基础/模块工具 group_id 可省略 = 当前群）；check 176 新增「无强制 group_id」断言。

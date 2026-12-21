@@ -6764,6 +6764,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
     if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
+    // docs/README 的配置键数也要与实现一致（曾漂成 84）
+    const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
+    if (!new RegExp(cfgKeyCount142 + ' 个配置键').test(idx142)) problems142.push('docs/README 配置键数应为 ' + cfgKeyCount142);
+    if (/84 个配置键/.test(idx142)) problems142.push('docs/README 仍写 84 个配置键');
+
 
     // ③ 不许再有旧的写死数字（历史漂移过：83/111/39只读/11写/7玩法/94个js/22个文件/15类数据）
     for (const bad of ['83 项', '111 项', '39 个只读', '11 写', '7 玩法', '94 个 js', '22 个文件', '15 类数据 kind', '11 个子页']) {
@@ -8138,6 +8143,31 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('rule-codegate', problems176.slice(0, 3).join(' | '));
   } catch (error) {
     fail('rule-codegate', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 177. 配置矩阵自动生成且与实现一致（52 键 / 0 死配置） ── */
+{
+  try {
+    const problems177 = [];
+    const p177 = join(ROOT, 'scripts/config-matrix.mjs');
+    if (!existsSync(p177)) problems177.push('缺 scripts/config-matrix.mjs（配置矩阵生成器）');
+    const pkg177 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg177.scripts || !/config-matrix/.test(pkg177.scripts['config-matrix'] || '')) problems177.push('package.json 缺 config-matrix 脚本');
+    const { spawnSync: sp177 } = await import('node:child_process');
+    const NODE_BIN177 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run177 = sp177(NODE_BIN177, [p177, '--check'], { stdio: 'pipe', timeout: 60000 });
+    const out177 = String(run177.stdout || '') + String(run177.stderr || '');
+    if (run177.status !== 0 || !/与实现一致/.test(out177)) problems177.push('配置矩阵与实现不一致：' + out177.slice(-120));
+    const mat177 = readFileSync(join(ROOT, 'docs', '配置矩阵.md'), 'utf8');
+    const cfgSrc177 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    const keys177 = [...cfgSrc177.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => m[1]);
+    for (const k of keys177) if (!mat177.includes('| `' + k + '` |')) problems177.push('配置矩阵缺键：' + k);
+    if (!/0 个死配置/.test(mat177)) problems177.push('配置矩阵没有 0 死配置结论');
+    if (/面板方法数见自检/.test(mat177)) problems177.push('配置矩阵 RPC 覆盖没有真实数字');
+    if (problems177.length === 0) pass('config-matrix', '配置矩阵由脚本生成且与实现一致（' + keys177.length + ' 键 / 0 死配置 / 面板 RPC 有数）');
+    else fail('config-matrix', problems177.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('config-matrix', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

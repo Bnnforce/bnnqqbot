@@ -1,3 +1,13 @@
+### 3.7.89 — 配置矩阵自动化（52 键 / 0 死配置）+ 工具指引无未分类 + 文档数字对齐
+
+- **配置矩阵改为脚本生成**：新增 `scripts/config-matrix.mjs`（`--check` 只校验），从 `lib/config.js` schema 键扫 `lib/**`+`modules/**` 读取点，生成 `docs/配置矩阵.md`（含 Schema 默认值、一致性结论、面板 RPC 覆盖）；修掉旧矩阵里 `provider`/`preset`/`reasoningEffort`/`cwd`/`dataRoot`/`media` 漏读取点、键数仍写 84 的陈旧内容；
+- 新增 check 177 `config-matrix`：脚本 `--check` 与实现一致、52 键全在矩阵、0 死配置、RPC 覆盖有真实数字；`package.json` 加 `config-matrix` 脚本；
+- **工具指引补齐分类**：`fire_proactive` 归「运维（仅主人）」、`module_ping` 归「其它」，不再出现「未分类工具」；`prompt-audit` 新增「工具指引无未分类工具」断言；
+- 文档数字对齐：`docs/README.md` 配置键 84→**52**；`docs/QQ-官方API-速查.md` 自检 42→176 项；`docs/性能基线.md` 工具指引 2376→2422 B；
+- 新增 check 142 断言：`docs/README.md` 配置键数须与 `lib/config.js` 一致（防再漂）。
+
+验证：check 177/177、e2e 38/38、smoke/config-behavior/prompt-audit 全过。
+
 ### 3.7.88 — 群域工具群号兜底全覆盖 + 门禁文档补全代码强制点
 
 上轮给 `read_history`/`read_members`/`read_diary` 等加了「不填 group_id = 当前群」，但还有一批群域工具仍强制 `group_id`
