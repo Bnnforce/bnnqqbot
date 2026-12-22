@@ -270,6 +270,8 @@ Bot/用户数据/
 | 被动回复窗口 | 60 分钟内、每条消息最多回复 4~5 次（普通机器人） |
 | 消息长度 | 单条上限按 UTF-8 字节算，中文 1 字约 3 字节；超了自动分条 |
 | 白名单接口 | 群资料、成员列表等需申请权限（错误码 11253） |
+| 朗读（/朗读） | 依赖宿主 DSH 的 `textToSpeech` 服务：当前 web profile 未挂载 read-aloud bundle（或未配置 TTS provider）时返回「宿主未加载语音合成服务（textToSpeech）」。装 `@deepseek-ai/dsh-read-aloud-bundle` 并在宿主启用后即可用；插件不自带合成、也不造假音频 |
+| 多平台配置 | 面板「配置 → 运行与排查」提供 platform / onebot* / telegramBotToken / satori* / ownersByPlatform；切平台需保存并重载插件（旧 QQ 网关路径零变化） |
 
 ## 备份与恢复
 

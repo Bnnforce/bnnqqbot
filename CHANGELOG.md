@@ -1,3 +1,18 @@
+### 3.7.99 — 修 3.7.98 真机反馈：按钮空白 / 日程裸时间 / 取图链路 / 面板多平台配置
+
+本轮修四类真机暴露的问题，并补齐面板一直没接的多平台配置。
+
+- **卡片按钮文字空白（投票等所有卡片）**：`normalizeCard` 把按钮归一成 `{label, action:语义对象}`，`render/qq` 的 `cmdButton/navButton` 只读旧写法 `text` → `render_data.label` 为空，客户端渲染成空框。
+  修：`render/qq.js` 加 `btnText/btnAction/toQQButton/linkButton` 兼容 `{label, action}` 与旧写法；`url` 出 type 0 跳转按钮、`cmd`/`play` 出 type 1 回调、旧 `{text, cmd}` 仍出 type 2 导航（旧 golden 逐字节不变）；check 189/194 补「label 非空 / url 出 type 0 / poll 按钮不空白」回归。
+- **`/日程 明天 09:00 开会` 被拒**：`misc-work` 只认 `/日程 添加 <时间> <内容>`。
+  修：抽 `parseScheduleText`（时间可带空格，支持 HH:MM / 明天 HH:MM / YYYY-MM-DD HH:MM / N分钟后 / N小时后），`/日程` 同时接受带「添加」与裸写法；描述与 check 195 同步。
+- **`/表情包 添加 开心`、`/识屏` 找不到图片**：斜杠命令中间件排在 `attachmentProcessor` 之前，命令执行时 `state.downloadedFiles` 还是空；引用图在 `state.quote.attachments`；下载结果的 `contentType` 可能是裸 `'image'`。
+  修：`misc-media` 的 `currentImage` 按「已下载 → 当前消息附件 → 引用消息附件 → 最近消息图片」补齐下载，兼容裸 `image` 与 MIME、文件名；check 197 补引用/当前消息取图回归。
+- **面板看不到多平台配置（7 键未接）**：`platform` / `onebotWsUrl` / `onebotToken` / `telegramBotToken` / `satoriWsUrl` / `satoriToken` / `ownersByPlatform` 只有 schema 与服务端，client 的 `EDITABLE_KEYS` 与表单都没接。
+  修：面板「配置 → 运行与排查」新增「多平台」分组（平台选择区间 + 地址/凭据输入 + 按平台主人名单），草稿校验与 `normalizeConfig` 同步；check 116 补面板字段覆盖断言。
+- **文档**：README 已知限制补 `/朗读` 依赖宿主 `textToSpeech` 服务（当前 web profile 未挂载 read-aloud bundle 时如实报错，不造假音频）与多平台配置入口。
+- 自检 198 块全绿；真机引擎重启后 panel-e2e 8/8 通过。
+
 ### 3.7.98 — 重构二期：平台运行时 + 统一卡片 + 六边形能力（社交/工作/媒体/热重载/Satori）
 
 本轮把「多协议平台层 + 统一卡片 + 能力补全」一次落地：零新依赖、QQ 路径零行为变化、所有新能力都走数据层与统一出口并有可复跑断言。

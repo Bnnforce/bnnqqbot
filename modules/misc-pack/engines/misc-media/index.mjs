@@ -9,24 +9,61 @@
  * 数据：content/modules/misc-media/stickers.json + stickers/（隔离、有界）。
  */
 import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
-import { join, basename, extname } from 'node:path';
+import { join, basename, dirname, extname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const MAX_STICKERS = 200;
 export const STICKER_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
 export const MAX_STICKER_BYTES = 5 * 1024 * 1024;
 
 /** 从命令上下文/工具上下文里找当前消息的图片支持（返回可传入 ocrImage 的本地路径或 URL） */
+/** 是否图片附件：兼容裸值 'image' 与 MIME 'image/png'，以及带扩展名的文件名 */
+export function isImageLike(att) {
+  const ct = String(att?.contentType ?? att?.content_type ?? '').toLowerCase().trim();
+  if (ct === 'image' || ct.startsWith('image/')) return true;
+  const name = String(att?.filename ?? '').toLowerCase();
+  return /\.(png|jpe?g|gif|webp|bmp)$/.test(name);
+}
+
+/** 从已下载列表里取第一张图片的本地路径 */
+export function pickImagePath(list) {
+  for (const f of Array.isArray(list) ? list : []) {
+    if (f && f.localPath && isImageLike(f)) return String(f.localPath);
+  }
+  return '';
+}
+
 export function imageFromState(state) {
   try {
-    const pick = (list) => {
-      for (const f of Array.isArray(list) ? list : []) {
-        if (!f) continue;
-        if (/^image\//i.test(String(f.contentType ?? '')) && f.localPath) return String(f.localPath);
-      }
-      return '';
-    };
-    return pick(state?.downloadedFiles) || pick(state?.downloadedQuoteFiles);
+    return pickImagePath(state?.downloadedFiles) || pickImagePath(state?.downloadedQuoteFiles);
   } catch { return ''; }
+}
+
+/**
+ * 按目录向上找 lib/middleware/recent-media.js（模块被拷到 Bot/modules 下时相对深度不固定）。
+ * 找不到返回 null：最近图片只是加分项，不影响主链。
+ */
+let recentMediaPromise = null;
+function loadRecentMedia() {
+  if (recentMediaPromise) return recentMediaPromise;
+  recentMediaPromise = (async () => {
+    try {
+      const { existsSync: ex } = await import('node:fs');
+      let dir = dirname(fileURLToPath(import.meta.url));
+      for (let i = 0; i < 8; i += 1) {
+        const cand = join(dir, 'lib', 'middleware', 'recent-media.js');
+        if (ex(cand)) {
+          const mod = await import(pathToFileURL(cand).href);
+          if (mod && typeof mod.nearbyImages === 'function') return mod;
+        }
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    } catch { /* ignore */ }
+    return null;
+  })();
+  return recentMediaPromise;
 }
 
 /** 把文件名压成安全片段（只留字母数字下划线连字符与中文，最长 40） */
@@ -57,16 +94,42 @@ export default {
     };
     const mutateStickers = (fn) => ctx.data.update('stickers.json', (cur) => fn(cur && typeof cur === 'object' ? { ...cur } : {}));
 
-    /** 取当前消息里可用的图片（本地路径，或 QQ 附件对象） */
+    /**
+     * 取当前消息里可用的图片（本地路径，或 QQ 附件对象）。
+     *
+     * 2026-12-22 真机根因：斜杠命令中间件排在 attachmentProcessor 之前，
+     * 命令执行时 state.downloadedFiles 还没有值；引用消息的附件在 state.quote.attachments
+     * （字段是 contentType），裸 contentType='image' 也会被旧正则漏掉。
+     * 这里按「已下载 → 当前消息附件 → 引用消息附件 → 最近消息图片」的顺序补齐下载。
+     */
     async function currentImage(c) {
       const local = imageFromState(c?.state);
       if (local) return local;
-      const raw = (c?.message?.attachments || []).filter((a) => /^image\//i.test(String(a?.content_type ?? a?.contentType ?? '')) && a?.url);
+      const toRaw = (list) => (Array.isArray(list) ? list : [])
+        .filter((a) => a && a.url && isImageLike(a))
+        .map((a) => ({ content_type: String(a.content_type ?? a.contentType ?? 'image'), filename: String(a.filename ?? 'image.png'), size: 0, url: String(a.url) }));
+      const raw = [
+        ...toRaw(c?.message?.attachments),
+        ...toRaw(c?.raw?.message?.attachments),
+        ...toRaw(c?.state?.quote?.attachments),
+      ];
       if (raw.length > 0 && ctx.base.media?.downloadAttachments) {
         const files = await ctx.base.media.downloadAttachments(depsOf(), raw);
-        const hit = files.find((f) => f && /^image\//i.test(String(f.contentType ?? '')) && f.localPath);
-        if (hit) return hit.localPath;
+        const hit = pickImagePath(files);
+        if (hit) return hit;
       }
+      // 最近消息缓冲：刚发了一张图，下一条命令直接用（同发送者 120 秒内）。
+      // 模块可能被拷到任意安装目录，拿不准相对深度，按当前文件向上逐层找。
+      try {
+        const rm = await loadRecentMedia();
+        const nearby = typeof rm?.nearbyImages === 'function' ? rm.nearbyImages(c) : [];
+        const rawNearby = toRaw(nearby);
+        if (rawNearby.length > 0 && ctx.base.media?.downloadAttachments) {
+          const files = await ctx.base.media.downloadAttachments(depsOf(), rawNearby);
+          const hit = pickImagePath(files);
+          if (hit) return hit;
+        }
+      } catch { /* 缓冲不可用不影响主链路 */ }
       return '';
     }
 

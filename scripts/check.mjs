@@ -5880,6 +5880,20 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (r.ok !== false) problems116.push('非法值没被拒：' + key);
     }
 
+    // ③b 面板表单必须覆盖每个 schema 键（2026-12-22 真机发现：多平台 7 个键只在 schema/服务端，前端 EDITABLE_KEYS 没接 → 面板看不到也改不了）
+    {
+      const editBlock116 = (/const EDITABLE_KEYS = \[([\s\S]*?)\];/.exec(cliSrc) || [])[1] || '';
+      const editable116 = new Set([...editBlock116.matchAll(/"([a-zA-Z0-9]+)"/g)].map((m) => m[1]));
+      const dedicated116 = new Set(['appId', 'appSecret', 'ownerIds', 'c2cMode', 'c2cAllow', 'groupMode', 'groupAllow', 'commandMode']);
+      const missingUi116 = keys.filter((k) => !editable116.has(k) && !dedicated116.has(k));
+      if (missingUi116.length > 0) problems116.push('面板表单缺配置键（EDITABLE_KEYS 未收）：' + missingUi116.join(','));
+      // 多平台字段走 map 渲染（[["onebotWsUrl", ...]].map），所以按键名文本检查
+      for (const k of ['platform', 'onebotWsUrl', 'onebotToken', 'telegramBotToken', 'satoriWsUrl', 'satoriToken', 'ownersByPlatform']) {
+        if (!cliSrc.includes('"' + k + '"')) problems116.push('面板没渲染字段：' + k);
+      }
+      if (!/value: form\.platform \?\? "qq"/.test(cliSrc)) problems116.push('面板没渲染平台选择器');
+      if (!/value: Array\.isArray\(form\.ownersByPlatform\?\.\[pk\]\)/.test(cliSrc)) problems116.push('面板没渲染 ownersByPlatform');
+    }
     if (problems116.length === 0) pass('config-complete', keys.length + ' 个 schema 键全部可在面板保存（嵌套子项逐项校验）');
     else fail('config-complete', problems116.slice(0, 3).join(' | '));
   } catch (error) {
@@ -5965,9 +5979,17 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     };
     const uiDiffs = [];
     for (const [k, v] of Object.entries(defaults)) {
+      // 平台选择器（SegmentedRow，无 fieldKey）：默认值写在 value: form.platform ?? "qq"
+      if (k === 'platform') {
+        const pm = /value: form\.platform \?\? "([^"]+)"/.exec(cliSrc);
+        if (pm && pm[1] !== v) uiDiffs.push('platform（schema=' + v + ' / 面板=' + pm[1] + '）');
+        continue;
+      }
       const i = cliSrc.indexOf('fieldKey: "' + k + '"');
       if (i < 0) continue;
-      const seg = cliSrc.slice(i, i + 600);
+      // 只看本次控件自己的块（截到该控件结尾），避免串到后面邻居字段的 ?? 默认值
+      const endAt = cliSrc.indexOf('}), (0, react.createElement)', i);
+      const seg = cliSrc.slice(i, endAt > i && endAt < i + 600 ? endAt : i + 600);
       const m = /\?\? ([^,\n)]{1,40})/.exec(seg);
       if (!m) continue;
       let uv = m[1].trim().replace(/^['"]|['"]$/g, '');
@@ -8950,6 +8972,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const kb = r1.keyboard?.content?.rows?.[0]?.buttons?.[0];
     if (!kb || kb.action?.type !== 1 || !kb.action?.data) problems189.push('QQ 键盘按钮结构不对');
     if (kb && JSON.parse(kb.action.data).t !== 'cmd') problems189.push('QQ 键盘 data 不是 cmd 语义');
+    // ②b 2026-12-22 真机回归：normalizeCard 后按钮是 {label, action:{type}}，渲染器只读 text 导致按钮文字空白。
+    //     归一化按钮必须保留 label/visited_label；url 语义必须出 type 0 跳转按钮；perRow 布局不变。
+    if (!kb || kb.render_data?.label !== '签到' || kb.render_data?.visited_label !== '签到') problems189.push('归一化按钮 label 为空（真机空白按钮回归）');
+    const rUrl = renderCard({ title: 'T', body: 'B', perRow: 3, buttons: [{ text: '外链', action: 'https://example.com' }, { text: '猜拳', action: 'rps:rock', style: 1 }, { text: '看积分', action: 'cmd:/积分' }] });
+    const ub = (rUrl.keyboard?.content?.rows || []).flatMap((row) => row.buttons || []);
+    if (ub.length !== 3 || ub[0]?.action?.type !== 0 || ub[0]?.action?.data !== 'https://example.com') problems189.push('url 语义按钮没渲染成 type 0 跳转按钮');
+    if (ub[1]?.action?.type !== 1 || JSON.parse(ub[1]?.action?.data || '{}').a !== 'rps:rock') problems189.push('play 语义按钮 data 丢失');
+    if (ub[2]?.action?.type !== 1 || JSON.parse(ub[2]?.action?.data || '{}').t !== 'cmd') problems189.push('cmd 语义按钮 data 丢失');
+    if (ub.some((b) => !String(b?.render_data?.label || '').trim())) problems189.push('渲染出空白按钮（label 为空）');
     // ③ 旧 API 兼容：playKeyboard / cmdButton / navButton 仍可用且输出不变
     const kbo = oldCard.playKeyboard([{ text: '签到', action: 'cmd:/签到', style: 1 }, { text: '猜拳', action: 'rps:rock' }], 2);
     if (kbo.content.rows.length !== 1 || kbo.content.rows[0].buttons.length !== 2) problems189.push('旧 playKeyboard 输出变了');
@@ -9296,6 +9327,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const guide = await import(join(ROOT, 'lib/prompt/tool-guide.js'));
     const guideText = guide.buildToolGuide ? guide.buildToolGuide(mods194) : '';
     if (/\*\*未分类工具\*\*/.test(guideText)) problems194.push('read_social 未归类（工具指引出现未分类工具）');
+    // ⑤ 2026-12-22 真机回归：投票卡片按钮文字不能空白（normalizeCard 后 {label, action} 走 render/qq）
+    {
+      const { renderCard } = await import(join(ROOT, 'lib/card/send.js'));
+      const pollCard = renderCard({ title: '🗳️ 投票 · 1', body: '主题选项', buttons: [{ text: '1. 选项一', action: 'poll:p1:0', style: 1 }, { text: '2. 选项二', action: 'poll:p1:1', style: 1 }], perRow: 3 });
+      const pbs = pollCard.keyboard?.content?.rows?.[0]?.buttons || [];
+      if (pbs.length !== 2 || !pbs.every((b) => b?.render_data?.label)) problems194.push('投票按钮 label 为空（真机空白按钮回归）');
+      if (!pbs.every((b) => JSON.parse(b?.action?.data || '{}').t === 'play')) problems194.push('投票按钮 data 丢失');
+    }
     rmSync(ws194, { recursive: true, force: true });
     if (problems194.length === 0) pass('social-suite', 'misc-social 7 命令/read_social/提醒任务/时间解析/数据隔离/有界 断言通过');
     else fail('social-suite', problems194.slice(0, 3).join(' | '));
@@ -9316,6 +9355,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (work.parseWhen('明天 09:00', now) <= now) problems195.push('parseWhen 明天 09:00 不对');
     const abs = work.parseWhen('2026-12-25 14:30', now);
     if (!Number.isFinite(abs) || abs <= now) problems195.push('parseWhen 绝对时间不对');
+    // ①b 2026-12-22 真机回归：/日程 支持不带「添加」的裸时间写法（明天 09:00 开会）
+    const bare = work.parseScheduleText('明天 09:00 开会', now);
+    if (bare.at !== work.parseWhen('明天 09:00', now) || bare.text !== '开会') problems195.push('裸时间解析不对：' + JSON.stringify(bare));
+    const bare2 = work.parseScheduleText('10分钟后 喝水', now);
+    if (bare2.at !== now + 10 * 60_000 || bare2.text !== '喝水') problems195.push('裸时间 10分钟后 解析不对：' + JSON.stringify(bare2));
+    if (!work.parseScheduleText('明天 开会', now).error) problems195.push('缺时间应给格式错误');
     // ② 分块：有界 + 覆盖全文
     const long = '知识库测试内容'.repeat(500);
     const chunks = kb.chunkText(long, 600, 80);
@@ -9418,6 +9463,31 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else if (!/只逐行转写/.test(String(seen?.messages?.[0]?.content?.map((c) => c.text || '').join('') || ''))) problems197.push('OCR prompt 不是转写指令');
     const ocrOff = await mediaBase.ocrImage({ ...deps197, config: { vision: { enabled: false } } }, { image: imgPath });
     if (ocrOff.ok !== false) problems197.push('视觉未启用时 OCR 没拒绝');
+    // ③b 2026-12-22 真机回归：currentImage 要认引用/当前消息附件（contentType='image'），
+    //     斜杠命令执行时 attachmentProcessor 还没跑，assets 里 downloadedFiles 为空。
+    {
+      const { initModules: initMedia197 } = await import(join(ROOT, 'lib/modules/index.js'));
+      const { makeCtx: mkCtx197 } = await import(join(ROOT, 'lib/modules/loader.js'));
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+      const dl = [];
+      const fakeMedia197 = {
+        ...mediaBase,
+        downloadAttachments: async (_deps, raw) => { dl.push(...raw); return [{ filename: 'q.png', contentType: 'image', localPath: imgPath }]; },
+        ocrImage: async (_deps, p) => ({ ok: true, text: 'OCR:' + p.image }),
+      };
+      const fbase197 = { deps: deps197, dataRoot: ws197, play: { sendCard: async () => ({ ok: true }), sendImage: async () => ({ ok: true }), sendImageCard: async () => ({ ok: true }), sendMedia: async () => ({ ok: true }), sendVoice: async () => ({ ok: true }), sendFile: async () => ({ ok: true }), sendVideo: async () => ({ ok: true }), keyboard: () => ({}), markdown: () => '', button: () => ({}), navButton: () => ({}) }, media: fakeMedia197, config: deps197.config, isOwner: () => false, canManage: () => false, logger: { info() {}, warn() {}, error() {}, debug() {} }, bus: { on: () => () => {}, emit: async () => ({}) } };
+      const s197 = { commands: [], tools: [], tasks: [], caps: {}, events: [], prompts: [], configs: {}, toolNames: new Set(), taskIds: new Set() };
+      const m197 = mediaMod.default.register(mkCtx197({ meta: { id: 'misc-media', name: '媒体能力', version: '1.0.0' }, sink: s197, logger: fbase197.logger, dataRoot: ws197, base: fbase197 }));
+      const ocr197 = s197.commands.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('识屏'));
+      const rq197 = await ocr197.run({ args: '', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: { quote: { attachments: [{ contentType: 'image', url: 'https://example.com/q.png', filename: 'q.png' }] } }, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
+      if (!/OCR:/.test(String(rq197))) problems197.push('引用图片 /识屏 失败：' + String(rq197).slice(0, 40));
+      if (!dl.some((a) => a.content_type === 'image' && a.url === 'https://example.com/q.png')) problems197.push('引用图片没走下载：' + JSON.stringify(dl).slice(0, 80));
+      dl.length = 0;
+      const rc197 = await ocr197.run({ args: '', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: {}, message: { attachments: [{ content_type: 'image', url: 'https://example.com/c.png', filename: 'c.png' }] }, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
+      if (!/OCR:/.test(String(rc197))) problems197.push('当前消息图片 /识屏 失败：' + String(rc197).slice(0, 40));
+      const bareImg = mediaMod.imageFromState({ downloadedFiles: [{ filename: 'a.png', contentType: 'image', localPath: imgPath }] });
+      if (bareImg !== imgPath) problems197.push('imageFromState 不认裸 contentType=image');
+    }
     // ④ 表情包命令：加载后空列表 → 无图添加拒绝 → 带假图添加后列表可见 → 发送走 image
     const { initModules } = await import(join(ROOT, 'lib/modules/index.js'));
     const mods197 = await initModules({ workspace: ws197, logger: { info() {}, warn() {}, error() {}, debug() {} } });

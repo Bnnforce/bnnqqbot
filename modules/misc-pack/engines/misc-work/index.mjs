@@ -37,6 +37,42 @@ export function parseWhen(text, now = Date.now()) {
   return 0;
 }
 
+/**
+ * 解析「时间 + 内容」整段文本（/日程 与 /日程 添加 共用）。
+ *
+ * 时间可能带空格（明天 09:00 / 2026-12-25 14:30），所以按前缀逐段试：
+ *   · 先试最长前缀（整串到第 3 个空白 / 第 2 段），再退化到第 1 段；
+ *   · 解析出时间后，剩余部分就是内容（内容允许含空格）；
+ *   · 都解析不出 → 看第一段是否"像时间"：像（含数字+冒号/「后」/日期）就给时间错误提示，
+ *     不像就当作裸写法但缺时间。
+ * 返回 { at, text } / { kind:'time', error } / { kind:'parse', error }。
+ */
+export function parseScheduleText(input, now = Date.now()) {
+  const s = String(input ?? '').trim();
+  if (!s) return { kind: 'parse', error: '日程内容不能为空。' };
+  const parts = s.split(/\s+/);
+  // 先试带空格的整段时间（明天 09:00 / 2026-12-25 14:30），再试不带空格的单段（10分钟后 / 18:30），
+  // 最后才试两段组合；避免「10分钟后 喝水」被切成「10分钟后 喝水」整段解析失败。
+  const tries = [parts[0], parts.length >= 2 ? parts.slice(0, 2).join(' ') : '', parts.length >= 3 ? parts.slice(0, 3).join(' ') : ''];
+  for (const cand of tries) {
+    if (!cand) continue;
+    const at = parseWhen(cand, now);
+    if (!at) continue;
+    const text = s.slice(cand.length).trim().slice(0, 120);
+    if (!text) return { kind: 'parse', error: '日程内容不能为空。' };
+    return { at, text };
+  }
+  const first = parts[0];
+  const looksTime = /[:：]|后|明天|今日|\d{1,2}[-/]\d{1,2}/.test(first);
+  if (looksTime && parts.length >= 2) {
+    // 时间像但解析失败（比如 25:00 或 明天没写几点）
+    const two = parts.length >= 2 ? parts.slice(0, 2).join(' ') : '';
+    const at = parseWhen(two, now);
+    if (!at) return { kind: 'time', error: '时间格式不认识：支持 HH:MM、明天 HH:MM、YYYY-MM-DD HH:MM、N分钟后、N小时后。' };
+  }
+  return { kind: 'parse', error: '格式：/日程 [添加] <时间> <内容>（如 明天 09:00 开会）' };
+}
+
 function fmt(ms) {
   try { return new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }); } catch { return String(ms); }
 }
@@ -94,7 +130,7 @@ export default {
     /* ── /日程 ── */
     ctx.command({
       name: ['日程', 'schedule'],
-      description: '群日程：/日程 查看 | /日程 添加 <时间> <内容>（如 明天 09:00 开会）| /日程 取消 <序号>',
+      description: '群日程：/日程 查看 | /日程 [添加] <时间> <内容>（如 明天 09:00 开会）| /日程 取消 <序号>',
       async run(p) {
         const gk = groupOf(p); if (!gk) return '这个命令只能在群里用。';
         const raw = String(p.args || '').trim();
@@ -112,19 +148,23 @@ export default {
           await mutate((next) => { const cur = (next[gk]?.schedules || []).filter((s) => !s.cancelled); if (!cur[n - 1]) return undefined; cur[n - 1].cancelled = true; hit = cur[n - 1]; return next; });
           return hit ? ('🗑️ 已取消：' + hit.text) : '没有第 ' + n + ' 条日程。';
         }
+        // 添加：支持「/日程 添加 明天 09:00 开会」与裸写法「/日程 明天 09:00 开会」
         if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
           const rest = raw.slice(raw.indexOf(' ') + 1).trim();
-          const sp = rest.indexOf(' ');
-          if (sp <= 0) return '格式：/日程 添加 <时间> <内容>（如 明天 09:00 开会）';
-          const whenText = rest.slice(0, sp); const text = rest.slice(sp + 1).trim().slice(0, 120);
-          const at = parseWhen(whenText, Date.now());
-          if (!at) return '时间格式不认识：支持 HH:MM、明天 HH:MM、YYYY-MM-DD HH:MM、N分钟后、N小时后。';
-          if (!text) return '日程内容不能为空。';
+          const r = parseScheduleText(rest);
+          if (r.error) return r.error;
           const name = String(p.senderName || p.senderId || '').slice(0, 20);
-          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at, text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
-          return '📅 已添加日程：' + fmt(at) + ' — ' + text;
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at: r.at, text: r.text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
+          return '📅 已添加日程：' + fmt(r.at) + ' — ' + r.text;
         }
-        return '格式：/日程 查看 | /日程 添加 <时间> <内容> | /日程 取消 <序号>';
+        const bare = parseScheduleText(raw);
+        if (!bare.error) {
+          const name = String(p.senderName || p.senderId || '').slice(0, 20);
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at: bare.at, text: bare.text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
+          return '📅 已添加日程：' + fmt(bare.at) + ' — ' + bare.text;
+        }
+        if (bare.kind === 'time') return bare.error;
+        return '格式：/日程 查看 | /日程 [添加] <时间> <内容>（如 明天 09:00 开会）| /日程 取消 <序号>';
       },
     });
 
