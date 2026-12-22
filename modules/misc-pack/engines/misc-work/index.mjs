@@ -1,0 +1,180 @@
+/**
+ * misc-work — 工作协同：待办 / 日程（数据走模块隔离目录 content/modules/misc-work/）
+ *
+ * 命令：/待办（列表 / 添加 / 完成 / 删除）、/日程（列表 / 添加）
+ * 工具：read_work（模型查群内待办与日程，不编造）
+ * 任务：misc-work.due 每 60s 扫到期日程并提醒（走 promptAgent 让 agent 生成一句话）
+ */
+
+const MAX_TODOS = 100;
+const MAX_SCHEDULES = 100;
+const DAY = 86400_000;
+
+/** 时间解析：HH:MM / 明天 HH:MM / N分钟后 / N小时后 / YYYY-MM-DD HH:MM；失败返回 0 */
+export function parseWhen(text, now = Date.now()) {
+  const s = String(text || '').trim();
+  if (!s) return 0;
+  let m = /^(\d+)\s*(分钟|分|min)\s*后/.exec(s);
+  if (m) return now + Number(m[1]) * 60_000;
+  m = /^(\d+)\s*(小时|时|h)\s*后/.exec(s);
+  if (m) return now + Number(m[1]) * 3600_000;
+  m = /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2})[:：](\d{2})$/.exec(s);
+  if (m) {
+    const t = Date.parse(m[1] + 'T' + String(m[2]).padStart(2, '0') + ':' + m[3] + ':00+08:00');
+    return Number.isFinite(t) ? t : 0;
+  }
+  m = /^(明天|明日)?\s*(\d{1,2})[:：](\d{2})$/.exec(s);
+  if (m) {
+    const h = Number(m[2]); const mi = Number(m[3]);
+    if (h > 23 || mi > 59) return 0;
+    const d = new Date(now + 8 * 3600 * 1000);
+    d.setUTCHours(h, mi, 0, 0);
+    if (m[1]) d.setUTCDate(d.getUTCDate() + 1);
+    let ts = d.getTime() - 8 * 3600 * 1000;
+    if (!m[1] && ts <= now) ts += DAY;
+    return ts;
+  }
+  return 0;
+}
+
+function fmt(ms) {
+  try { return new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }); } catch { return String(ms); }
+}
+
+export default {
+  id: 'misc-work',
+  name: '待办与日程',
+  version: '1.0.0',
+
+  register(ctx) {
+    const gkOf = (p) => String(p?.groupId || p?.peerId || 'global');
+    const load = () => ctx.data.json('work.json', {});
+    const mutate = (fn) => ctx.data.update('work.json', (cur) => fn(cur && typeof cur === 'object' ? { ...cur } : {}));
+    const groupOf = (p) => (p?.scope === 'group' && gkOf(p) && gkOf(p) !== 'global') ? gkOf(p) : '';
+
+    /* ── /待办 ── */
+    ctx.command({
+      name: ['待办', 'todo'],
+      description: '群待办：/待办 查看 | /待办 添加 内容 | /待办 完成 <序号> | /待办 删除 <序号>',
+      async run(p) {
+        const gk = groupOf(p); if (!gk) return '这个命令只能在群里用。';
+        const raw = String(p.args || '').trim();
+        const uid = String(p.senderId || ''); const name = String(p.senderName || uid).slice(0, 20);
+        const g = load()[gk] || {};
+        const todos = Array.isArray(g.todos) ? g.todos : [];
+        if (!raw || raw === '查看' || raw === 'list') {
+          if (!todos.length) return '本群还没有待办（/待办 添加 内容）。';
+          const lines = todos.map((t, i) => (i + 1) + '. ' + (t.done ? '[x] ' : '[ ] ') + t.text + (t.by ? ' — ' + t.by : ''));
+          return ['✅ **待办清单**（' + todos.filter((t) => !t.done).length + ' 未完成 / ' + todos.length + ' 总）', ''].concat(lines).concat(['', '/待办 完成 <序号> · /待办 删除 <序号>']).join('\n');
+        }
+        if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
+          const text = raw.slice(raw.indexOf(' ') + 1).trim().slice(0, 120);
+          if (!text) return '格式：/待办 添加 内容';
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.todos = (Array.isArray(x.todos) ? x.todos : []).concat([{ id: 't' + Date.now().toString(36), text, by: name, at: Date.now(), done: false }]).slice(-MAX_TODOS); return next; });
+          return '✅ 已添加待办：' + text;
+        }
+        if (raw.startsWith('完成 ') || raw.startsWith('done ')) {
+          const n = Number(raw.split(/\s+/)[1]);
+          if (!Number.isFinite(n) || n < 1) return '格式：/待办 完成 <序号>';
+          let hit = null;
+          await mutate((next) => { const cur = next[gk]?.todos; if (!Array.isArray(cur) || !cur[n - 1]) return undefined; cur[n - 1].done = true; cur[n - 1].doneAt = Date.now(); hit = cur[n - 1]; return next; });
+          return hit ? ('☑️ 已完成：' + hit.text) : '没有第 ' + n + ' 条待办。';
+        }
+        if (raw.startsWith('删除 ') || raw.startsWith('del ')) {
+          const n = Number(raw.split(/\s+/)[1]);
+          if (!Number.isFinite(n) || n < 1) return '格式：/待办 删除 <序号>';
+          let hit = null;
+          await mutate((next) => { const cur = next[gk]?.todos; if (!Array.isArray(cur) || !cur[n - 1]) return undefined; cur.splice(n - 1, 1); hit = true; return next; });
+          return hit ? '🗑️ 已删除第 ' + n + ' 条待办。' : '没有第 ' + n + ' 条待办。';
+        }
+        return '格式：/待办 查看 | /待办 添加 内容 | /待办 完成 <序号> | /待办 删除 <序号>';
+      },
+    });
+
+    /* ── /日程 ── */
+    ctx.command({
+      name: ['日程', 'schedule'],
+      description: '群日程：/日程 查看 | /日程 添加 <时间> <内容>（如 明天 09:00 开会）| /日程 取消 <序号>',
+      async run(p) {
+        const gk = groupOf(p); if (!gk) return '这个命令只能在群里用。';
+        const raw = String(p.args || '').trim();
+        const g = load()[gk] || {};
+        const items = (Array.isArray(g.schedules) ? g.schedules : []).filter((s) => !s.cancelled);
+        if (!raw || raw === '查看' || raw === 'list') {
+          if (!items.length) return '本群还没有日程（/日程 添加 明天 09:00 开会）。';
+          const sorted = items.slice().sort((a, b) => a.at - b.at);
+          return ['📅 **群日程**', ''].concat(sorted.map((s, i) => (i + 1) + '. ' + fmt(s.at) + ' — ' + s.text + (s.by ? '（' + s.by + '）' : ''))).join('\n');
+        }
+        if (raw.startsWith('取消 ') || raw.startsWith('del ') || raw.startsWith('cancel ')) {
+          const n = Number(raw.split(/\s+/)[1]);
+          if (!Number.isFinite(n) || n < 1) return '格式：/日程 取消 <序号>';
+          let hit = null;
+          await mutate((next) => { const cur = (next[gk]?.schedules || []).filter((s) => !s.cancelled); if (!cur[n - 1]) return undefined; cur[n - 1].cancelled = true; hit = cur[n - 1]; return next; });
+          return hit ? ('🗑️ 已取消：' + hit.text) : '没有第 ' + n + ' 条日程。';
+        }
+        if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
+          const rest = raw.slice(raw.indexOf(' ') + 1).trim();
+          const sp = rest.indexOf(' ');
+          if (sp <= 0) return '格式：/日程 添加 <时间> <内容>（如 明天 09:00 开会）';
+          const whenText = rest.slice(0, sp); const text = rest.slice(sp + 1).trim().slice(0, 120);
+          const at = parseWhen(whenText, Date.now());
+          if (!at) return '时间格式不认识：支持 HH:MM、明天 HH:MM、YYYY-MM-DD HH:MM、N分钟后、N小时后。';
+          if (!text) return '日程内容不能为空。';
+          const name = String(p.senderName || p.senderId || '').slice(0, 20);
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at, text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
+          return '📅 已添加日程：' + fmt(at) + ' — ' + text;
+        }
+        return '格式：/日程 查看 | /日程 添加 <时间> <内容> | /日程 取消 <序号>';
+      },
+    });
+
+    /* ── 到期提醒：每 60s 扫一次，交给 agent 生成一句提醒 ── */
+    ctx.task({
+      id: 'misc-work.due',
+      label: '日程到期提醒',
+      everyMs: 60_000,
+      async run() {
+        const now = Date.now(); const all = load(); let fired = 0;
+        for (const [gk, g] of Object.entries(all)) {
+          const list = Array.isArray(g?.schedules) ? g.schedules : [];
+          for (const s of list) {
+            if (s.notified || s.cancelled || s.at > now || s.at < now - 30 * 60_000) continue;
+            let ok = false;
+            try {
+              if (typeof ctx.base.promptAgent === 'function') {
+                const r = await ctx.base.promptAgent({ scope: 'group', targetId: gk, text: '（日程提醒）现在是 ' + fmt(s.at) + '，日程：' + s.text + '。请用一句话提醒群友。', tag: 'work-schedule' });
+                ok = Boolean(r && r.ok);
+              }
+            } catch { ok = false; }
+            await mutate((next) => { const cur = next[gk]?.schedules; if (!Array.isArray(cur)) return undefined; const hit = cur.find((x) => x.id === s.id); if (hit) { hit.notified = true; hit.notifiedAt = now; hit.notifiedOk = ok; } return next; });
+            fired += 1;
+          }
+        }
+        return { detail: fired ? ('触发 ' + fired + ' 条日程提醒') : '无到期日程' };
+      },
+    });
+
+    /* ── 只读工具 ── */
+    ctx.tool({
+      name: 'read_work',
+      description: '读取本群待办与日程（未完成优先）。',
+      parameters: { type: 'object', properties: { group_id: { type: 'string', description: '群 id；不填用当前会话所在群' } }, required: [] },
+      run: async (args, callCtx) => {
+        const fromCaller = String(callCtx?.caller?.scope === 'group' ? (callCtx.caller.targetId ?? '') : '').trim();
+        const gk = String(args?.group_id ?? '').trim() || fromCaller;
+        if (!gk) return { ok: false, error: '缺少 group_id（当前不在群聊上下文里）' };
+        const g = load()[gk] || {};
+        return {
+          ok: true,
+          todos: (g.todos || []).slice(-50).map((t) => ({ text: t.text, done: t.done === true, by: t.by || '' })),
+          schedules: (g.schedules || []).filter((s) => !s.cancelled).slice(-50).map((s) => ({ at: s.at, text: s.text, by: s.by || '' })),
+        };
+      },
+    });
+
+    ctx.prompt({
+      name: 'misc-work:hint',
+      text: '群里有待办与日程：/待办 查看/添加/完成/删除、/日程 查看/添加/取消。被问到待办或日程时先 read_work 查真实数据，不要编造；没有就照实说。',
+    });
+  },
+};

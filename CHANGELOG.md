@@ -1,3 +1,35 @@
+### 3.7.98 — 重构二期：平台运行时 + 统一卡片 + 六边形能力（社交/工作/媒体/热重载/Satori）
+
+本轮把「多协议平台层 + 统一卡片 + 能力补全」一次落地：零新依赖、QQ 路径零行为变化、所有新能力都走数据层与统一出口并有可复跑断言。
+
+**平台层与配置**
+- 新增 `lib/platform/` 契约（能力矩阵/统一消息/adapter 校验）、`route` 能力协商（显式降级）、`registry`（启停/健康/重连计数）、`fake` / `onebot11`（原生 WebSocket，token 必填空拒绝）/ `telegram`（原生 fetch long-poll）/ `satori`（WS+HTTP RPC）适配器；
+- 新增 `lib/platform/runtime.js`：配置→适配器、入站归一化→`handleInbound`、斜杠命令分发、bot shim（文本/图/语音/视频/文件）；`lib/index.js` 按 `platform` 分流：`qq` 原网关零变化、`none` 不启动、其他平台走 platform runtime；
+- 配置新增扁平键 `platform` / `onebotWsUrl` / `onebotToken` / `telegramBotToken` / `satoriWsUrl` / `satoriToken` / `ownersByPlatform`（共 59 键；config-routes 校验、README 表、配置矩阵、`config-complete/config-defaults/config-consumers` 全覆盖）；
+- 会话键平台命名空间（QQ 旧格式零迁移，其他平台 `qqbot:<platform>:<appId>:<scope>:<peer>`）+ 群数据目录 `lib/base/group-key.js`（QQ 旧 `group_<gid>`，其他平台 `group_<platform>_<gid>`，枚举按平台过滤；历史/群史/生活/关联/归档管道与模块枚举统一走它）。
+
+**统一卡片与特殊卡片**
+- 新增 `lib/card/`：`model`（语义动作归一化/校验/卡片 IR）、`render/qq`（与旧 `playMarkdown/playKeyboard` 逐字节一致）、`render/plain`（plain/numbered 降级）、`send`（唯一出口，返回 degraded/mode）；旧 `lib/base/play/card.js` 仅转导出；
+- 新增 `lib/card/special.js`：审批/问答产出统一 IR（`approvalCard`/`questionCard`），QQ 文本与键盘逐字节不变、按钮 `data` 编码不变；`approval-renderer`/`question-renderer` 只转调。
+
+**基础设施**
+- `base/trace`（traceId 贯通日志）、`base/metrics`（入站/回复/失败/限频/去重命中/错误/agent 回合/令牌，跨天清零落盘）、`base/dedup`（入站幂等）、`base/outbox`（持久化出站队列+退避）、`base/queue`（持久化任务队列+死信）、`base/health`（健康度摘要，`/自检` 提供健康行）、`transport/limiter`（按平台令牌桶 + 429 尊重）、`transport/retry`（失败分类）。
+
+**六边形能力（模块，全部走数据层隔离 + 有界）**
+- 社交 `misc-social`：/投票 /报名 /提醒 /公告 /群规 /警告 /抽奖 + `read_social` + 30s 提醒触发任务；
+- 工作 `misc-work`（/待办 /日程 + `read_work` + 到期提醒）、`misc-kb`（/知识库 添加/导入/列表/删除 + /问 + `search_kb`，BM25、分块与导入上限）；
+- 媒体 `misc-media`：/朗读（宿主 `textToSpeech` 合成 PCM→WAV，缓存有界）、/识屏（视觉模型 OCR，复用 vision 工具底层）、/表情包 添加/发送/列表/删除 + `ocr_image`/`list_stickers`；平台适配器支持图片/语音/视频/文件消息段；
+- 模块系统：`ctx.scope` 子引擎 id 跟踪（合并包卸载能清干净）、`mount.reload` 事务式预检+预加载、模块配置 `defineConfig`。
+
+**热重载（dev-only）**
+- 新增 `lib/runtime/reload.js`：L1 事务式模块软重载（预检 import+register，失败保留旧表，原地换表，generation+1，单会话上限 50 次）与 L2 适配器热插拔（旧停新起，会话/数据不动）；
+- `dev.reload` / `platform.swap` RPC + 面板「模块」页 dev-only 软重载按钮（关时给可读拒绝）；`scripts/hot-reload-audit.mjs` 实测。
+
+**headless / 文档**
+- 新增 `scripts/headless-compat.mjs`（最小 ctx 下 `apply()` 可启动、`platform=none` 不启适配器、基础层/注册表就绪、面板 RPC 缺服务静默跳过）；
+- 新增 `docs/部署形态.md`（web/headless/SDK 形态、headless 配置、平台与账号边界、排障），README 增「独立部署（headless）」并收录文档索引；
+- check 断言块 190 → 198：191 platform-runtime / 192 card-special / 193 headless-compat / 194 social-suite / 195 work-suite / 196 hot-reload / 197 media-suite / 198 platform-satori；
+- 文档对齐：命令 51 / 工具 62 / 任务 13 / 模块 6（28 引擎）/ 配置 59 键 / 198 块。
 ### 3.7.97 — 临时目录治理 + 数据层自愈 + 抽签签文库接线 + 文档/工作区整理
 
 本轮做三件事：把长期泄漏的运行时垃圾从根上修掉、补上数据层登记自洽、把仓库/工作区文档理清。

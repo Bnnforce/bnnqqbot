@@ -1,0 +1,6 @@
+id=misc-work
+name=待办与日程
+version=1.0.0
+description=群待办与日程管理（/待办 /日程）
+author=bnn
+builtin=true

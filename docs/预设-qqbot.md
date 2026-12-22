@@ -18,7 +18,7 @@ QQ 群聊助手和编码会话不是一类东西：它不需要终端、文件�
 | `time-context` | 时间上下文 |
 | `skill-filesystem` + `tool-skill` | 技能目录与 `skill` 工具 |
 | `tool-web` | `web_search` / `web_fetch`（QQ 助手需要联网查事实） |
-| `tool-office` | Office 文档渲染/转换/重算 |
+| `tool-document` | Office 文档渲染/转换/重算 |
 | **`bnnqqbot-preset`**（`dsh-bnnqqbot/preset`） | QQ 特化：`tools.restrict` 兜底收窄（当终端/文件/计划/子代理/插件管理来自**宿主全局**时 deny 掉；预设本身已不挂它们）；追加「QQ 会话约定」提示段（order 480） |
 | `compaction` 组 | 上下文压缩 + 工具结果裁剪 |
 

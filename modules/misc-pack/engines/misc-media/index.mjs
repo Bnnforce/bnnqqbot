@@ -1,0 +1,192 @@
+/**
+ * misc-media — 媒体能力：TTS 朗读 / OCR 识屏 / 表情包管理
+ *
+ * 依赖基础层 media 门面（宿主 textToSpeech / llm+attachments 服务；不引新依赖）：
+ *   · /朗读 <文本>   → TTS 合成 WAV → sendMedia 发语音；
+ *   · /识屏 [提示]    → 当前消息或引用里的图片 → OCR 文本；
+ *   · /表情包 添加 <关键词> | /表情包 <关键词> | /表情包 列表 | /表情包 删除 <关键词>；
+ *   · 工具 ocr_image / list_stickers（只读）。
+ * 数据：content/modules/misc-media/stickers.json + stickers/（隔离、有界）。
+ */
+import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
+import { join, basename, extname } from 'node:path';
+
+export const MAX_STICKERS = 200;
+export const STICKER_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+export const MAX_STICKER_BYTES = 5 * 1024 * 1024;
+
+/** 从命令上下文/工具上下文里找当前消息的图片支持（返回可传入 ocrImage 的本地路径或 URL） */
+export function imageFromState(state) {
+  try {
+    const pick = (list) => {
+      for (const f of Array.isArray(list) ? list : []) {
+        if (!f) continue;
+        if (/^image\//i.test(String(f.contentType ?? '')) && f.localPath) return String(f.localPath);
+      }
+      return '';
+    };
+    return pick(state?.downloadedFiles) || pick(state?.downloadedQuoteFiles);
+  } catch { return ''; }
+}
+
+/** 把文件名压成安全片段（只留字母数字下划线连字符与中文，最长 40） */
+export function safeKey(text) {
+  const s = String(text ?? '').trim().replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+  return s || '';
+}
+
+export default {
+  id: 'misc-media',
+  name: '媒体能力',
+  version: '1.0.0',
+
+  register(ctx) {
+    ctx.defineConfig({
+      title: '媒体能力',
+      fields: [
+        { key: 'ttsMaxChars', type: 'number', label: '朗读字数上限', default: 300, min: 1, max: 2000, help: '单次 /朗读 的文本上限（超出请分段）' },
+        { key: 'stickerMaxKB', type: 'number', label: '表情包单文件上限(KB)', default: 4096, min: 64, max: 20480, help: '保存表情包时的大小上限' },
+      ],
+    });
+    const cfgOf = () => { try { return ctx.config || {}; } catch { return {}; } };
+    const depsOf = () => ctx.base.deps || {};
+    const stickerDir = () => join(ctx.data.dir, 'stickers');
+    const loadStickers = () => {
+      const all = ctx.data.json('stickers.json', {});
+      return all && typeof all === 'object' ? all : {};
+    };
+    const mutateStickers = (fn) => ctx.data.update('stickers.json', (cur) => fn(cur && typeof cur === 'object' ? { ...cur } : {}));
+
+    /** 取当前消息里可用的图片（本地路径，或 QQ 附件对象） */
+    async function currentImage(c) {
+      const local = imageFromState(c?.state);
+      if (local) return local;
+      const raw = (c?.message?.attachments || []).filter((a) => /^image\//i.test(String(a?.content_type ?? a?.contentType ?? '')) && a?.url);
+      if (raw.length > 0 && ctx.base.media?.downloadAttachments) {
+        const files = await ctx.base.media.downloadAttachments(depsOf(), raw);
+        const hit = files.find((f) => f && /^image\//i.test(String(f.contentType ?? '')) && f.localPath);
+        if (hit) return hit.localPath;
+      }
+      return '';
+    }
+
+    /* ── /朗读 ── */
+    ctx.command({
+      name: ['朗读', 'tts'],
+      description: '把文字合成语音发出来：/朗读 <文本>（空则朗读引用消息）',
+      async run(c) {
+        if (!ctx.base.media?.synthesizeToFile) return '媒体能力未就绪（缺少 media 门面）。';
+        let text = String(c.args ?? '').trim();
+        if (!text) text = String(c.state?.quote?.text ?? '').trim();
+        if (!text) return '格式：/朗读 <文本>（或引用一条文字消息再发 /朗读）';
+        const maxChars = Math.max(1, Number(cfgOf().ttsMaxChars) || 300);
+        const sliced = text.slice(0, maxChars);
+        const task = c.exec?.signal || c.signal || undefined;
+        const r = await ctx.base.media.synthesizeToFile(depsOf(), { text: sliced, signal: task });
+        if (!r || r.ok !== true) return '语音合成失败：' + String((r && r.error) || '未知原因');
+        const sent = await ctx.card.sendMedia(c, r.path);
+        if (sent && sent.ok === true) return { kind: 'noop' };
+        return '语音发不出去：' + String((sent && sent.error) || '未知原因');
+      },
+    });
+
+    /* ── /识屏 ── */
+    ctx.command({
+      name: ['识屏', 'ocr'],
+      description: '识别图片里的文字：发图后 /识屏（或引用图片消息 /识屏 [提示]）',
+      async run(c) {
+        if (!ctx.base.media?.ocrImage) return '媒体能力未就绪（缺少 media 门面）。';
+        const image = await currentImage(c);
+        if (!image) return '没找到图片：请在发图时带 /识屏，或引用一条图片消息再发 /识屏。';
+        const extra = String(c.args ?? '').trim();
+        const prompt = extra ? ('按这个要求处理图片：' + extra.slice(0, 200) + '。尽量只输出有用的文字结果。') : '';
+        const r = await ctx.base.media.ocrImage(depsOf(), { image, prompt });
+        if (!r || r.ok !== true) return '识屏失败：' + String((r && r.error) || '未知原因');
+        const body = String(r.text ?? '').trim();
+        if (!body) return '图片里没有识别到文字。';
+        const out = body.length > 1800 ? body.slice(0, 1800) + String.fromCharCode(10) + '…（已截断）' : body;
+        return '🖼️ **识屏结果**' + String.fromCharCode(10) + String.fromCharCode(10) + out;
+      },
+    });
+
+    /* ── /表情包 ── */
+    ctx.command({
+      name: ['表情包', 'sticker'],
+      description: '表情包：/表情包 添加 <关键词>（配图/引用图）· /表情包 <关键词> · /表情包 列表 · /表情包 删除 <关键词>',
+      async run(c) {
+        const raw = String(c.args ?? '').trim();
+        const stickers = loadStickers();
+        const keywords = Object.keys(stickers);
+        if (!raw || raw === '列表' || raw === 'list') {
+          if (!keywords.length) return '还没有表情包（/表情包 添加 关键词，配一张图一起发）。';
+          return '🎨 **表情包**（' + keywords.length + ' 个）' + String.fromCharCode(10) + keywords.map((k, i) => (i + 1) + '. ' + k).join(String.fromCharCode(10));
+        }
+        if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
+          const key = safeKey(raw.slice(raw.indexOf(' ') + 1));
+          if (!key) return '格式：/表情包 添加 <关键词>（同时带图或引用图片消息）';
+          const image = await currentImage(c);
+          if (!image) return '没找到图片：把图片和「/表情包 添加 ' + key + '」一起发，或引用一条图片消息。';
+          let info;
+          try { info = statSync(image); } catch { return '图片读不到：' + image; }
+          if (!info.isFile()) return '不是文件：' + image;
+          const maxKB = Math.max(64, Number(cfgOf().stickerMaxKB) || 4096);
+          if (info.size > maxKB * 1024) return '图片太大（' + Math.round(info.size / 1024) + 'KB，上限 ' + maxKB + 'KB）。';
+          const ext = extname(image).toLowerCase();
+          if (!STICKER_EXTS.includes(ext)) return '不支持的表情包格式（只收 png/jpg/gif/webp）：' + ext;
+          try { mkdirSync(stickerDir(), { recursive: true }); } catch (e) { return '创建表情包目录失败：' + (e instanceof Error ? e.message : String(e)); }
+          const file = key + '-' + Date.now().toString(36) + ext;
+          try { copyFileSync(image, join(stickerDir(), file)); } catch (e) { return '保存表情包失败：' + (e instanceof Error ? e.message : String(e)); }
+          let count = 0;
+          await mutateStickers((cur) => { const old = cur[key]; if (old && old.file) { try { unlinkSync(join(stickerDir(), basename(String(old.file)))); } catch { /* ignore */ } } cur[key] = { file, at: Date.now(), by: String(c.senderId || '') }; const keys = Object.keys(cur); if (keys.length > MAX_STICKERS) for (const k of keys.slice(0, keys.length - MAX_STICKERS)) { try { unlinkSync(join(stickerDir(), basename(String(cur[k]?.file || '')))); } catch { /* ignore */ } delete cur[k]; } count = Object.keys(cur).length; return cur; });
+          return '🎨 已保存表情包「' + key + '」（共 ' + count + ' 个）。发 /表情包 ' + key + ' 即可发送。';
+        }
+        if (raw.startsWith('删除 ') || raw.startsWith('del ') || raw.startsWith('remove ')) {
+          const key = safeKey(raw.slice(raw.indexOf(' ') + 1));
+          if (!key) return '格式：/表情包 删除 <关键词>';
+          const hit = stickers[key];
+          if (!hit) return '没有这个表情包：' + key;
+          const canManage = ctx.isOwner(String(c.senderId || '')) || (typeof ctx.canManage === 'function' && ctx.canManage(String(c.senderId || ''))) || String(hit.by || '') === String(c.senderId || '');
+          if (!canManage) return '只有主人或添加者能删除表情包。';
+          try { unlinkSync(join(stickerDir(), basename(String(hit.file)))); } catch { /* ignore */ }
+          await mutateStickers((cur) => { delete cur[key]; return cur; });
+          return '🗑️ 已删除表情包「' + key + '」。';
+        }
+        // 发送：/表情包 <关键词>
+        const key = safeKey(raw);
+        const hit = stickers[key];
+        if (!hit) return '没有表情包「' + raw + '」（/表情包 列表 可看全部）。';
+        const path = join(stickerDir(), basename(String(hit.file || '')));
+        if (!existsSync(path)) return '表情包文件丢失了：' + key + '（重新 /表情包 添加 ' + key + '）';
+        const sent = await ctx.card.image(c, path);
+        if (sent && sent.ok === true) return { kind: 'noop' };
+        return '表情包发送失败：' + String((sent && sent.error) || '未知原因');
+      },
+    });
+
+    /* ── 只读工具 ── */
+    ctx.tool({
+      name: 'ocr_image',
+      description: '识别图片文字（OCR）。传本地绝对路径或 http(s) 图片 URL；被问到图里的文字/截图内容时用，不要凭空编造。',
+      parameters: { type: 'object', properties: { image: { type: 'string', description: '绝对路径或 http(s) URL' }, prompt: { type: 'string', description: '可选：额外要求（如只取表格/翻译）' } }, required: ['image'] },
+      run: async (args) => {
+        if (!ctx.base.media?.ocrImage) return { ok: false, error: '媒体能力未就绪' };
+        const r = await ctx.base.media.ocrImage(depsOf(), { image: String(args?.image ?? ''), prompt: String(args?.prompt ?? '') });
+        return r && r.ok === true ? { ok: true, text: r.text, model: r.model, mimeType: r.mimeType, bytes: r.bytes } : { ok: false, error: String((r && r.error) || '识屏失败') };
+      },
+    });
+    ctx.tool({
+      name: 'list_stickers',
+      description: '列出本群已保存的表情包关键词（发 /表情包 <关键词> 可发图）。',
+      parameters: { type: 'object', properties: {} },
+      run: async () => {
+        const stickers = loadStickers();
+        return { ok: true, keywords: Object.keys(stickers).slice(0, MAX_STICKERS), count: Object.keys(stickers).length };
+      },
+    });
+
+    ctx.prompt({
+      name: 'misc-media:hint',
+      text: '媒体能力：/朗读 <文本>（TTS 语音）、/识屏（识别图片文字）、/表情包 添加/发送/列表/删除。被问到图片里的文字时先用 ocr_image 识别，不要编造；语音合成未配置时照实说明原因。',
+    });
+  },
+};

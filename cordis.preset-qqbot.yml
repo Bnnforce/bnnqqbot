@@ -44,8 +44,8 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
-          - id: tool-office
-            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
           # QQ 特化：tools.restrict 兜底收窄群聊用不到的工具 + 追加「QQ 会话约定」提示段（本包 lib/preset.js）
           - id: bnnqqbot-preset
             name: dsh-bnnqqbot/preset

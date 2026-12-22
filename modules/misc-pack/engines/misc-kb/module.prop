@@ -1,0 +1,6 @@
+id=misc-kb
+name=群知识库
+version=1.0.0
+description=群知识库：MD/TXT 导入、BM25 检索、群内问答
+author=bnn
+builtin=true

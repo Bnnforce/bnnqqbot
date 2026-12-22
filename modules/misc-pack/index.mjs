@@ -12,6 +12,10 @@
 import engine0 from './engines/misc-roam/index.mjs';
 import engine1 from './engines/misc-selfcheck/index.mjs';
 import engine2 from './engines/misc-weekly/index.mjs';
+import engine3 from './engines/misc-social/index.mjs';
+import engine4 from './engines/misc-work/index.mjs';
+import engine5 from './engines/misc-kb/index.mjs';
+import engine6 from './engines/misc-media/index.mjs';
 
 export const meta = {
   id: 'misc-pack',
@@ -30,6 +34,10 @@ export default {
       ['misc-roam', engine0],
       ['misc-selfcheck', engine1],
       ['misc-weekly', engine2],
+      ['misc-social', engine3],
+      ['misc-work', engine4],
+      ['misc-kb', engine5],
+      ['misc-media', engine6],
     ];
     for (const [legacyId, engine] of engines) {
       // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，

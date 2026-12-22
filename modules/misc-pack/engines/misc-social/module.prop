@@ -1,0 +1,6 @@
+id=misc-social
+name=群社交
+version=1.0.0
+description=投票/报名/提醒/公告/群规/警告/抽奖
+author=bnn
+builtin=true

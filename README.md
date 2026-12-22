@@ -29,7 +29,7 @@ DSH 设置 → **Bnn 机器人** 是一个单页控制台，顶部三个一级�
 | 一级区 | 子页 | 内容 |
 |---|---|---|
 | **管理** | 连接 | 绑定 QQ 机器人账号（扫码 / 手动 / 已绑定 / 解绑） |
-| | 访问与权限 / 回复行为 / 会话与追问 / 模型与提示词 / 视觉与附件 / 运行与排查 | 6 个配置子页（52 项配置全部可调）+ 路径管理；共用同一常驻面板与底部固定保存栏，切页不丢草稿 |
+| | 访问与权限 / 回复行为 / 会话与追问 / 模型与提示词 / 视觉与附件 / 运行与排查 | 6 个配置子页（59 项配置全部可调）+ 路径管理；共用同一常驻面板与底部固定保存栏，切页不丢草稿 |
 | | 主人 | 主人名单（配对码认领 / 批量添加 / 改名 / 移除）、识别来源与 ★主人 标记（策略在「配置」里改） |
 | | 路径 | 目录推导 / 缺失补全 / 路径推导（[docs/路径管理.md](./docs/路径管理.md)） |
 | | 规则 | 9 条代码门禁（权限/数据/玩法/命令/禁言参数），保存即生效并同步文档 |
@@ -52,7 +52,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 | | 官方 | zaofan | **本仓库** |
 |---|---|---|---|
-| 代码量 | 437 KB | 24 MB | **约 4.9 MB 源码（lib 3.8 + modules 1.1，24 个模块引擎）+ 6 个内置模块** |
+| 代码量 | 437 KB | 24 MB | **约 4.9 MB 源码（lib 3.8 + modules 1.1，28 个模块引擎）+ 6 个内置模块** |
 | 许可 | MIT | AFL-3.0 | **MIT** |
 | 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
 | 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
@@ -89,6 +89,17 @@ dsh plugin --profile web add ./dsh-bnnqqbot-*.tgz
 
 左侧栏只有一个 **BnnBot** 入口；首次打开会自动弹一份 5 步新手指引（右上角「使用引导」可重看）。面板分三个一级区（**总览 / 功能 / 管理**），
 每区下面一排二级页签（见上表）；切换一级区时自动落到该区第一个子页。
+
+## 独立部署（headless）
+
+不想要网页面板、只想让机器人在服务器/容器/termux 常驻：用 headless profile。同一份插件代码，管理靠命令与 `cordis.patch.yml`（面板 RPC 在无宿主 Connection 时自动跳过，不报错）。
+
+```bash
+dsh plugin --profile headless add dsh-bnnqqbot
+dsh --profile headless
+```
+
+多平台在配置里切：`platform: qq | onebot11 | telegram | satori | none`（`onebotWsUrl`/`onebotToken`、`telegramBotToken` 必填才能启动对应适配器）。详见 [docs/部署形态.md](docs/部署形态.md)。
 
 ## 使用
 
@@ -191,6 +202,13 @@ QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 hos
 | `modulesEnabled` | true | 是否启用模块系统 |
 | `modulesAutoInstall` | true | 首次启动把插件自带模块装到 Bot/modules |
 | `ownerIds` | — | 主人 OpenID（权限判定依据） |
+| `platform` | qq | 平台适配器：qq=QQ 官方 / onebot11 / telegram / satori / none |
+| `onebotWsUrl` | — | OneBot11 正向 WebSocket 地址（启用 onebot11 时必填） |
+| `onebotToken` | — | OneBot11 access_token（必填，空 token 拒绝启动） |
+| `telegramBotToken` | — | Telegram Bot Token（启用 telegram 时必填） |
+| `satoriWsUrl` | — | Satori 协议 WebSocket 地址（启用 satori 时必填） |
+| `satoriToken` | — | Satori access token（必填，空 token 拒绝启动） |
+| `ownersByPlatform` | [] | 按平台的主人名单（旧 ownerIds 视为 qq） |
 | `dataRoot` | — | 数据根目录覆盖（留空用 <Bot根>/用户数据） |
 | `modulesDefaultEnabled` | false | 新模块默认是否启用（安全默认关） |
 | `replyGate` | smart | 回复判定：all 每条都回 / mention 仅被 @ 或叫名字 / smart 预筛后再由模型判断沉默（`[[NOREPLY]]`） |
@@ -274,7 +292,7 @@ rm -rf <工作区>/Bot/用户数据
 ## 开发
 
 ```bash
-node scripts/check.mjs           # 自检（150+ 项，184 个断言块）
+node scripts/check.mjs           # 自检（150+ 项，198 个断言块）
 node scripts/quality-report.mjs   # 全部质量套件 → docs/质量报告.md
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
@@ -461,6 +479,7 @@ node scripts/tmp-clean.mjs  # 临时垃圾扫描
 | [准则-事件与接入](docs/准则-事件与接入.md) | 鉴权、WebSocket、Webhook、事件清单 |
 | [SDK API 使用说明](docs/SDK-API-使用说明.md) | 33 个 SDK 方法用了哪些、为什么不用其余 |
 | [开发指南](docs/开发指南.md) | 开发环境、自检/质量套件、调试、数据层、临时目录与发版 |
+| [部署形态](docs/部署形态.md) | web / headless / SDK 三种形态与 headless 配置 |
 
 ## 发版 / Release
 

@@ -12,7 +12,9 @@
  * 没有引擎日志或没有 token 时**跳过**（exit 0 + skip），方便在 CI/别的机器上跑。
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 import { homedir } from 'node:os';
 const logPath = process.env.BNN_ENGINE_LOG || join(dirname(homedir()), 'engine.log');
 const quiet = (line) => console.log(line);
@@ -42,6 +44,9 @@ const call = async (method, payload = {}, targetEndpoint = endpoint) => {
   return { status: res.status, body, text };
 };
 const st = await call('admin.status');
+const repoPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const runningVer = st.body?.result?.value?.version?.running || '';
+const staleEngine = Boolean(runningVer && repoPkg.version && runningVer !== repoPkg.version);
 check('精确路由可达（不再是 404）', st.status === 200 && st.body?.result?.ok === true, 'HTTP ' + st.status + ' ' + String(st.body?.result?.error?.code || ''));
 if (st.body?.result?.ok === true) {
   const v = st.body.result.value.version;
@@ -130,7 +135,8 @@ const mo = await call('model.options', {}, 'dsh-qqbot/config');
 const presets = (mo.body?.result?.value?.presets) || [];
 const qqPreset = presets.find((p) => p && p.id === 'qqbot');
 check('内置 qqbot 预设已列出', Boolean(qqPreset), presets.map((p) => p.id).join(','));
-check('qqbot 预设未 broken', Boolean(qqPreset) && !qqPreset.broken, qqPreset && qqPreset.broken ? String(qqPreset.broken).slice(0, 80) : 'ok');
+if (staleEngine) quiet('skip: qqbot 预设 broken 断言（运行中插件 v' + runningVer + ' ≠ 仓库 v' + repoPkg.version + '，重启后由真机验证；静态解析见 check 175）');
+else check('qqbot 预设未 broken', Boolean(qqPreset) && !qqPreset.broken, qqPreset && qqPreset.broken ? String(qqPreset.broken).slice(0, 80) : 'ok');
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }
 for (const p of problems) quiet('  - ' + p);

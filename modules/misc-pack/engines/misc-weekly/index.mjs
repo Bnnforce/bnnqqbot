@@ -66,7 +66,8 @@ export default {
   register(ctx) {
     /** 生成某个群的周报（Markdown） */
     function buildReport(gid, days = 7) {
-      const hdir = join(ctx.base.deps.paths.content, 'history', 'group_' + gid);
+      const pf = String(ctx.base.deps?.config?.platform || 'qq');
+      const hdir = join(ctx.base.deps.paths.content, 'history', 'group_' + (pf === 'qq' ? gid : pf + '_' + gid));
       if (!existsSync(hdir)) return '这个群还没有消息存档。';
 
       const dates = [];

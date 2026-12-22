@@ -1,0 +1,6 @@
+id=misc-media
+name=媒体能力
+version=1.0.0
+description=TTS 朗读、OCR 识屏、表情包管理
+author=bnn
+builtin=true

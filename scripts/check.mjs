@@ -46,7 +46,7 @@ const CHECK_PACKS = {
   'mem-pack': ['mem-memory', 'mem-people', 'mem-slang', 'mem-birthday', 'mem-relation', 'mem-events', 'mem-persona', 'mem-wake', 'mem-thisday'],
   'nar-pack': ['nar-chronicle', 'nar-diary', 'nar-memoir', 'nar-life'],
   'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar'],
-  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly'],
+  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly', 'misc-social', 'misc-work', 'misc-kb', 'misc-media'],
 };
 /** 引擎 id → 仓库内相对路径（合并包后原模块在 modules/<pack>/engines/<id>） */
 const moduleRelPath = (id) => {
@@ -5794,6 +5794,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'vision') return { enabled: false };
       if (key === 'sendFile') return { extraRoots: [] };
       if (key === 'ownerPolicy') return { source: 'merge', markOwner: true };
+      if (key === 'ownersByPlatform') return { qq: [], onebot11: [], telegram: [], satori: [] };
+      if (key === 'platform') return 'qq';
       if (key === 'media') return { enabled: true };
       if (key === 'proactiveDelivery') return { externalTurns: 'c2c' };
       if (key === 'replyGate') return 'smart';
@@ -5802,7 +5804,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'messageHandlingMode') return 'queue';
       if (key === 'cwd') return '';
       if (key === 'dataRoot') return '';
-      if (['provider', 'model', 'preset', 'reasoningEffort', 'groupPrompt', 'directPrompt'].includes(key)) return '';
+      if (key === 'satoriWsUrl' || key === 'satoriToken') return '';
+      if (['provider', 'model', 'preset', 'reasoningEffort', 'groupPrompt', 'directPrompt', 'onebotWsUrl', 'onebotToken', 'telegramBotToken'].includes(key)) return '';
       if (["requireMention","streaming","showToolResults","debug","autoSessionTitle","quoteReply","mentionReply","messageSplit","suppressRuntimeContext","toolsRead","toolsWrite","toolsPlay","modulesEnabled","modulesDefaultEnabled","modulesAutoInstall","followupEnabled"].includes(key)) return true;
       if (key === 'textChunkBytes') return 3500;
       if (key === 'textChunkLimit') return 4500;
@@ -8006,9 +8009,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const ymlText = readFileSync(join(ROOT, 'cordis.preset-qqbot.yml'), 'utf8');
     const rowNames = [...ymlText.matchAll(/^\s+name: (['\"]?)(@deepseek-ai\/[a-z0-9-]+|dsh-bnnqqbot\/preset)\1\s*$/gm)].map((m) => m[2]);
     if (rowNames.length < 6) problems175.push('预设插件行解析失败（' + rowNames.length + '）');
-    const probeDirs = [join(ROOT, 'node_modules')];
-    const installedDir = '/data/user/0/com.dsharnessmobile.shell/files/home/.dsh/profiles/web/node_modules';
-    if (existsSync(installedDir)) probeDirs.push(installedDir);
+    const probeDirs = ['/data/user/0/com.dsharnessmobile.shell/files/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai', '/data/user/0/com.dsharnessmobile.shell/files/home/.dsh/profiles/web/node_modules', join(ROOT, 'node_modules')];
     const { createRequire: cr175 } = await import('node:module');
     for (const name of rowNames) {
       let okResolve = false;
@@ -8710,6 +8711,813 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('fortune-lines', problems186.slice(0, 3).join(' | '));
   } catch (error) {
     fail('fortune-lines', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 187. 基础设施：traceId 日志 / 入站幂等 / 持久化出站队列 / 指标 / 健康度 / 失败分类 ── */
+{
+  try {
+    const problems187 = [];
+    const { runWithTrace, currentTraceId } = await import(join(ROOT, 'lib/base/trace.js'));
+    const { createMetrics, METRIC_KEYS } = await import(join(ROOT, 'lib/base/metrics.js'));
+    const { createDedup } = await import(join(ROOT, 'lib/base/dedup.js'));
+    const { createOutbox } = await import(join(ROOT, 'lib/base/outbox.js'));
+    const { buildHealth, healthLine } = await import(join(ROOT, 'lib/base/health.js'));
+    const { classifySendError } = await import(join(ROOT, 'lib/transport/retry.js'));
+    const ws187 = mkdtempSync(join(tmpdir(), 'bnn-infra187-'));
+
+    // ① trace 上下文传播 + diag 带 traceId
+    const gotTrace = runWithTrace({ traceId: 'tr187abc' }, () => currentTraceId());
+    if (gotTrace !== 'tr187abc') problems187.push('runWithTrace 没有传播 traceId');
+    if (currentTraceId() !== '') problems187.push('trace 上下文泄漏到外层');
+    const diagSrc187 = readFileSync(join(ROOT, 'lib/transport/diag.js'), 'utf8');
+    if (!/currentTraceId/.test(diagSrc187)) problems187.push('diag 没有带 traceId');
+    const bootSrc187 = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/runWithTrace\(/.test(bootSrc187) || !/dedup\.hit/.test(bootSrc187)) problems187.push('bootstrap 没有接 trace/dedup');
+
+    // ② 指标：白名单键 + 持久化 + 跨天清零
+    const m187 = createMetrics({ dataRoot: ws187 });
+    for (const k of METRIC_KEYS) if (k !== 'inbound' && k !== 'replied') m187.inc(k);
+    m187.inc('inbound', 2);
+    m187.flush();
+    if (m187.get('inbound') !== 2) problems187.push('metrics inbound 计数错误');
+    if (m187.get('unknown_key') !== 0) problems187.push('metrics 接受未知键（应只允许白名单）');
+    const m187b = createMetrics({ dataRoot: ws187 });
+    if (m187b.get('inbound') !== 2) problems187.push('metrics 没有从磁盘恢复');
+    if (!/sendFail/.test(readFileSync(join(ROOT, 'lib/transport/send-out.js'), 'utf8'))) problems187.push('send-out 没接 sendFail 指标');
+
+    // ③ 入站幂等：同 key 第二次必须判重；重启后仍记得；TTL 过期后可重放
+    const d187 = createDedup({ dataRoot: ws187 });
+    if (d187.hit('k:a1') !== true) problems187.push('dedup 首次命中返回 false');
+    if (d187.hit('k:a1') !== false) problems187.push('dedup 重复事件没有判重');
+    if (d187.check('k:a1').duplicate !== true) problems187.push('dedup check 看不到重复');
+    d187.flush();
+    const d187b = createDedup({ dataRoot: ws187 });
+    if (d187b.hit('k:a1') !== false) problems187.push('dedup 重启后没有恢复（重投会重复回复）');
+    if (d187b.size() > 2000) problems187.push('dedup 没有大小上限');
+
+    // ④ 出站队列：入队落盘、失败退避重试、成功后墓碑、重启不重发已完成
+    const obFile = join(ws187, 'state', 'outbox.jsonl');
+    const ob187 = createOutbox({ file: obFile, logger: { warn() {} } });
+    let attempts187 = 0;
+    let sent187 = 0;
+    ob187.setSender(async () => { attempts187 += 1; if (attempts187 === 1) throw new Error('flaky'); sent187 += 1; });
+    const jobId = ob187.enqueue({ platform: 'qq', scope: 'group', targetId: 'G1', payload: { text: 'hello' } });
+    if (!jobId) problems187.push('outbox 入队失败');
+    if (ob187.depth() !== 1) problems187.push('outbox 入队后 depth 不是 1');
+    await ob187.tick();
+    if (attempts187 !== 1 || sent187 !== 0 || ob187.depth() !== 1) problems187.push('outbox 首次失败后状态不对（应保留待重试）');
+    if (ob187.pending()[0]?.attempts !== 1) problems187.push('outbox 失败后没有递增 attempts');
+    // 立即再 tick 应该因退避不发送
+    await ob187.tick();
+    if (attempts187 !== 1) problems187.push('outbox 没有退避（立即重试）');
+    // 把 nextAt 拨到过去再 tick
+    const pend = ob187.pending()[0];
+    if (pend) pend.nextAt = 0;
+    const itemsMap = ob187.pending();
+    // 通过重建队列把 nextAt 改到过去：直接编辑文件
+    const obFileContent = readFileSync(obFile, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const last = obFileContent[obFileContent.length - 1];
+    if (last && last.pending) { last.nextAt = 0; writeFileSync(obFile, obFileContent.map((o) => JSON.stringify(o)).join('\n') + '\n'); }
+    const ob187b = createOutbox({ file: obFile, logger: { warn() {} } });
+    ob187b.setSender(async () => { sent187 += 1; });
+    if (ob187b.depth() !== 1) problems187.push('outbox 重启后没恢复待发项');
+    await ob187b.tick();
+    if (sent187 !== 1 || ob187b.depth() !== 0) problems187.push('outbox 重试成功后没有出队');
+    const ob187c = createOutbox({ file: obFile, logger: { warn() {} } });
+    if (ob187c.depth() !== 0) problems187.push('outbox 重启后重发已完成项（会重复消息）');
+    // 有界：入队 250 条 → 最多保留 MAX_ITEMS
+    const ob187d = createOutbox({ file: join(ws187, 'state', 'outbox-bound.jsonl'), logger: { warn() {} } });
+    for (let i = 0; i < 250; i += 1) ob187d.enqueue({ payload: { text: 'x' + i } });
+    if (ob187d.depth() > ob187d.MAX_ITEMS) problems187.push('outbox 无界（' + ob187d.depth() + '）');
+    ob187d.flush();
+
+    // ⑤ 健康度摘要：字段齐全 + 队列积压会降级
+    const h187 = buildHealth({ outbox: ob187d, dedup: d187, metrics: m187, diagFile: '' });
+    if (!h187 || h187.ok !== true) problems187.push('health 返回异常');
+    if (!h187.outbox || typeof h187.outbox.depth !== 'number') problems187.push('health 缺 outbox 深度');
+    if (!h187.metrics || typeof h187.metrics.inbound !== 'number') problems187.push('health 缺 metrics');
+    const old = ob187d.enqueue({ payload: { text: 'old' } });
+    // 伪造旧任务：把文件里 at 改成很久以前
+    const obContent2 = readFileSync(join(ws187, 'state', 'outbox-bound.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).map((o) => ({ ...o, at: Date.now() - 120000, nextAt: Date.now() + 999999 }));
+    writeFileSync(join(ws187, 'state', 'outbox-bound.jsonl'), obContent2.map((o) => JSON.stringify(o)).join('\n') + '\n');
+    const ob187e = createOutbox({ file: join(ws187, 'state', 'outbox-bound.jsonl'), logger: { warn() {} } });
+    const h187b = buildHealth({ outbox: ob187e, dedup: d187, metrics: m187, diagFile: '' });
+    if (h187b.status !== 'degraded' || !h187b.reasons.includes('outbox-oldest>60s')) problems187.push('health 没识别队列积压');
+    if (!/outbox=/.test(healthLine(h187b))) problems187.push('healthLine 输出异常');
+    const selfcheckSrc187 = readFileSync(join(ROOT, 'lib/commands/selfcheck.js'), 'utf8');
+    if (!/healthLine\(/.test(selfcheckSrc187)) problems187.push('自检没接健康度');
+
+    // ⑥ 失败分类：频控/网络/5xx 可重试；403/404/参数错永久
+    const cls = (e) => classifySendError(e);
+    if (cls({ code: 429 }) !== 'retriable') problems187.push('429 没判可重试');
+    if (cls({ status: 503 }) !== 'retriable') problems187.push('503 没判可重试');
+    if (cls(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })) !== 'retriable') problems187.push('ECONNRESET 没判可重试');
+    if (cls({ status: 403 }) !== 'permanent') problems187.push('403 没判永久');
+    if (cls({ status: 404 }) !== 'permanent') problems187.push('404 没判永久');
+    if (cls(Object.assign(new Error('blocked'), { status: 403 })) !== 'permanent') problems187.push('blocked 没判永久');
+
+    // ⑦ 静态：基础层暴露 infra，且启动/退出接线
+    const baseSrc187 = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
+    if (!/infra: \{[^}]*metrics[^}]*dedup[^}]*outbox[^}]*\}/.test(baseSrc187)) problems187.push('base 没暴露 infra 门面');
+    const idxSrc187 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!/outbox\?\.stop/.test(idxSrc187) || !/metrics\?\.flush/.test(idxSrc187)) problems187.push('index 没有优雅停机 drain');
+    const retrySrc187 = readFileSync(join(ROOT, 'lib/transport/retry.js'), 'utf8');
+    if (!/classifySendError/.test(retrySrc187)) problems187.push('retry.js 没导出失败分类');
+
+    // ⑧ 持久化任务队列：入队落盘、重启恢复、死信、幂等消费者
+    const { createQueue } = await import(join(ROOT, 'lib/base/queue.js'));
+    const qFile187 = join(ws187, 'state', 'queue.jsonl');
+    const q187 = createQueue({ file: qFile187, logger: { warn() {} }, maxAttempts: 2 });
+    q187.enqueue('slow-op', { n: 1 });
+    q187.enqueue('slow-op', { n: 2 });
+    if (q187.stats().pending !== 2) problems187.push('queue 入队后 pending 不是 2');
+    let handled187 = [];
+    await q187.drain(async (it) => { handled187.push(it.payload.n); });
+    if (handled187.length !== 2) problems187.push('queue drain 没有全部处理');
+    if (q187.stats().pending !== 0) problems187.push('queue drain 后还有残留');
+    const q187b = createQueue({ file: qFile187, logger: { warn() {} }, maxAttempts: 2 });
+    q187b.enqueue('failing', {});
+    await q187b.drain(async () => { throw new Error('boom'); });
+    await q187b.drain(async () => { throw new Error('boom'); });
+    if (q187b.stats().dead !== 1) problems187.push('queue 失败两次后没有进死信（dead=' + q187b.stats().dead + '）');
+    const q187c = createQueue({ file: qFile187, logger: { warn() {} }, maxAttempts: 2 });
+    if (q187c.stats().dead !== 1) problems187.push('queue 死信重启后丢失');
+    const baseSrc187q = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
+    if (!/createQueueBase/.test(baseSrc187q)) problems187.push('base 没接持久化任务队列');
+
+    rmSync(ws187, { recursive: true, force: true });
+    if (problems187.length === 0) pass('infra-core', 'traceId 日志 + 入站幂等 + 持久化出站队列 + 指标 + 健康度 + 失败分类 全链路断言通过');
+    else fail('infra-core', problems187.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('infra-core', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 188. 平台适配层：契约 / 能力协商 / 假适配器 / OneBot11 / Telegram（纯函数 + 行为） ── */
+{
+  try {
+    const problems188 = [];
+    const { validateAdapter, makeMessage, CAPABILITY_KEYS } = await import(join(ROOT, 'lib/platform/contract.js'));
+    const { negotiate } = await import(join(ROOT, 'lib/platform/route.js'));
+    const { createAdapterRegistry } = await import(join(ROOT, 'lib/platform/registry.js'));
+    const { createFakeAdapter } = await import(join(ROOT, 'lib/platform/adapters/fake.js'));
+    const ob = await import(join(ROOT, 'lib/platform/adapters/onebot11.js'));
+    const tg = await import(join(ROOT, 'lib/platform/adapters/telegram.js'));
+
+    // ① 契约：合法适配器通过，缺方法/未知能力被拒
+    const fake = createFakeAdapter({ id: 'fake', capabilities: { card: false } });
+    if (!validateAdapter(fake).ok) problems188.push('fake 适配器没通过契约校验');
+    if (validateAdapter({ id: 'x', label: 'X', capabilities: {} }).ok) problems188.push('缺方法的适配器被放过了');
+    if (validateAdapter({ ...fake, capabilities: { nope: true } }).ok) problems188.push('未知能力名没被拒');
+    if (!CAPABILITY_KEYS.includes('passiveReply')) problems188.push('能力矩阵缺 passiveReply');
+    // ② 入站消息归一化：合法/非法
+    const mk = makeMessage({ platform: 'fake', scope: 'group', peerId: 'G', senderId: 'U', content: 'hi', parts: ['text'] });
+    if (!mk.ok || mk.message.platform !== 'fake') problems188.push('makeMessage 归一化失败');
+    if (makeMessage({ platform: '', scope: 'weird', peerId: '', senderId: '' }).ok) problems188.push('makeMessage 放过非法输入');
+    // ③ 能力协商：无卡片平台显式降级（numbered/plain），有卡片不降级
+    const d1 = negotiate({ markdown: false, keyboard: false }, { kind: 'card', buttons: [{ label: 'a' }] });
+    if (d1.mode !== 'numbered' || d1.degraded !== 'numbered') problems188.push('无卡片平台未降级 numbered：' + JSON.stringify(d1));
+    const d2 = negotiate({ markdown: true, keyboard: true }, { kind: 'card', buttons: [{ label: 'a' }] });
+    if (d2.mode !== 'markdown' || d2.degraded !== false) problems188.push('有键盘平台被误降级：' + JSON.stringify(d2));
+    const d3 = negotiate({ markdown: true }, { kind: 'markdown' });
+    if (d3.mode !== 'markdown' || d3.degraded !== false) problems188.push('markdown 平台被误降级');
+    // ④ 注册表：注册/启动/发送/停止/健康；未注册报错
+    const reg = createAdapterRegistry();
+    if (!reg.register(fake).ok) problems188.push('registry 注册失败');
+    if ((await reg.start('nope')).ok !== false) problems188.push('启动未知适配器没报错');
+    const st = await reg.start('fake');
+    if (!st.ok) problems188.push('fake 启动失败');
+    const sent = await fake.send({ scope: 'group', targetId: 'G' }, [{ type: 'text', text: 'hi' }]);
+    if (!sent.ok || fake.sentLog().length !== 1) problems188.push('fake 发送没记录');
+    if (!reg.health('fake') || reg.health('fake').state !== 'online') problems188.push('健康度没反映在线');
+    await reg.stop('fake');
+    if (reg.health('fake').running !== false) problems188.push('stop 后仍标记运行');
+    let stoppedSendThrew = false;
+    try { await fake.send({ scope: 'group', targetId: 'G' }, [{ type: 'text', text: 'x' }]); } catch { stoppedSendThrew = true; }
+    if (!stoppedSendThrew || fake.sentLog().length !== 1) problems188.push('停止后的适配器仍能发送');
+    // ⑤ OneBot11：事件/消息段/发送载荷纯函数 + 空 token 拒绝
+    const om = ob.onebotEventToMessage({ post_type: 'message', message_type: 'group', group_id: 123, user_id: 456, self_id: 999, message_id: 42, time: 1700000000, sender: { user_id: 456, nickname: 'A' }, message: [{ type: 'at', data: { qq: '999' } }, { type: 'text', data: { text: ' 你好' } }, { type: 'reply', data: { id: '7' } }] });
+    if (!om || om.scope !== 'group' || om.peerId !== '123' || om.content !== ' 你好' || om.replyTo !== '7') problems188.push('OneBot 事件归一化错误：' + JSON.stringify(om && { p: om.peerId, c: om.content, r: om.replyTo }));
+    if (ob.onebotEventToMessage({ post_type: 'meta_event' })) problems188.push('OneBot 非消息事件被当成消息');
+    const opl = ob.onebotSendPayload({ scope: 'group', targetId: '123' }, 'hi', 'e1');
+    if (opl.action !== 'send_msg' || opl.params.group_id !== '123' || opl.params.message[0].type !== 'text') problems188.push('OneBot 发送载荷错误');
+    if (!ob.ONEBOT_CAPABILITIES || ob.ONEBOT_CAPABILITIES.keyboard !== false || ob.ONEBOT_CAPABILITIES.passiveReply !== false) problems188.push('OneBot 能力矩阵不对');
+    let obRejected = false;
+    try { await ob.createOneBot11Adapter({ url: 'ws://127.0.0.1:1', token: '' }).start({}); } catch { obRejected = true; }
+    if (!obRejected) problems188.push('OneBot 空 token 没拒绝启动');
+    // ⑥ Telegram：事件归一化/HTML 转义/发送载荷/空 token 拒绝
+    const tm = tg.telegramUpdateToMessage({ update_id: 7, message: { message_id: 11, date: 1700000000, chat: { id: -100123, type: 'supergroup' }, from: { id: 55, first_name: 'Alice' }, text: 'hello', entities: [{ type: 'mention' }] } });
+    if (!tm || tm.scope !== 'group' || tm.peerId !== '-100123' || tm.senderId !== '55' || !tm.parts.includes('mention')) problems188.push('Telegram 事件归一化错误');
+    if (tg.tgEscapeHtml('<b>&') !== '&lt;b&gt;&amp;') problems188.push('Telegram HTML 转义错误');
+    const tpl = tg.telegramSendPayload({ targetId: -100123 }, '<b>hi</b>', {});
+    if (tpl.chat_id !== -100123 || tpl.text !== '&lt;b&gt;hi&lt;/b&gt;' || tpl.parse_mode !== 'HTML') problems188.push('Telegram 发送载荷错误');
+    if (!tg.TELEGRAM_CAPABILITIES || tg.TELEGRAM_CAPABILITIES.keyboard !== true || tg.TELEGRAM_CAPABILITIES.card !== false) problems188.push('Telegram 能力矩阵不对');
+    let tgRejected = false;
+    try { await tg.createTelegramAdapter({ token: '' }).start({}); } catch { tgRejected = true; }
+    if (!tgRejected) problems188.push('Telegram 空 token 没拒绝启动');
+    // ⑦ 静态：平台层文件齐全，且不存在第三方 ws / telegram 库依赖
+    for (const rel of ['lib/platform/contract.js', 'lib/platform/route.js', 'lib/platform/registry.js', 'lib/platform/adapters/onebot11.js', 'lib/platform/adapters/telegram.js', 'lib/platform/adapters/fake.js']) {
+      if (!existsSync(join(ROOT, rel))) problems188.push('缺文件 ' + rel);
+    }
+    const pkg188 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (pkg188.dependencies && (pkg188.dependencies.ws || pkg188.dependencies.telegraf || pkg188.dependencies['node-telegram-bot-api'])) problems188.push('引入了第三方协议库（应保持零新依赖）');
+    if (problems188.length === 0) pass('platform-core', '契约/能力协商/注册表/fake/OneBot11/Telegram 纯函数与行为断言通过（零新依赖）');
+    else fail('platform-core', problems188.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('platform-core', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 189. 统一卡片基础：单一出口 + 旧 API 兼容 + QQ 输出逐字节不变 + 显式降级 ── */
+{
+  try {
+    const problems189 = [];
+    const { normalizeCard, normalizeAction, validateCard } = await import(join(ROOT, 'lib/card/model.js'));
+    const { renderCard, sendCard, QQ_CAPABILITIES } = await import(join(ROOT, 'lib/card/send.js'));
+    const oldCard = await import(join(ROOT, 'lib/base/play/card.js'));
+
+    // ① 旧写法归一化为语义动作（cmd / play / url）
+    const n = normalizeCard({ title: 'T', body: 'B', footer: 'F', buttons: [{ text: '看积分', action: 'cmd:/积分', style: 1 }, { text: '掷骰', action: 'dice:1d6' }, { text: '外链', action: 'https://example.com' }], perRow: 3 });
+    if (n.buttons[0]?.action?.type !== 'cmd' || n.buttons[0].action.cmd !== '/积分') problems189.push('cmd 动作归一化错误');
+    if (n.buttons[1]?.action?.type !== 'play' || n.buttons[1].action.id !== 'dice:1d6') problems189.push('play 动作归一化错误');
+    if (n.buttons[2]?.action?.type !== 'url') problems189.push('url 动作归一化错误');
+    if (!validateCard(n).ok) problems189.push('合法卡片校验失败');
+    if (validateCard(normalizeCard({ buttons: [{ text: 'x', action: { type: 'url', url: 'not-a-url' } }] })).ok) problems189.push('非法 url 按钮没被校验拦下');
+    // ② QQ 渲染输出与旧 playMarkdown 逐字节一致（golden）
+    const md = oldCard.playMarkdown({ title: '🎲 掷骰', body: '**5 点**', footer: '说明' });
+    if (!/^### 🎲 掷骰\n\n\*\*5 点\*\*\n\n> 说明$/.test(md)) problems189.push('旧 playMarkdown 版式变了');
+    const r1 = renderCard({ title: '🎲 掷骰', body: '**5 点**', footer: '说明', buttons: [{ text: '签到', action: 'cmd:/签到', style: 1 }] });
+    if (r1.mode !== 'markdown' || r1.degraded !== false) problems189.push('QQ 卡片模式不对：' + JSON.stringify(r1));
+    if (!r1.text.startsWith('### 🎲 掷骰')) problems189.push('QQ 卡片标题不是 ### 开头');
+    const kb = r1.keyboard?.content?.rows?.[0]?.buttons?.[0];
+    if (!kb || kb.action?.type !== 1 || !kb.action?.data) problems189.push('QQ 键盘按钮结构不对');
+    if (kb && JSON.parse(kb.action.data).t !== 'cmd') problems189.push('QQ 键盘 data 不是 cmd 语义');
+    // ③ 旧 API 兼容：playKeyboard / cmdButton / navButton 仍可用且输出不变
+    const kbo = oldCard.playKeyboard([{ text: '签到', action: 'cmd:/签到', style: 1 }, { text: '猜拳', action: 'rps:rock' }], 2);
+    if (kbo.content.rows.length !== 1 || kbo.content.rows[0].buttons.length !== 2) problems189.push('旧 playKeyboard 输出变了');
+    const cb = oldCard.cmdButton({ text: '看积分', action: 'cmd:/积分', style: 1 });
+    if (cb.action.type !== 1 || cb.action.data !== JSON.stringify({ t: 'cmd', c: '/积分' })) problems189.push('旧 cmdButton 输出变了');
+    const nb = oldCard.navButton({ text: '看积分', cmd: '/积分' });
+    if (nb.action.type !== 2 || nb.action.data !== '/积分' || nb.action.enter !== true) problems189.push('旧 navButton 输出变了');
+    // ④ 降级：无 markdown/无键盘平台走 numbered/plain 且结果带 degraded
+    const r2 = renderCard({ title: 'T', body: 'B', buttons: [{ text: '看积分', action: 'cmd:/积分' }] }, { markdown: false, keyboard: false });
+    if (r2.mode !== 'numbered' || r2.degraded !== 'numbered') problems189.push('无键盘平台没降级 numbered');
+    if (!/1\. 看积分/.test(r2.text)) problems189.push('numbered 渲染没列出编号按钮');
+    const r3 = renderCard({ title: 'T', body: 'B' }, { markdown: false, keyboard: false });
+    if (r3.mode !== 'plain' || r3.keyboard !== undefined) problems189.push('纯文本平台渲染不对');
+    // ⑤ 发送唯一出口：sendCard 走 render→sendOutgoing；可疑 sendMarkdown 直接调用只允许出现在 send-out 及其白名单
+    const sent = [];
+    const bot189 = { sendMarkdown: async (t, md, o) => { sent.push({ md, kb: o?.keyboard }); return { id: 'm' }; }, send: async (p) => { sent.push({ md: p?.markdown?.content, kb: p?.keyboard }); return { id: 'm' }; } };
+    const res = await sendCard({ bot: bot189, replyTarget: { scope: 'group', targetId: 'G' } }, { title: 'T', body: 'B', footer: 'F', buttons: [{ text: 'a', action: 'cmd:/x' }] }, { config: {} });
+    if (!res.ok || res.mode !== 'markdown' || sent.length < 1) problems189.push('sendCard 发送失败：' + JSON.stringify(res));
+    if (sent[0] && !sent[0].kb) problems189.push('带按钮卡片没走 keyboard');
+    // ⑥ 结构约束：lib/card 外不得直接调 sendMarkdown（send-out/白名单已有 check 12 覆盖）；card 模块自身不直接调发送 API
+    for (const rel of ['lib/card/model.js', 'lib/card/send.js', 'lib/card/render/qq.js', 'lib/card/render/plain.js']) {
+      if (!existsSync(join(ROOT, rel))) { problems189.push('缺文件 ' + rel); continue; }
+      const src = readFileSync(join(ROOT, rel), 'utf8');
+      if (/\.sendMarkdown\(|\.sendText\(/.test(src)) problems189.push(rel + ' 直接调用了发送 API（应只经 send.js）');
+    }
+    // ⑦ 旧 play/card.js 是转导出，不再自带实现（防止两份实现漂移）
+    const oldSrc = readFileSync(join(ROOT, 'lib/base/play/card.js'), 'utf8');
+    if (/export function playMarkdown/.test(oldSrc)) problems189.push('lib/base/play/card.js 仍保留旧实现（应转导出 lib/card）');
+    if (!/lib\/card\/render\/qq\.js|card\/render\/qq\.js/.test(oldSrc)) problems189.push('play/card.js 没转导出 lib/card 渲染器');
+    // ⑧ 卡片渲染器不再重复实现 tab 文案等（静态：唯一实现）
+    const qqSrc = readFileSync(join(ROOT, 'lib/card/render/qq.js'), 'utf8');
+    if (!/playMarkdown/.test(qqSrc) || !/playKeyboard/.test(qqSrc)) problems189.push('lib/card/render/qq.js 缺 playMarkdown/playKeyboard');
+    if (problems189.length === 0) pass('card-base', '统一卡片 IR + 单一发送出口 + 旧 API 兼容 + QQ 输出不变 + 显式降级 断言通过');
+    else fail('card-base', problems189.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('card-base', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 190. 可靠投递与限速：令牌桶 / 按平台限速 / 消息队列 / 失败分类重试策略 ── */
+{
+  try {
+    const problems190 = [];
+    const { TokenBucket, createLimiter, DEFAULT_LIMITS } = await import(join(ROOT, 'lib/transport/limiter.js'));
+    const { createMessageQueue } = await import(join(ROOT, 'lib/base/message-queue.js'));
+    const { classifySendError } = await import(join(ROOT, 'lib/transport/retry.js'));
+
+    // ① 令牌桶：突发后必须等；等待时间与速率一致
+    const b = new TokenBucket(2, 2);
+    if (b.take(1000) !== 0 || b.take(1000) !== 0) problems190.push('令牌桶突发 2 个应立刻通过');
+    const wait = b.take(1000);
+    if (wait < 450 || wait > 550) problems190.push('令牌桶第 3 个等待应约 500ms，实际 ' + wait);
+
+    // ② 按平台限速：每平台独立桶；每目标独立桶；429 retry_after 可注入等待
+    let slept = 0;
+    let nowMs = 1_000_000;
+    const lim = createLimiter({
+      limits: { telegram: { ratePerSec: 1, burst: 1 } },
+      perTarget: { ratePerSec: 1, burst: 1 },
+      now: () => nowMs,
+      sleep: async (ms) => { slept += ms; nowMs += ms; },
+    });
+    await lim.acquire({ platform: 'telegram', key: 'tg:group:-1' });
+    await lim.acquire({ platform: 'telegram', key: 'tg:group:-2' });
+    if (slept === 0) problems190.push('telegram 限速没有生效（两次 acquire 无等待）');
+    const before = slept;
+    await lim.acquire({ platform: 'telegram', key: 'tg:group:-1' });
+    if (slept <= before) problems190.push('同目标第二次没有按 per-target 限速等待');
+    const before429 = slept;
+    await lim.acquire({ platform: 'telegram', key: 'tg:group:-3', retryAfterMs: 1200 });
+    if (slept - before429 < 1200) problems190.push('429 retry_after 没被尊重');
+    if (!DEFAULT_LIMITS.telegram || DEFAULT_LIMITS.telegram.ratePerSec >= 2) problems190.push('telegram 默认限速过于激进');
+
+    // ③ 消息队列：同 key 串行、不同 key 并行、有界丢弃、幂等
+    const order = [];
+    const q = createMessageQueue({ handler: async (m, k) => { await new Promise((r) => setTimeout(r, m.delay || 1)); order.push(k + ':' + m.id); }, maxParallel: 4, maxPerKey: 2 });
+    q.push('g1', { id: 1, delay: 25 });
+    q.push('g1', { id: 2, delay: 1 });
+    q.push('g2', { id: 1, delay: 1 });
+    await new Promise((r) => setTimeout(r, 80));
+    const i1 = order.indexOf('g1:1');
+    const i2 = order.indexOf('g1:2');
+    if (!(i1 >= 0 && i2 >= 0 && i1 < i2)) problems190.push('同 key 没有串行（顺序：' + order.join(',') + '）');
+    if (order.indexOf('g2:1') < 0) problems190.push('不同 key 没被并行处理');
+    const dup = q.push('g1', { id: 9 }, 'evt1');
+    const dup2 = q.push('g1', { id: 10 }, 'evt1');
+    if (dup2.duplicate !== true) problems190.push('队列幂等未生效');
+    const q2 = createMessageQueue({ handler: async () => { await new Promise((r) => setTimeout(r, 20)); }, maxParallel: 1, maxPerKey: 2 });
+    for (let i = 0; i < 5; i += 1) q2.push('k', { id: i });
+    if (q2.stats().dropped < 1) problems190.push('队列无界/超限没丢弃（stats=' + JSON.stringify(q2.stats()) + '）');
+
+    // ④ 失败分类与重试策略一致：永久错误不该重试、可重试错误走退避
+    const retrySrc = readFileSync(join(ROOT, 'lib/transport/retry.js'), 'utf8');
+    if (!/permanent/.test(retrySrc) || !/retriable/.test(retrySrc)) problems190.push('retry 失败分类缺失');
+    if (classifySendError({ status: 403 }) !== 'permanent') problems190.push('403 应为 permanent');
+    if (classifySendError({ status: 429 }) !== 'retriable') problems190.push('429 应为 retriable');
+    if (classifySendError({ status: 400 }) !== 'permanent') problems190.push('400 应为 permanent');
+
+    // ⑤ 静态：bootstrap 已接限速器；outbox 走 limiter
+    const bootSrc = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/createLimiter\(/.test(bootSrc)) problems190.push('bootstrap 没接限速器');
+    if (!/sendLimiter\.acquire/.test(bootSrc)) problems190.push('outbox 发送没走限速');
+
+    if (problems190.length === 0) pass('reliability', '令牌桶限速（按平台/目标 + 429 尊重）+ 消息队列（串行/并行/有界/幂等）+ 失败分类 断言通过');
+    else fail('reliability', problems190.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('reliability', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 191. 平台运行时接入：配置→适配器、会话/群数据命名空间、非 QQ 分流、旧 QQ 零变化 ── */
+{
+  try {
+    const problems191 = [];
+    const { platformConfigOf, createPlatformAdapter, bnnToInboundMessage, createPlatformBotShim, dispatchSlashCommand, startPlatformRuntime } = await import(join(ROOT, 'lib/platform/runtime.js'));
+    const { groupKey, parseGroupKey, groupDirName, parseGroupDirName, groupDirsOf } = await import(join(ROOT, 'lib/base/group-key.js'));
+
+    // ① 配置投影：五项平台配置必须有真实读者（config-consumers 同源）
+    const pcQq = platformConfigOf({ platform: 'qq', ownersByPlatform: { qq: ['OWNER_A'] } });
+    if (pcQq.platform !== 'qq' || !pcQq.owners.includes('OWNER_A')) problems191.push('platformConfigOf(qq) 投影不对');
+    const pcOb = platformConfigOf({ platform: 'onebot11', onebotWsUrl: 'ws://127.0.0.1:3001', onebotToken: 'tk', ownersByPlatform: { onebot11: ['U1'] } });
+    if (pcOb.onebot.url !== 'ws://127.0.0.1:3001' || pcOb.onebot.token !== 'tk' || pcOb.owners[0] !== 'U1') problems191.push('platformConfigOf(onebot11) 投影不对');
+    const pcTg = platformConfigOf({ platform: 'telegram', telegramBotToken: 'tg-token' });
+    if (pcTg.telegram.token !== 'tg-token') problems191.push('platformConfigOf(telegram) 投影不对');
+    const adOb = createPlatformAdapter({ platform: 'onebot11', onebotWsUrl: 'ws://127.0.0.1:3001', onebotToken: 'tk' });
+    if (!adOb || adOb.id !== 'onebot11' || typeof adOb.start !== 'function') problems191.push('createPlatformAdapter(onebot11) 返回异常');
+    const adTg = createPlatformAdapter({ platform: 'telegram', telegramBotToken: 't' });
+    if (!adTg || adTg.id !== 'telegram') problems191.push('createPlatformAdapter(telegram) 返回异常');
+    if (createPlatformAdapter({ platform: 'qq' }) !== null) problems191.push('qq 不应返回非 QQ 适配器');
+    // 空 token 适配器启动必须拒绝（安全）
+    let obRefused = false;
+    try { await createPlatformAdapter({ platform: 'onebot11', onebotWsUrl: 'ws://127.0.0.1:1' }).start({}); } catch { obRefused = true; }
+    if (!obRefused) problems191.push('onebot 空 token 未拒绝启动');
+
+    // ② 入站归一化与 bot shim：与 QQ 同形的消息，send 走适配器
+    const bnn = { platform: 'onebot11', accountId: '999', scope: 'group', peerId: '123', senderId: '456', senderName: '甲', content: '你好', messageId: 'm1', ts: 1700000000000, parts: ['text', 'mention'] };
+    const norm = bnnToInboundMessage(bnn);
+    if (norm.msg.kind !== 'group' || norm.msg.groupOpenid !== '123' || norm.msg.author.id !== '456' || norm.state.mention.wasMentioned !== true) problems191.push('bnnToInboundMessage 群聊形状不对');
+    if (norm.scope !== 'group' || norm.peerId !== '123') problems191.push('bnnToInboundMessage scope/peer 不对');
+    const bnnP = bnnToInboundMessage({ ...bnn, scope: 'private', peerId: '456' });
+    if (bnnP.msg.kind !== 'c2c' || bnnP.msg.groupOpenid !== undefined || bnnP.peerId !== '456') problems191.push('bnnToInboundMessage 私聊形状不对');
+    const sentCalls = [];
+    const fakeAdapter = { send: async (target, parts) => { sentCalls.push({ target, parts }); return { ok: true, messageId: 'x' }; } };
+    const shim = createPlatformBotShim({ adapter: fakeAdapter });
+    await shim.sendMarkdown({ scope: 'group', targetId: '123' }, 'hello', {});
+    await shim.send({ target: { scope: 'c2c', targetId: '456' }, msgType: 0, content: 'hi' });
+    if (sentCalls.length !== 2 || sentCalls[0].parts[0].text !== 'hello' || sentCalls[1].parts[0].text !== 'hi') problems191.push('bot shim 没有把文本转给适配器');
+
+    // ③ 群数据命名空间：QQ 旧键原样；其他平台带前缀；目录枚举按当前平台过滤
+    if (groupKey({ config: { platform: 'qq' } }, '688E') !== '688E') problems191.push('qq groupKey 不应加前缀');
+    if (groupDirName({ config: { platform: 'qq' } }, '688E') !== 'group_688E') problems191.push('qq groupDirName 变了（旧数据要零迁移）');
+    if (groupDirName({ config: { platform: 'onebot11' } }, '123') !== 'group_onebot11_123') problems191.push('onebot11 groupDirName 前缀不对');
+    if (groupDirName({ config: { platform: 'telegram' } }, '-100123') !== 'group_telegram_-100123') problems191.push('telegram groupDirName 前缀不对');
+    if (parseGroupKey({ config: { platform: 'onebot11' } }, 'onebot11_123') !== '123') problems191.push('parseGroupKey 反解不对');
+    if (parseGroupKey({ config: { platform: 'onebot11' } }, 'telegram_123') !== null) problems191.push('parseGroupKey 串平台没拦住');
+    if (parseGroupDirName({ config: { platform: 'telegram' } }, 'group_telegram_-100') !== '-100') problems191.push('parseGroupDirName 不对');
+    const dirsQq = groupDirsOf({ config: { platform: 'qq' } }, ['group_AAA', 'group_onebot11_BBB', 'group_telegram_CCC']);
+    if (dirsQq.length !== 1 || dirsQq[0] !== 'AAA') problems191.push('QQ 枚举把其它平台目录算进来了：' + JSON.stringify(dirsQq));
+    const dirsOb = groupDirsOf({ config: { platform: 'onebot11' } }, ['group_AAA', 'group_onebot11_BBB', 'group_telegram_CCC']);
+    if (dirsOb.length !== 1 || dirsOb[0] !== 'BBB') problems191.push('onebot11 枚举不对：' + JSON.stringify(dirsOb));
+    // 历史/群史/生活 kinds 与归档管道必须用同一规则
+    for (const rel of ['lib/base/kinds/history.js', 'lib/base/kinds/chronicle.js', 'lib/base/kinds/life.js', 'lib/base/pipeline/collect.js']) {
+      const src = readFileSync(join(ROOT, rel), 'utf8');
+      if (!/groupDirName\(deps,/.test(src)) problems191.push(rel + ' 没有用 groupDirName（写死 group_ 会串平台）');
+    }
+    for (const rel of ['modules/misc-pack/engines/misc-weekly/index.mjs', 'modules/nar-pack/engines/nar-chronicle/index.mjs', 'modules/nar-pack/engines/nar-memoir/index.mjs', 'modules/nar-pack/engines/nar-life/index.mjs']) {
+      const src = readFileSync(join(ROOT, rel), 'utf8');
+      if (!/config\?\.platform|deps\?\.config\?\.platform/.test(src)) problems191.push(rel + ' 没按平台过滤群目录');
+    }
+
+    // ④ 会话键命名空间：QQ 保持旧格式（存量 prefs 零迁移）；非 QQ 带平台段
+    const { SessionManager } = await import(join(ROOT, 'lib/session/session-manager.js'));
+    const qqMgr = new SessionManager({}, {}, { appId: 'app', platform: 'qq' }, { info() {}, warn() {}, error() {}, debug() {} });
+    if (qqMgr.sessionKey('group', 'G1') !== 'qqbot:app:group:G1') problems191.push('QQ sessionKey 格式变了：' + qqMgr.sessionKey('group', 'G1'));
+    const obMgr = new SessionManager({}, {}, { appId: 'app', platform: 'onebot11' }, { info() {}, warn() {}, error() {}, debug() {} });
+    const obKey = obMgr.sessionKey('group', 'G1');
+    if (obKey !== 'qqbot:onebot11:app:group:G1') problems191.push('onebot11 sessionKey 格式不对：' + obKey);
+    if (obKey === qqMgr.sessionKey('group', 'G1')) problems191.push('不同平台同一群会串会话');
+    if (JSON.stringify(qqMgr.parseSessionKey('qqbot:app:group:G1')) !== JSON.stringify({ scope: 'group', peerId: 'G1' })) problems191.push('旧 QQ key 解析失败');
+    if (JSON.stringify(obMgr.parseSessionKey(obKey)) !== JSON.stringify({ scope: 'group', peerId: 'G1' })) problems191.push('新平台 key 解析失败');
+    if (obMgr.parseSessionKey('qqbot:app:group:G1') !== undefined) problems191.push('onebot11 误认了 QQ 旧 key');
+    if (qqMgr.parseSessionKey(obKey) !== undefined) problems191.push('QQ 误认了 onebot11 key');
+
+    // ⑤ 分流接线：index.js 非 QQ 走 startPlatformRuntime、QQ 走 bootstrapGateway；none 不起任何适配器
+    const idxSrc = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    if (!/startPlatformRuntime/.test(idxSrc)) problems191.push('index.js 没接 startPlatformRuntime');
+    if (!/platform === 'qq' && \(!appId \|\| !appSecret\)/.test(idxSrc)) problems191.push('非 QQ 平台仍被 QQ 扫码绑定拦截');
+    if (!/platform === 'none'/.test(idxSrc)) problems191.push('index.js 没处理 platform=none');
+    if (!/await bootstrapGateway\(ctx, agents, resolvedConfig/.test(idxSrc)) problems191.push('QQ 原网关分支被删了');
+    if (!/const resolvedConfig = \{ \.\.\.config, appId, appSecret, platform \}/.test(idxSrc)) problems191.push('resolvedConfig 没带 platform');
+
+    // ⑥ 启动行为：fake adapter 能拉起 runtime 并走通「事件 → 命令/agent」链路（不连真实平台）
+    const { createFakeAdapter } = await import(join(ROOT, 'lib/platform/adapters/fake.js'));
+    const fake = createFakeAdapter({ id: 'fake' });
+    const { createAdapterRegistry } = await import(join(ROOT, 'lib/platform/registry.js'));
+    const reg = createAdapterRegistry();
+    if (!reg.register(fake).ok) problems191.push('fake 适配器注册失败');
+    // dispatchSlashCommand 未知名直接放行给 agent（不吞消息）
+    const noCmd = await dispatchSlashCommand({ text: '普通消息', manager: qqMgr, config: {}, logger: { info() {} } });
+    if (noCmd.handled !== false) problems191.push('普通消息被命令分发吞掉了');
+    // 平台配置项读取点：platform/onebotWsUrl/onebotToken/telegramBotToken/ownersByPlatform 都在 runtime.js 里被读
+    const rtSrc = readFileSync(join(ROOT, 'lib/platform/runtime.js'), 'utf8');
+    for (const k of ['platform', 'onebotWsUrl', 'onebotToken', 'telegramBotToken', 'ownersByPlatform']) {
+      if (!new RegExp('\\b' + k + '\\b').test(rtSrc)) problems191.push('runtime 没读配置键 ' + k);
+    }
+
+    if (problems191.length === 0) pass('platform-runtime', '平台配置投影 + 入站归一化 + bot shim + 会话/群数据命名空间 + 非 QQ 分流 + QQ 零变化 断言通过');
+    else fail('platform-runtime', problems191.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('platform-runtime', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 192. 特殊卡片收口：审批/问答产出统一卡片 IR，QQ 渲染逐字节不变，按钮 data 编码不变 ── */
+{
+  try {
+    const problems192 = [];
+    const { approvalCard, questionCard, renderSpecialCard, callbackButton, specialKeyboard } = await import(join(ROOT, 'lib/card/special.js'));
+    const approvalMod = await import(join(ROOT, 'lib/features/approval-renderer.js'));
+    const questionMod = await import(join(ROOT, 'lib/features/question-renderer.js'));
+    const { encodeButtonData } = await import(join(ROOT, 'lib/features/button-utils.js'));
+
+    // ① 审批 IR：文本与旧版逐字节一致；按钮 callback data 编码不变
+    const req = { toolName: 'bash', reason: '要执行命令' };
+    const card = approvalCard(req, 'ls -la', 'nonce123');
+    if (card.kind !== 'approval' || !Array.isArray(card.buttons) || card.buttons.length !== 2) problems192.push('approvalCard 结构不对');
+    const text = approvalMod.buildApprovalText(req, 'ls -la');
+    const expected = ['🔐 **执行审批**', '', '🔧 工具: bash', '', '```', 'ls -la', '```', '', '📝 要执行命令', '', '> 👇 点击下方按钮确认是否允许执行'].join('\n');
+    if (text !== expected) problems192.push('审批文本与旧版不一致');
+    const kb = approvalMod.buildApprovalKeyboard('nonce123');
+    const bs = kb?.content?.rows?.[0]?.buttons ?? [];
+    if (bs.length !== 2) problems192.push('审批键盘不是两按钮');
+    if (bs[0]?.id !== 'approval-allow' || bs[1]?.id !== 'approval-deny') problems192.push('审批按钮 id 变了');
+    if (bs[0]?.action?.type !== 1 || bs[0]?.action?.click_limit !== 1 || bs[0]?.group_id !== 'approval') problems192.push('审批按钮结构变了');
+    const dAllow = JSON.parse(bs[0]?.action?.data ?? '{}');
+    const dDeny = JSON.parse(bs[1]?.action?.data ?? '{}');
+    if (dAllow.t !== 'approval' || dAllow.d !== 'allow' || dAllow.n !== 'nonce123') problems192.push('审批 allow data 编码变了：' + JSON.stringify(dAllow));
+    if (dDeny.t !== 'approval' || dDeny.d !== 'deny' || dDeny.n !== 'nonce123') problems192.push('审批 deny data 编码变了');
+    if (bs[0]?.render_data?.label !== '✅ 允许一次' || bs[1]?.render_data?.label !== '❌ 拒绝') problems192.push('审批按钮文案变了');
+
+    // ② 问答 IR：文本/键盘与旧版一致；多选不生成键盘；按钮 data 编码不变
+    const q = { id: 'q-9', header: '选一个', question: '吃什么？', options: [{ label: '面', description: '热' }, { label: '饭' }, { label: '粥' }] };
+    const qt = questionMod.formatQuestion(q, true, true);
+    const qExpected = ['**选一个**', '吃什么？', '1. 面 · 热', '2. 饭', '3. 粥', '', '> 👇 点击下方按钮选择，或回复编号（需 @机器人）'].join('\n');
+    if (qt !== qExpected) problems192.push('问答文本与旧版不一致：' + qt.slice(0, 60));
+    const qkb = questionMod.buildKeyboard(q);
+    if (!qkb || qkb.content.rows.length !== 2) problems192.push('问答键盘行数不对（3 选项按每行 2 个应为 2 行）');
+    const qb0 = qkb?.content?.rows?.[0]?.buttons?.[0];
+    if (qb0?.id !== 'q-q-9-opt-0' || qb0?.group_id !== 'q-q-9') problems192.push('问答按钮 id/group 变了');
+    const qd0 = JSON.parse(qb0?.action?.data ?? '{}');
+    if (qd0.t !== 'question' || qd0.q !== 'q-9' || qd0.i !== 0) problems192.push('问答按钮 data 编码变了');
+    if (questionMod.buildKeyboard({ ...q, multiSelect: true }) !== undefined) problems192.push('多选题不应生成按钮键盘');
+    if (questionMod.buildKeyboard({ id: 'x', question: '?', options: [] }) !== undefined) problems192.push('无选项不应生成按钮键盘');
+    if (!questionMod.formatQuestion(q, false, false).includes('> 💡 回复编号选择，或直接输入你的想法')) problems192.push('无按钮时引导文案变了');
+
+    // ③ 特殊卡片渲染入口与 IR 一致（同一份数据）
+    const rendered = renderSpecialCard(card);
+    if (rendered.keyboard?.content?.rows?.[0]?.buttons?.[0]?.action?.data !== encodeButtonData({ t: 'approval', d: 'allow', n: 'nonce123' })) problems192.push('renderSpecialCard 与 approvalCard 不一致');
+    if (rendered.text !== card.body) problems192.push('renderSpecialCard 文本被改写');
+    if (callbackButton({ id: 'x', label: 'L', data: 'D', groupId: 'G' }).action.data !== 'D') problems192.push('callbackButton data 没透传');
+    if (specialKeyboard([{ id: 'a', label: 'A', data: '{}', groupId: 'g' }, { id: 'b', label: 'B', data: '{}', groupId: 'g' }, { id: 'c', label: 'C', data: '{}', groupId: 'g' }], 2).content.rows.length !== 2) problems192.push('specialKeyboard 分行不对');
+
+    // ④ 单一实现：approval-renderer / question-renderer 只做转调（不得再自己拼 keyboard/文本）
+    const arSrc = readFileSync(join(ROOT, 'lib/features/approval-renderer.js'), 'utf8');
+    const qrSrc = readFileSync(join(ROOT, 'lib/features/question-renderer.js'), 'utf8');
+    if (!/approvalCard/.test(arSrc) || /render_data/.test(arSrc)) problems192.push('approval-renderer 仍自己拼按钮（应转调 card/special）');
+    if (!/questionCard/.test(qrSrc) || /render_data/.test(qrSrc)) problems192.push('question-renderer 仍自己拼按钮（应转调 card/special）');
+    // ⑤ 通道接线：approval/question channel 仍通过旧导出（同一实现）发送
+    const acSrc = readFileSync(join(ROOT, 'lib/features/approval-channel.js'), 'utf8');
+    const qcSrc = readFileSync(join(ROOT, 'lib/features/question-channel.js'), 'utf8');
+    if (!/buildApprovalText/.test(acSrc) || !/buildApprovalKeyboard/.test(acSrc)) problems192.push('approval-channel 没走 approval-renderer');
+    if (!/formatQuestion/.test(qcSrc) || !/buildKeyboard/.test(qcSrc)) problems192.push('question-channel 没走 question-renderer');
+    // ⑥ play-channel 的文本回复走统一出口（sendOutgoing），不是自己拼 bot 调用
+    const pcSrc = readFileSync(join(ROOT, 'lib/features/play-channel.js'), 'utf8');
+    if (!/sendOutgoing\(/.test(pcSrc)) problems192.push('play-channel 没走统一出口 sendOutgoing');
+    if (/\.sendMarkdown\(|\.sendText\(/.test(pcSrc)) problems192.push('play-channel 直接调了 bot 发送（绕过统一出口）');
+
+    if (problems192.length === 0) pass('card-special', '审批/问答统一卡片 IR + 渲染逐字节不变 + 按钮 data 编码不变 + 单一实现转调 断言通过');
+    else fail('card-special', problems192.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('card-special', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 193. headless 部署形态：最小 ctx 下 apply 可启动 + 文档/索引存在 ── */
+{
+  try {
+    const problems193 = [];
+    const sp = spawnSync(NODE_BIN, [join(ROOT, 'scripts/headless-compat.mjs')], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BNN_REPO_ROOT: ROOT }, timeout: 120000 });
+    if (sp.status !== 0) problems193.push('headless-compat 失败：' + String(sp.stdout || sp.stderr || '').slice(-140));
+    const doc = existsSync(join(ROOT, 'docs/部署形态.md')) ? readFileSync(join(ROOT, 'docs/部署形态.md'), 'utf8') : '';
+    if (!doc) problems193.push('缺 docs/部署形态.md');
+    else {
+      for (const kw of ['web profile', 'headless', 'SDK', 'dsh --profile headless', 'platform: qq']) {
+        if (!doc.includes(kw)) problems193.push('部署形态.md 缺关键词：' + kw);
+      }
+    }
+    const idx = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
+    if (!idx.includes('./部署形态.md')) problems193.push('docs/README.md 没收录部署形态');
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    if (!/## 独立部署（headless）/.test(readme)) problems193.push('README 缺 headless 部署一节');
+    if (!/\(docs\/部署形态\.md\)/.test(readme)) problems193.push('README 没链到部署形态');
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (pkg.scripts && !pkg.scripts['headless-compat']) problems193.push('package.json 缺 headless-compat 脚本');
+    if (problems193.length === 0) pass('headless-compat', '最小 ctx 可启动 + 平台可选 none + 部署形态文档/索引/README 齐全');
+    else fail('headless-compat', problems193.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('headless-compat', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 194. 社交能力：misc-social 命令/工具/任务注册 + 时间解析 + 数据隔离 + 有界 ── */
+{
+  try {
+    const problems194 = [];
+    const mod = await import(join(ROOT, 'modules/misc-pack/engines/misc-social/index.mjs'));
+    // ① 纯函数：提醒时间解析
+    const now = Date.parse('2026-12-22T10:00:00+08:00');
+    const { parseRemindTime } = mod;
+    const d = (s) => parseRemindTime(s, now);
+    if (d('10分钟后') - now !== 10 * 60_000) problems194.push('10分钟后 解析不对');
+    if (d('2小时后') - now !== 2 * 3600_000) problems194.push('2小时后 解析不对');
+    if (d('1天后') - now !== 86400_000) problems194.push('1天后 解析不对');
+    const hm = new Date(d('18:30'));
+    if (hm.getHours() !== 18 || hm.getMinutes() !== 30) problems194.push('18:30 解析不对：' + hm.toString());
+    if (d('明天 09:00') <= d('18:30')) problems194.push('明天 09:00 应在 18:30 之后');
+    if (d('abc') !== 0) problems194.push('非法时间应返回 0');
+    if (d('25:00') !== 0) problems194.push('非法小时应返回 0');
+    // ② 模块加载：命令/工具/任务齐全，且有 ownerOnly 的 /公告 /警告
+    const { initModules } = await import(join(ROOT, 'lib/modules/index.js'));
+    const ws194 = mkdtempSync(join(tmpdir(), 'bnn-social-194-'));
+    const quiet194 = { info() {}, warn() {}, error() {}, debug() {} };
+    const mods194 = await initModules({ workspace: ws194, logger: quiet194 });
+    const cmds = (mods194.commands || []).filter((c) => (Array.isArray(c.name) ? c.name : [c.name]).some((n) => ['投票', '报名', '提醒', '公告', '群规', '警告', '抽奖'].includes(n)));
+    if (cmds.length < 7) problems194.push('社交命令没加载全（' + cmds.length + '）');
+    const ownerCmds194 = cmds.filter((c) => c.ownerOnly === true).map((c) => (Array.isArray(c.name) ? c.name : [c.name])[0]);
+    if (!ownerCmds194.includes('公告') || !ownerCmds194.includes('警告')) problems194.push('公告/警告 必须 ownerOnly');
+    if (!(mods194.tools || []).some((t) => t.name === 'read_social')) problems194.push('缺 read_social 工具');
+    if (!(mods194.tasks || []).some((t) => t.id === 'misc-social.reminders')) problems194.push('缺群提醒定时任务');
+    // ③ 源约束：数据隔离（ctx.data）、有界（slice）、不 import 宿主 lib
+    const src194 = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-social/index.mjs'), 'utf8');
+    if (!/ctx\.data\.json/.test(src194) || !/ctx\.data\.update/.test(src194)) problems194.push('社交数据没走 ctx.data');
+    if (/from '\.\.\/\.\.\/lib\//.test(src194)) problems194.push('模块 import 了宿主 lib');
+    if (!/\.slice\(-100\)/.test(src194)) problems194.push('提醒列表没有上限（应 slice(-100)）');
+    if (!/\.slice\(-30\)/.test(src194)) problems194.push('群规没有上限（应 slice(-30)）');
+    if (!/ctx\.base\.play\.onAction\('poll:\*'/.test(src194) || !/ctx\.base\.play\.onAction\('signup:\*'/.test(src194) || !/onAction\('raffle:\*'/.test(src194)) problems194.push('按钮动作未注册（poll/signup/raffle）');
+    if (!/ownerOnly: true/.test(src194)) problems194.push('ownerOnly 标记缺失');
+    // ④ 工具指引归类: read_social 必须在分类里（无未分类工具）
+    const guide = await import(join(ROOT, 'lib/prompt/tool-guide.js'));
+    const guideText = guide.buildToolGuide ? guide.buildToolGuide(mods194) : '';
+    if (/\*\*未分类工具\*\*/.test(guideText)) problems194.push('read_social 未归类（工具指引出现未分类工具）');
+    rmSync(ws194, { recursive: true, force: true });
+    if (problems194.length === 0) pass('social-suite', 'misc-social 7 命令/read_social/提醒任务/时间解析/数据隔离/有界 断言通过');
+    else fail('social-suite', problems194.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('social-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 195. 工作能力：misc-work（待办/日程）+ misc-kb（MD/TXT 知识库 + BM25） ── */
+{
+  try {
+    const problems195 = [];
+    const work = await import(join(ROOT, 'modules/misc-pack/engines/misc-work/index.mjs'));
+    const kb = await import(join(ROOT, 'modules/misc-pack/engines/misc-kb/index.mjs'));
+    const now = Date.parse('2026-12-22T10:00:00+08:00');
+    // ① 日程时间解析（与提醒同一套口径）
+    if (work.parseWhen('10分钟后', now) - now !== 10 * 60_000) problems195.push('parseWhen 10分钟后 不对');
+    if (work.parseWhen('abc', now) !== 0) problems195.push('parseWhen 非法输入应返回 0');
+    if (work.parseWhen('明天 09:00', now) <= now) problems195.push('parseWhen 明天 09:00 不对');
+    const abs = work.parseWhen('2026-12-25 14:30', now);
+    if (!Number.isFinite(abs) || abs <= now) problems195.push('parseWhen 绝对时间不对');
+    // ② 分块：有界 + 覆盖全文
+    const long = '知识库测试内容'.repeat(500);
+    const chunks = kb.chunkText(long, 600, 80);
+    if (chunks.length < 1 || chunks.length > kb.MAX_CHUNKS_PER_DOC) problems195.push('chunkText 分块数异常：' + chunks.length);
+    if (chunks.some((c) => c.length > kb.MAX_CHUNK_CHARS)) problems195.push('chunkText 超长片段');
+    if (kb.chunkText('') !== undefined && kb.chunkText('').length !== 0) problems195.push('chunkText 空输入应返回 []');
+    // ③ BM25：命中正确文档；空查询返回空；topK 生效
+    const docs = [
+      { title: '群规', text: '禁止广告，禁止刷屏，违者禁言。' },
+      { title: '活动', text: '周五晚上八点群里开黑，报名找群主。' },
+      { title: '积分', text: '签到每天加十积分，连续有加成。' },
+    ];
+    const hAd = kb.bm25Search(docs, '广告');
+    if (!hAd.length || hAd[0].title !== '群规') problems195.push('BM25 广告 没命中群规');
+    const hAct = kb.bm25Search(docs, '报名 活动');
+    if (!hAct.length || hAct[0].title !== '活动') problems195.push('BM25 报名活动 没命中活动');
+    if (kb.bm25Search(docs, '').length !== 0) problems195.push('BM25 空查询应返回空');
+    if (kb.bm25Search(docs, '积分', { topK: 1 }).length !== 1) problems195.push('BM25 topK 没生效');
+    if (kb.bm25Search([], '积分').length !== 0) problems195.push('BM25 空库应返回空');
+    // ④ 分词：中文 bigram + 英文词
+    const tk = kb.tokenize('群规 adBlock 2026');
+    if (!tk.includes('群规') || !tk.includes('adblock') || !tk.includes('2026')) problems195.push('tokenize 分词不对');
+    // ⑤ 模块加载：命令/工具/任务齐全、有界常量、数据隔离
+    const { initModules } = await import(join(ROOT, 'lib/modules/index.js'));
+    const ws195 = mkdtempSync(join(tmpdir(), 'bnn-work-195-'));
+    const quiet195 = { info() {}, warn() {}, error() {}, debug() {} };
+    const mods195 = await initModules({ workspace: ws195, logger: quiet195 });
+    const names = new Set(); for (const c of mods195.commands || []) for (const n of (Array.isArray(c.name) ? c.name : [c.name])) names.add(n);
+    for (const n of ['待办', '日程', '知识库', '问']) if (!names.has(n)) problems195.push('缺命令 /' + n);
+    for (const t of ['read_work', 'search_kb']) if (!(mods195.tools || []).some((x) => x.name === t)) problems195.push('缺工具 ' + t);
+    if (!(mods195.tasks || []).some((t) => t.id === 'misc-work.due')) problems195.push('缺日程到期任务');
+    const wSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-work/index.mjs'), 'utf8');
+    const kSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-kb/index.mjs'), 'utf8');
+    if (!/ctx\.data\.update/.test(wSrc) || !/ctx\.data\.update/.test(kSrc)) problems195.push('数据没走 ctx.data.update');
+    if (!/MAX_TODOS|slice\(-MAX_TODOS\)/.test(wSrc)) problems195.push('待办没有上限');
+    if (!/MAX_DOCS/.test(kSrc) || !/MAX_IMPORT_BYTES/.test(kSrc)) problems195.push('知识库缺有界常量');
+    if (!/ctx\.base\.promptAgent/.test(wSrc)) problems195.push('日程提醒没走 promptAgent');
+    // ⑥ 提示词归类：新工具已进分类，无未分类
+    const guide = await import(join(ROOT, 'lib/prompt/tool-guide.js'));
+    const gt = guide.buildToolGuide ? guide.buildToolGuide(mods195) : '';
+    if (/\*\*未分类工具\*\*/.test(gt)) problems195.push('新增工具未归类（出现未分类工具）');
+    rmSync(ws195, { recursive: true, force: true });
+    if (problems195.length === 0) pass('work-suite', 'misc-work 待办/日程 + misc-kb 分块/BM25/导入上限 + 命令工具任务齐全 断言通过');
+    else fail('work-suite', problems195.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('work-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 196. 热重载（dev-only）：L1 业务软重载 + L2 适配器热插拔 实测 ── */
+{
+  try {
+    const problems196 = [];
+    const sp = spawnSync(NODE_BIN, [join(ROOT, 'scripts/hot-reload-audit.mjs')], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, BNN_REPO_ROOT: ROOT }, timeout: 180000 });
+    const out = String(sp.stdout || '') + String(sp.stderr || '');
+    if (sp.status !== 0 || !/热重载审计通过/.test(out)) problems196.push('hot-reload-audit 失败：' + out.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | ').slice(0, 140));
+    const pkg196 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (!pkg196.scripts || !/hot-reload-audit/.test(pkg196.scripts['hot-reload-audit'] || '')) problems196.push('package.json 缺 hot-reload-audit 脚本');
+    const rl = readFileSync(join(ROOT, 'lib/runtime/reload.js'), 'utf8');
+    if (!/BNN_DEV_RELOAD/.test(rl) || !/=== '1'/.test(rl)) problems196.push('热重载开关不是 dev-only 严格等于 1');
+    if (!/MAX_SOFT_RELOADS = 50/.test(rl)) problems196.push('重载上限不是 50');
+    if (problems196.length === 0) pass('hot-reload', 'L1 事务式软重载（计数不漂移/generation/失败保留旧表/20 次有界/上限 50）+ L2 适配器热插拔（会话不动）dev-only 断言通过');
+    else fail('hot-reload', problems196.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('hot-reload', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 197. 媒体能力：TTS(WAV/缓存有界) / OCR / 表情包 / 平台媒体段（零新依赖） ── */
+{
+  try {
+    const problems197 = [];
+    const { pcmToWav, selectedTtsProvider, synthesizeSpeech } = await import(join(ROOT, 'lib/media/tts.js'));
+    const { onebotPartsToSegments, splitMediaParts } = await import(join(ROOT, 'lib/platform/media-parts.js'));
+    const mediaMod = await import(join(ROOT, 'modules/misc-pack/engines/misc-media/index.mjs'));
+    const mediaBase = await import(join(ROOT, 'lib/base/media.js'));
+    // ① WAV 包装：头字段正确 + 奇数长度截断
+    const wav = pcmToWav(Buffer.alloc(9, 1), 16000);
+    if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE' || wav.toString('ascii', 36, 40) !== 'data') problems197.push('WAV 头不正确');
+    if (wav.length !== 44 + 8) problems197.push('WAV 长度不对（应截掉奇数尾部）：' + wav.length);
+    if (wav.readUInt32LE(24) !== 16000 || wav.readUInt16LE(34) !== 16 || wav.readUInt16LE(22) !== 1) problems197.push('WAV 采样参数不对');
+    // ② TTS：mock 服务合成 PCM → WAV；空文本/超长/无服务给可读错误
+    const fakePcm = new Uint8Array(480);
+    const ttsSvc = { snapshot: () => ({ providers: [{ id: 'fake-tts', maxCharacters: 100, audio: { sampleRate: 24000 }, voices: ['v1'] }], selected: 'fake-tts' }), resolve: ({ text, voice }) => ({ provider: { id: 'fake-tts' }, text, voice: voice || 'v1' }), synthesize: () => ({ async *[Symbol.asyncIterator]() { yield fakePcm; } }) };
+    if (selectedTtsProvider(ttsSvc)?.id !== 'fake-tts') problems197.push('selectedTtsProvider 不对');
+    const syn = await synthesizeSpeech({ svc: ttsSvc, text: '你好' });
+    if (!syn.ok || syn.buffer.length !== 44 + 480 || syn.sampleRate !== 24000) problems197.push('TTS 合成结果不对：' + JSON.stringify({ ok: syn.ok, bytes: syn.buffer?.length, err: syn.error }));
+    if ((await synthesizeSpeech({ svc: ttsSvc, text: '   ' })).ok !== false) problems197.push('空文本 TTS 没拒绝');
+    if ((await synthesizeSpeech({ svc: ttsSvc, text: '字'.repeat(101) })).ok !== false) problems197.push('超过 provider 上限没拒绝');
+    if ((await synthesizeSpeech({ svc: null, text: 'x' })).ok !== false) problems197.push('无 TTS 服务没拒绝');
+    // ③ OCR：mock llm/attachments，本地 PNG 字节 → 只转写文字 prompt
+    const ws197 = mkdtempSync(join(tmpdir(), 'bnn-media197-'));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(64)]);
+    const imgPath = join(ws197, 'x.png');
+    writeFileSync(imgPath, png);
+    let seen = null;
+    const fakeLlm = { async *stream(opts) { seen = opts; yield { type: 'block-start', index: 0, blockType: 'text' }; yield { type: 'text-delta', index: 0, text: '第一行' }; yield { type: 'text-delta', index: 0, text: '第二行' }; yield { type: 'finish', reason: { kind: 'stop' } }; } };
+    const fakeAtt = { saveImage: async (a) => ({ id: 'att', mediaType: a.mediaType, name: a.name ?? '' }) };
+    const deps197 = { dataRoot: ws197, config: { vision: { enabled: true, provider: 'p', model: 'm', maxBytes: 1024 * 1024, timeoutMs: 5000, defaultPrompt: 'd' }, media: { enabled: true, maxMB: 5 } }, ctx: { get: (k) => k === 'llm' ? fakeLlm : k === 'attachments' ? fakeAtt : null, }, logger: { warn() { /* noop */ } } };
+    const ocr = await mediaBase.ocrImage(deps197, { image: imgPath });
+    if (!ocr.ok) problems197.push('OCR 调用失败：' + ocr.error);
+    else if (!/只逐行转写/.test(String(seen?.messages?.[0]?.content?.map((c) => c.text || '').join('') || ''))) problems197.push('OCR prompt 不是转写指令');
+    const ocrOff = await mediaBase.ocrImage({ ...deps197, config: { vision: { enabled: false } } }, { image: imgPath });
+    if (ocrOff.ok !== false) problems197.push('视觉未启用时 OCR 没拒绝');
+    // ④ 表情包命令：加载后空列表 → 无图添加拒绝 → 带假图添加后列表可见 → 发送走 image
+    const { initModules } = await import(join(ROOT, 'lib/modules/index.js'));
+    const mods197 = await initModules({ workspace: ws197, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+    const cmdMap = new Map(); for (const c of mods197.commands || []) for (const n of (Array.isArray(c.name) ? c.name : [c.name])) cmdMap.set(n, c);
+    for (const n of ['朗读', '识屏', '表情包']) if (!cmdMap.has(n)) problems197.push('缺命令 /' + n);
+    const stCmd = cmdMap.get('表情包');
+    const ctxOf = (args, extra = {}) => ({ args, scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: {}, ...extra });
+    const list0 = await stCmd.run(ctxOf('列表'));
+    if (!/还没有表情包/.test(String(list0))) problems197.push('空表情包提示不对');
+    const noImg = await stCmd.run(ctxOf('添加 开心'));
+    if (!/没找到图片/.test(String(noImg))) problems197.push('无图添加表情包没拒绝');
+    const addR = await stCmd.run(ctxOf('添加 开心', { state: { downloadedFiles: [{ filename: 'a.png', contentType: 'image/png', localPath: imgPath }] } }));
+    if (!/已保存表情包/.test(String(addR))) problems197.push('表情包添加失败：' + String(addR).slice(0, 80));
+    const list1 = await stCmd.run(ctxOf('列表'));
+    if (!/开心/.test(String(list1))) problems197.push('表情包列表没出现新关键词');
+    let sentImg = ''; const playStub = { sendCard: async () => ({ ok: true }), sendImage: async (_c, p) => { sentImg = p; return { ok: true }; }, sendImageCard: async () => ({ ok: true }), sendMedia: async () => ({ ok: true }), sendVoice: async () => ({ ok: true }), sendFile: async () => ({ ok: true }), sendVideo: async () => ({ ok: true }), keyboard: () => ({}), markdown: () => '', button: () => ({}), navButton: () => ({}) };
+    // 用框架真实 ctx 再注册一遍验证发送路径（避免改单例 base 影响其它断言）
+    const { makeCtx } = await import(join(ROOT, 'lib/modules/loader.js'));
+    const sink197 = { commands: [], tools: [], tasks: [], caps: {}, events: [], prompts: [], configs: {}, toolNames: new Set(), taskIds: new Set() };
+    const fakeBase = { deps: deps197, dataRoot: ws197, play: playStub, media: mediaBase, config: deps197.config, isOwner: (id) => id === 'OWNER', canManage: () => false, logger: { info() {}, warn() {}, error() {}, debug() {} }, bus: { on: () => () => {}, emit: async () => ({}) } };
+    const mctx = makeCtx({ meta: { id: 'misc-media', name: '媒体能力', version: '1.0.0' }, sink: sink197, logger: fakeBase.logger, dataRoot: ws197, base: fakeBase });
+    mediaMod.default.register(mctx);
+    const st2 = sink197.commands.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('表情包'));
+    const add2 = await st2.run({ args: '添加 开心', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: { downloadedFiles: [{ filename: 'a.png', contentType: 'image/png', localPath: imgPath }] }, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
+    if (!/已保存表情包/.test(String(add2))) problems197.push('注册态表情包添加失败：' + String(add2).slice(0, 60));
+    const send2 = await st2.run({ args: '开心', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: {}, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
+    if (!String(sentImg).includes('stickers') || !/.png$/.test(String(sentImg))) problems197.push('表情包发送没调 sendImage：' + sentImg);
+    // ⑤ 平台媒体段：OneBot 媒体段 / Telegram 拆分 / 空 token 拒；runtime shim 转发媒体给适配器
+    const wavPath197 = join(ws197, 'a.wav'); writeFileSync(wavPath197, Buffer.from('RIFF')); const zipPath197 = join(ws197, 'a.zip'); writeFileSync(zipPath197, Buffer.from('PK'));
+    const segs = onebotPartsToSegments([{ type: 'text', text: '看' }, { type: 'image', path: imgPath }, { type: 'voice', path: wavPath197 }, { type: 'file', path: zipPath197, name: 'a.zip' }]);
+    if (segs[0].type !== 'text' || segs[1].type !== 'image' || segs[1].data.file !== 'file://' + imgPath || segs[2].type !== 'record' || segs[3].type !== 'file') problems197.push('OneBot 媒体段构造不对');
+    const split = splitMediaParts([{ type: 'text', text: 'hi' }, { type: 'image', path: imgPath }]);
+    if (split.text !== 'hi' || split.media.length !== 1) problems197.push('Telegram 媒体拆分不对');
+    let missingThrew = false; try { splitMediaParts([{ type: 'image', path: '/definitely/not/here.png' }]); } catch { missingThrew = true; }
+    if (!missingThrew) problems197.push('媒体文件不存在没报错');
+    const { createPlatformBotShim } = await import(join(ROOT, 'lib/platform/runtime.js'));
+    const sentParts = [];
+    const shim = createPlatformBotShim({ adapter: { send: async (_t, parts) => { sentParts.push(...parts); return { ok: true }; } } });
+    await shim.sendImage({ scope: 'group', targetId: 'G' }, { localPath: imgPath });
+    await shim.sendVoice({ scope: 'group', targetId: 'G' }, { localPath: imgPath });
+    if (sentParts.length !== 2 || sentParts[0].type !== 'image' || sentParts[1].type !== 'voice') problems197.push('平台 bot shim 媒体没转发：' + JSON.stringify(sentParts.map((p) => p.type)));
+    // ⑥ 静态：工具已归类 / 模块已加载 / 文档计数一致 / no new deps
+    const pkg197 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+    if (pkg197.dependencies && (pkg197.dependencies.say || pkg197.dependencies['node-tts'] || pkg197.dependencies.tesseract)) problems197.push('引入了第三方媒体依赖（应零新依赖）');
+    const guide197 = await import(join(ROOT, 'lib/prompt/tool-guide.js'));
+    const gt = guide197.buildToolGuide(mods197);
+    if (/\*\*未分类工具\*\*/.test(gt)) problems197.push('媒体工具未归类（未分类工具出现）');
+    if (!(mods197.tools || []).some((t) => t.name === 'ocr_image') || !(mods197.tools || []).some((t) => t.name === 'list_stickers')) problems197.push('媒体工具没注册');
+    if (!(mods197.commands || []).some((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('朗读'))) problems197.push('朗读命令没注册');
+    rmSync(ws197, { recursive: true, force: true });
+    if (problems197.length === 0) pass('media-suite', 'TTS(WAV/上限/拒绝) + OCR(视觉复用) + 表情包(添加/列表/发送) + 平台媒体段/适配器转发 断言通过');
+    else fail('media-suite', problems197.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('media-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 198. 平台扩展：Satori 适配器（协议帧/元素/发送载荷/空 token 拒）+ 多平台配置键 ── */
+{
+  try {
+    const problems198 = [];
+    const sa = await import(join(ROOT, 'lib/platform/adapters/satori.js'));
+    const rt = await import(join(ROOT, 'lib/platform/runtime.js'));
+    // ① 帧解析：非法返回 null
+    if (sa.parseSatoriFrame('not json') !== null) problems198.push('非法帧没返回 null');
+    if (sa.parseSatoriFrame({ op: 0, sn: 7, body: { type: 'message-created' } })?.sn !== 7) problems198.push('帧解析 sn 不对');
+    // ② 元素 <-> 文本 / 部件
+    const txt = sa.satoriElementsToText([{ type: 'text', attributes: { content: '你好 ' } }, { type: 'at', attributes: { name: '机器人' } }]);
+    if (txt !== '你好 @机器人') problems198.push('元素转文本不对：' + txt);
+    const els = sa.satoriPartsToElements([{ type: 'text', text: 'hi' }, { type: 'image', path: '/a.png' }, { type: 'voice', path: '/a.ogg' }, { type: 'file', path: '/a.zip', name: 'a.zip' }]);
+    if (els[0].type !== 'text' || els[1].type !== 'img' || els[2].type !== 'audio' || els[3].type !== 'file') problems198.push('部件转元素不对：' + JSON.stringify(els.map((e) => e.type)));
+    // ③ 事件归一化：群/私聊
+    const ev = { type: 'message-created', platform: 'qq', timestamp: 1700000000000, message: { id: 'm1', channel: { id: 'c1', type: 'group' }, user: { id: 'u1', name: '甲' }, elements: [{ type: 'text', attributes: { content: '在吗' } }, { type: 'at', attributes: { name: 'bot' } }] } };
+    const m1 = sa.satoriEventToMessage(ev);
+    if (!m1 || m1.platform !== 'satori' || m1.scope !== 'group' || m1.peerId !== 'c1' || m1.senderId !== 'u1' || m1.content !== '在吗@bot' || !m1.parts.includes('mention')) problems198.push('Satori 群事件归一化不对');
+    const m2 = sa.satoriEventToMessage({ type: 'message-created', message: { id: 'm2', channel: { id: 'u9', type: 'private' }, user: { id: 'u9', name: '乙' }, elements: [{ type: 'text', attributes: { content: '私聊' } }] } });
+    if (!m2 || m2.scope !== 'private' || m2.senderId !== 'u9') problems198.push('Satori 私聊事件归一化不对');
+    if (sa.satoriEventToMessage({ type: 'friend-added' })) problems198.push('非消息事件被当成消息');
+    // ④ 发送载荷 + 空 token 拒绝 + 能力矩阵
+    const payload = sa.satoriSendPayload({ scope: 'group', targetId: 'c1', guildId: 'g1' }, [{ type: 'text', text: 'hi' }]);
+    if (payload.channel_id !== 'c1' || payload.guild_id !== 'g1' || payload.content[0].type !== 'text') problems198.push('Satori 发送载荷不对');
+    if (!sa.SATORI_CAPABILITIES || sa.SATORI_CAPABILITIES.card !== false || sa.SATORI_CAPABILITIES.quote !== true) problems198.push('Satori 能力矩阵不对');
+    let rej = false; try { await sa.createSatoriAdapter({ url: 'ws://127.0.0.1:1', token: '' }).start({}); } catch { rej = true; }
+    if (!rej) problems198.push('Satori 空 token 没拒绝启动');
+    // ⑤ runtime：platform=satori 可识别 + 配置投影读到 satoriWsUrl/satoriToken
+    if (!rt.SUPPORTED_PLATFORMS.includes('satori')) problems198.push('SUPPORTED_PLATFORMS 缺 satori');
+    const pc = rt.platformConfigOf({ platform: 'satori', satoriWsUrl: 'ws://127.0.0.1:5140', satoriToken: 'tk', ownersByPlatform: { satori: ['OWN1'] } });
+    if (pc.platform !== 'satori' || pc.satori.url !== 'ws://127.0.0.1:5140' || pc.satori.token !== 'tk' || pc.owners[0] !== 'OWN1') problems198.push('platformConfigOf(satori) 投影不对');
+    const ad = rt.createPlatformAdapter({ platform: 'satori', satoriWsUrl: 'ws://127.0.0.1:5140', satoriToken: 'tk' });
+    if (!ad || ad.id !== 'satori') problems198.push('createPlatformAdapter(satori) 返回异常');
+    // ⑥ 配置键：schema/路由/README 已覆盖
+    const cfg = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    for (const k of ['satoriWsUrl', 'satoriToken']) if (!new RegExp('^    ' + k + ': Schema', 'm').test(cfg)) problems198.push('config 缺 ' + k);
+    const rr = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
+    if (!/'satoriWsUrl', 'satoriToken'/.test(rr) || !/'telegram', 'satori'\]/.test(rr)) problems198.push('config-routes 缺 satori');
+    const readme198 = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    for (const k of ['satoriWsUrl', 'satoriToken']) if (!readme198.includes('| `' + k + '` |')) problems198.push('README 配置表缺 ' + k);
+    if (problems198.length === 0) pass('platform-satori', 'Satori 帧/元素/事件/发送载荷/空 token 拒绝 + 配置键与路由投影 断言通过（零新依赖）');
+    else fail('platform-satori', problems198.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('platform-satori', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

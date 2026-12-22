@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "3.7.97",
+  "version": "3.7.98",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -98,7 +98,9 @@
     "config-matrix": "node scripts/config-matrix.mjs",
     "client-scope": "node scripts/client-scope-check.mjs",
     "client-render": "node scripts/client-render-check.mjs",
-    "tmp-clean": "node scripts/tmp-clean.mjs"
+    "tmp-clean": "node scripts/tmp-clean.mjs",
+    "headless-compat": "node scripts/headless-compat.mjs",
+    "hot-reload-audit": "node scripts/hot-reload-audit.mjs"
   },
   "repository": {
     "type": "git",
