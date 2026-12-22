@@ -52,6 +52,19 @@ if (st.body?.result?.ok === true) {
   const v = st.body.result.value.version;
   check('服务端版本可读', Boolean(v && v.running), 'running=' + (v && v.running) + ' disk=' + (v && v.disk));
 }
+// ── 多平台：平台状态/四平台条目/平台日志/脱敏配置 ──
+if (st.body?.result?.ok === true) {
+  const pf = st.body.result.value.platform || {};
+  const ids = Array.isArray(pf.items) ? pf.items.map((x) => x && x.id) : [];
+  check('平台状态含四平台', ['qq', 'onebot11', 'telegram', 'satori'].every((id) => ids.includes(id)), 'items=' + ids.join(','));
+  const pd = st.body.result.value.platformDiag;
+  check('平台日志分组可用', pd && ['qq', 'onebot11', 'telegram', 'satori'].every((id) => Array.isArray(pd[id])), Object.keys(pd || {}).join(','));
+  const cg = await call('config.get', {}, 'dsh-qqbot/config');
+  const cfgVal = cg.body?.result?.value?.config || {};
+  const cfgStr = JSON.stringify(cg.body?.result?.value || {});
+  const pfCfg = cfgVal.platforms || {};
+  check('config.get 暴露四平台配置且不回显凭据', ['qq', 'onebot11', 'telegram', 'satori'].every((id) => id in pfCfg) && /hasToken|hasSecret/.test(cfgStr) && !/"(token|botToken|appSecret)":"[^"]{6,}"/.test(cfgStr), Object.keys(pfCfg).join(','));
+}
 const ov = await call('paths.overview');
 check('paths.overview 可用', ov.body?.result?.ok === true && Array.isArray(ov.body.result.value.rows), 'rows=' + (ov.body?.result?.value?.rows?.length ?? '?'));
 

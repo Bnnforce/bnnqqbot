@@ -9669,10 +9669,25 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ⑦ 客户端一平台一页 + 公共配置页 + 响应式样式
     const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
     if (!/function BnnPlatformSection\(/.test(cliSrc)) problems199.push('client 缺平台页组件');
+    if (!/function BnnPlatformHub\(/.test(cliSrc)) problems199.push('client 缺平台总览组件 BnnPlatformHub');
+    if (!/const \[homeOpen, setHomeOpen\]/.test(cliSrc)) problems199.push('client 缺大模块首页状态 homeOpen');
+    if (!/imqb-moduleCard/.test(cliSrc)) problems199.push('client 缺首页大模块卡片');
+    if (!/PLATFORM_SUBTABS = \[/.test(cliSrc)) problems199.push('client 缺平台内三级页签（概览/配置/日志/诊断）');
+    if (!/platformAccess/.test(cliSrc)) problems199.push('总览页缺平台接入区');
+    if (!/subtab === 'logs'/.test(cliSrc) || !/platformDiag/.test(cliSrc)) problems199.push('平台页缺按平台日志视图');
+    // 平台日志：diag 自动带 trace 平台标签；admin.status 暴露 platformDiag
+    const diagSrc199 = readFileSync(join(ROOT, 'lib/transport/diag.js'), 'utf8');
+    if (!/readDiagForPlatform/.test(diagSrc199)) problems199.push('diag 缺按平台读取 readDiagForPlatform');
+    if (!/tracePlatform/.test(diagSrc199)) problems199.push('diag 未按 trace 平台自动打标签');
+    const svcSrc199 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+    if (!/platformDiag/.test(svcSrc199)) problems199.push('admin.status 缺 platformDiag');
+    if (!/platform-hub/.test(cliSrc)) problems199.push('client 缺平台总览 tab');
     if (!/function BnnCommonConfig\(/.test(cliSrc)) problems199.push('client 缺公共配置页组件');
     if (!/\[\"platform\", \"平台\"\]/.test(cliSrc)) problems199.push('一级区缺「平台」');
     for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) if (!cliSrc.includes('"' + pid + '"')) problems199.push('平台页缺 ' + pid);
     if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-platformHero/.test(cliSrc)) problems199.push('缺平台页手机端响应式');
+    if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-moduleGrid/.test(cliSrc)) problems199.push('缺大模块首页手机端响应式');
+    if (!/@media \(min-width: 1100px\)[\s\S]{0,400}\.imqb-moduleGrid/.test(cliSrc)) problems199.push('缺大模块首页大屏栅格');
     if (!/\.imqb-platformGrid \{[^}]*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, \.95fr\)/.test(cliSrc) && !/\.imqb-platformGrid/.test(cliSrc)) problems199.push('缺平台页大屏栅格');
     // ⑧ 配置键：platformsManaged / platforms 进白名单且回显脱敏
     const crSrc = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
