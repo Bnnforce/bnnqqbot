@@ -9,7 +9,8 @@
  *
  * 退出码：0 全部有界 / 1 出现无界增长。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 
 const R = new URL('..', import.meta.url).pathname;
 const { statSync, existsSync } = await import('node:fs');

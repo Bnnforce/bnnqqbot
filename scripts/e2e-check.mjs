@@ -2,7 +2,8 @@
  * 端到端模拟：用真实的 inbound/prompt/mood 链路跑一条消息，验证新功能真的生效。
  * 不碰生产日志（BNN_DIAG_TEST=1）。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 
 const NEW = '/storage/emulated/0/DSH/repos/dsh-qqbot-bnn';
 const dataRoot = '/storage/emulated/0/DSH/Bot/用户数据';

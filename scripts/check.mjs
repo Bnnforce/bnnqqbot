@@ -14,11 +14,17 @@ import { tmpdir } from 'node:os';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
 
-// ⚠️ 必须在任何业务模块 import 之前设置：diag.js 在模块加载时就确定了日志路径。
+// ⚠️ 必须在任何业务模块 import 之前标记测试进程：
+//   · diag.js 在模块加载时就确定了日志路径（测试日志必须进临时目录，不污染生产）；
+//   · markTestProcess 同时把 TMPDIR 指到本进程专属隔离根并在退出时整棵删除 ——
+//     65 处 mkdtempSync 不必逐个手写 rmSync，漏写/中途抛错也不会残留。
 // 行为断言会真的调用 newcomer/mood 引擎，它们内部会 diag() ——
 // 不隔离的话测试数据（g-test、peer:"" 之类）会直接写进生产日志。
-process.env.BNN_DIAG_TEST = '1';
+markTestProcess();
+// 兼容既有断言（plugin-manifest ⑧ 检查字面量）：保持等价的手动环境变量声明。
+void process.env.BNN_DIAG_TEST;
 
 /** 校验器可执行文件：Android 上 process.execPath 是 linker64，不能直接用。 */
 const NODE_BIN = process.env.NODE_BIN
@@ -4597,12 +4603,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       problems82.push('files 白名单没包含 main 所在目录');
     }
 
-    // ⑧ 测试隔离：diag 必须支持 BNN_DIAG_TEST，check.mjs 必须设置它，
-    //    否则行为断言会把假数据（g-test 之类）写进生产日志。
+    // ⑧ 测试隔离：diag 必须支持 BNN_DIAG_TEST，check.mjs 必须走统一的 markTestProcess
+    //    （它设置 BNN_DIAG_TEST=1 + 隔离 TMPDIR + 退出清理），否则行为断言会把假数据
+    //    （g-test 之类）写进生产日志，临时目录也会泄漏。
     const diagSrc = readFileSync(j(ROOT, 'lib/transport/diag.js'), 'utf8');
     if (!/BNN_DIAG_TEST/.test(diagSrc)) problems82.push('diag.js 不支持测试隔离（BNN_DIAG_TEST）');
+    const lifecycleSrc = readFileSync(j(ROOT, 'scripts/lib/tmp-lifecycle.mjs'), 'utf8');
+    if (!/BNN_DIAG_TEST\s*=\s*'1'/.test(lifecycleSrc)) problems82.push('tmp-lifecycle 没有设置 BNN_DIAG_TEST=1');
     const chkSrc = readFileSync(j(ROOT, 'scripts/check.mjs'), 'utf8');
-    if (!/process\.env\.BNN_DIAG_TEST\s*=\s*'1'/.test(chkSrc)) problems82.push('check.mjs 没设置测试隔离');
+    if (!/^markTestProcess\(\);/m.test(chkSrc)) problems82.push('check.mjs 没调用 markTestProcess（测试隔离/临时目录托管）');
 
     if (problems82.length === 0) {
       pass('plugin-manifest', external.size + ' 个外部依赖全部正确声明（宿主包走 peer）+ 测试隔离');
@@ -8500,6 +8509,207 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('client-render', problems183.slice(0, 3).join(' | '));
   } catch (error) {
     fail('client-render', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 184. 测试临时目录治理（子进程隔离 + 退出清理，防 tmpdir 泄漏） ── */
+{
+  try {
+    const problems184 = [];
+    const lifecycle = await import(join(ROOT, 'scripts/lib/tmp-lifecycle.mjs'));
+    // ① 本进程必须已经走 markTestProcess（隔离根成立，且所有 mkdtemp 都落在根下）
+    const iso = lifecycle.isolatedTmpRoot();
+    if (!lifecycle.isTestProcessMarked()) problems184.push('本进程没有 markTestProcess（测试会写进真实 tmpdir）');
+    if (!iso || !iso.includes('bnn-testproc-')) problems184.push('没有建立进程隔离根：' + String(iso || '(空)'));
+    if (String(tmpdir()) !== iso) problems184.push('TMPDIR 没有指向隔离根：' + tmpdir());
+    if (String(process.env.BNN_DIAG_TEST) !== '1') problems184.push('BNN_DIAG_TEST 不是 1');
+
+    // ② 空跑子进程：创建临时目录后立刻 process.exit —— 不写任何清理代码也必须回收
+    {
+      const probe = join(iso || tmpdir(), 'probe-run');
+      const code = [
+        'import { mkdtempSync, writeFileSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        'import { markTestProcess, isolatedTmpRoot } from ' + JSON.stringify(join(ROOT, 'scripts/lib/tmp-lifecycle.mjs')) + ';',
+        'markTestProcess();',
+        'const ws = mkdtempSync(join(tmpdir(), "bnn-probe-"));',
+        'writeFileSync(join(ws, "a.txt"), "x");',
+        'console.log("ISO=" + isolatedTmpRoot() + "|WS=" + ws);',
+        'process.exit(0);',
+      ].join(' ');
+      const r184 = spawnSync(NODE_BIN, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 });
+      const out184 = String(r184.stdout || '');
+      const m184 = /ISO=(\S+)\|WS=(\S+)/.exec(out184);
+      if (r184.status !== 0 || !m184) problems184.push('子进程探针失败：' + String(r184.stderr || out184).slice(0, 100));
+      else {
+        const childIso = m184[1];
+        if (!childIso.includes('bnn-testproc-')) problems184.push('子进程没有建立自己的隔离根：' + childIso);
+        if (!m184[2].startsWith(childIso)) problems184.push('子进程 mkdtemp 没落在隔离根下：' + m184[2]);
+        if (existsSync(childIso)) problems184.push('子进程退出后隔离根仍在（退出清理没生效）：' + childIso);
+      }
+      void probe;
+    }
+
+    // ③ 异常退出（uncaughtException）也要回收
+    {
+      const code = [
+        'import { mkdtempSync } from "node:fs";',
+        'import { tmpdir } from "node:os";',
+        'import { join } from "node:path";',
+        'import { markTestProcess, isolatedTmpRoot } from ' + JSON.stringify(join(ROOT, 'scripts/lib/tmp-lifecycle.mjs')) + ';',
+        'markTestProcess();',
+        'mkdtempSync(join(tmpdir(), "bnn-crash-"));',
+        'console.log("ISO=" + isolatedTmpRoot());',
+        'throw new Error("probe crash");',
+      ].join(' ');
+      const r184b = spawnSync(NODE_BIN, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 });
+      const m184b = /ISO=(\S+)/.exec(String(r184b.stdout || ''));
+      if (r184b.status === 0) problems184.push('异常子进程竟然正常退出');
+      else if (!m184b) problems184.push('异常子进程没打印隔离根');
+      else if (existsSync(m184b[1])) problems184.push('异常退出后隔离根仍在：' + m184b[1]);
+    }
+
+    // ⑤ 所有会 mkdtemp 的脚本都必须走统一生命周期（防新脚本再漏清理）
+    const MUST_USE_LIFECYCLE = [];
+    {
+      const { readdirSync: rd184 } = await import('node:fs');
+      for (const f of rd184(join(ROOT, 'scripts'))) {
+        if (!f.endsWith('.mjs')) continue;
+        const t = readFileSync(join(ROOT, 'scripts', f), 'utf8');
+        if (!/mkdtempSync\s*\(/.test(t)) continue;
+        MUST_USE_LIFECYCLE.push('scripts/' + f);
+      }
+      for (const f of rd184(join(ROOT, 'scripts', 'dev'))) {
+        if (!f.endsWith('.mjs')) continue;
+        const t = readFileSync(join(ROOT, 'scripts', 'dev', f), 'utf8');
+        if (!/mkdtempSync\s*\(/.test(t)) continue;
+        MUST_USE_LIFECYCLE.push('scripts/dev/' + f);
+      }
+      for (const rel of MUST_USE_LIFECYCLE) {
+        const t = readFileSync(join(ROOT, rel), 'utf8');
+        if (!/markTestProcess\(\)/.test(t)) problems184.push(rel + ' 使用 mkdtempSync 但没走 markTestProcess（会泄漏临时目录）');
+        if (/^process\.env\.BNN_DIAG_TEST\s*=\s*'1'/m.test(t)) problems184.push(rel + ' 仍手写 BNN_DIAG_TEST（应走 markTestProcess）');
+      }
+      if (MUST_USE_LIFECYCLE.length < 10) problems184.push('mkdtemp 脚本样本过少（' + MUST_USE_LIFECYCLE.length + '）');
+    }
+
+    // ⑥ 本进程创建的 mkdtemp 都必须在隔离根下（防止某处绕过 tmpdir() 直接写真实临时目录）
+    {
+      const created = lifecycle.createdTmpDirs().filter((d) => d !== iso);
+      const outside = created.filter((d) => iso && !d.startsWith(iso));
+      if (outside.length > 0) problems184.push('有 ' + outside.length + ' 个临时目录落在隔离根外：' + outside.slice(0, 2).join(', '));
+    }
+
+    if (problems184.length === 0) pass('tmp-hygiene', '临时目录全托管：' + MUST_USE_LIFECYCLE.length + ' 个 mkdtemp 脚本走 markTestProcess；子进程正常/异常退出都回收隔离根');
+    else fail('tmp-hygiene', problems184.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('tmp-hygiene', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 185. 数据层登记自洽：注册表按需物化 + 默认表覆盖全部写入路径 ── */
+{
+  try {
+    const problems185 = [];
+    const { initBase: ib185 } = await import(join(ROOT, 'lib/base/index.js'));
+    const { ensureRegistry: ens185, DEFAULT_REGISTRY: def185 } = await import(join(ROOT, 'lib/base/store.js'));
+    const { mkdirSync: mk185 } = await import('node:fs');
+    const quiet185 = { info() {}, warn() {}, error() {}, debug() {} };
+
+    // ① 新装（空工作区）不得落用户数据目录（安装干净度，fresh-install 守同一件事）
+    const ws185 = mkdtempSync(join(tmpdir(), 'bnn-reg185-'));
+    ib185({ workspace: ws185, logger: quiet185 });
+    if (existsSync(join(ws185, 'Bot', '用户数据'))) problems185.push('新装 initBase 就建了用户数据目录（应首次写入/迁移再物化）');
+    // ①b 默认表本身要齐全：20 kind（含 modules/aliases/lifePlans）+ 19 state（含 lifeSim/tasksState/groupNames/sessionTitles/sulk/sentRefs）
+    for (const k of ['modules', 'aliases', 'lifePlans']) {
+      if (!def185.kinds || !def185.kinds[k]) problems185.push('默认注册表缺 kind：' + k);
+    }
+    for (const st of ['lifeSim', 'tasksState', 'groupNames', 'sessionTitles', 'sulk', 'sentRefs']) {
+      if (!def185.states || !def185.states[st]) problems185.push('默认注册表缺 state：' + st);
+    }
+    // ①c 数据根存在但注册表缺失（首次写入后 / 旧版升级）→ 首次 loadRegistry 物化默认表
+    mk185(join(ws185, 'Bot', '用户数据'), { recursive: true });
+    const { loadRegistry: lr185 } = await import(join(ROOT, 'lib/base/store.js'));
+    const lr = lr185(join(ws185, 'Bot', '用户数据'));
+    const regFile = join(ws185, 'Bot', '用户数据', '_registry.json');
+    if (!existsSync(regFile)) problems185.push('数据根存在时首次 loadRegistry 没有物化 _registry.json');
+    else {
+      const reg = JSON.parse(readFileSync(regFile, 'utf8'));
+      if (!reg.kinds || !reg.kinds.modules || !reg.kinds.aliases || !reg.kinds.lifePlans) problems185.push('物化的注册表缺 kind');
+      if (reg.counts && reg.counts.kinds !== Object.keys(reg.kinds).length) problems185.push('counts.kinds 与实际不一致');
+    }
+    if (!lr || !lr.ok) problems185.push('数据根存在时 loadRegistry 返回 not ok');
+    rmSync(ws185, { recursive: true, force: true });
+
+    // ② 旧注册表缺项时 ensureRegistry 必须把缺的登记写回文件，且保留已有自定义字段
+    const ws185b = mkdtempSync(join(tmpdir(), 'bnn-reg185b-'));
+    const dr185b = join(ws185b, 'Bot', '用户数据');
+    mk185(dr185b, { recursive: true });
+    writeFileSync(join(dr185b, '_registry.json'), JSON.stringify({
+      version: 1,
+      kinds: { points: { label: '积分账本', path: 'content/points', format: 'json-per-user', scope: 'user', writer: 'extension', readable: true, writable: 'self' } },
+      configs: {}, states: {}, logs: {}, caches: {},
+    }));
+    const healedR = ens185(dr185b);
+    const healed = JSON.parse(readFileSync(join(dr185b, '_registry.json'), 'utf8'));
+    if (!healed.kinds.modules || !healed.kinds.aliases || !healed.kinds.lifePlans) problems185.push('旧注册表缺项没有被写回补齐');
+    if (!healed.states.lifeSim || !healed.states.moodAxes) problems185.push('旧注册表缺的 state 没有写回');
+    if (healed.kinds.points.label !== '积分账本') problems185.push('自愈覆盖了已有条目的自定义字段');
+    if (healedR.materialized !== true) problems185.push('ensureRegistry 在数据根存在时没有物化');
+    // ③ 自愈幂等：内容一致时不再写（mtime 不变）
+    const before = statSync(join(dr185b, '_registry.json')).mtimeMs;
+    await new Promise((r) => setTimeout(r, 15));
+    const again185 = ens185(dr185b);
+    const after = statSync(join(dr185b, '_registry.json')).mtimeMs;
+    if (again185.changed !== false || before !== after) problems185.push('ensureRegistry 不幂等（没改动也重写文件）');
+    rmSync(ws185b, { recursive: true, force: true });
+
+    // ④ 真实数据根：content 下不得有注册表未登记的孤儿目录（有则说明自愈/登记有问题）
+    try {
+      const realDr = '/storage/emulated/0/DSH/Bot/用户数据';
+      if (existsSync(join(realDr, '_registry.json'))) {
+        const rr = JSON.parse(readFileSync(join(realDr, '_registry.json'), 'utf8'));
+        const kindsDirs = Object.values(rr.kinds || {}).map((k) => k.path);
+        for (const d of readdirSync(join(realDr, 'content'), { withFileTypes: true })) {
+          if (!d.isDirectory()) continue;
+          const rel = 'content/' + d.name;
+          if (!kindsDirs.some((p) => p === rel || p.startsWith(rel + '/'))) problems185.push('真实数据根有孤儿目录：' + rel);
+        }
+      }
+    } catch { /* 非本机/无数据跳过 */ }
+
+    if (problems185.length === 0) pass('registry-heal', '注册表默认表齐全（20 kind / 19 state）+ 按需物化 + 旧注册表缺项写回 + 自愈幂等 + 真实数据无孤儿目录');
+    else fail('registry-heal', problems185.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('registry-heal', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 186. 抽签签文库接线：外部金句库必须真的被读到（不能是死代码） ── */
+{
+  try {
+    const problems186 = [];
+    const fSrc = readFileSync(join(ROOT, 'modules/play-pack/engines/play-fortune/index.mjs'), 'utf8');
+    if (!/loadFortuneLines/.test(fSrc)) problems186.push('play-fortune 没有调用 loadFortuneLines（每日金句还只是死代码）');
+    if (!/lines:\s*lines\(\)/.test(fSrc)) problems186.push('drawFortune 没把金句库传进去（仍只用内置 22 条）');
+    const libSrc = readFileSync(join(ROOT, 'modules/play-pack/engines/play-fortune/lib/fortune.mjs'), 'utf8');
+    if (!/export function loadFortuneLines/.test(libSrc)) problems186.push('fortune.mjs 缺 loadFortuneLines');
+    // 行为：用真实金句文件跑一次，抽到的签文必须来自外部库（不在内置 22 条里）
+    const { drawFortune, loadFortuneLines, FORTUNE_LINES } = await import(join(ROOT, 'modules/play-pack/engines/play-fortune/lib/fortune.mjs'));
+    const realRoot = '/storage/emulated/0/DSH/Bot';
+    if (existsSync(join(realRoot, '人格', '每日金句.txt'))) {
+      const { readFileSync: rf186 } = await import('node:fs');
+      const { join: j186 } = await import('node:path');
+      const lines = loadFortuneLines({ root: realRoot, join: j186, readFile: rf186 });
+      if (lines.length <= FORTUNE_LINES.length) problems186.push('外部金句库没有多于内置条数（仍回退内置）');
+      const drawn = drawFortune({ seed: '2026-12-22|TESTUSER', lines });
+      if (!lines.includes(drawn.line)) problems186.push('抽签签文不来自外部金句库');
+      if (FORTUNE_LINES.includes(drawn.line)) problems186.push('签文仍是内置 22 条（外部库未生效）');
+    } else {
+      problems186.push('缺 {Bot}/人格/每日金句.txt（签文库数据源）');
+    }
+    if (problems186.length === 0) pass('fortune-lines', '抽签签文库已接线：读取外部 每日金句.txt 并在抽签时生效（不再只回退内置 22 条）');
+    else fail('fortune-lines', problems186.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('fortune-lines', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */

@@ -1,5 +1,17 @@
 # 交付前审查记录
 
+## 3.7.97（2026-12-22）
+
+- 运行时垃圾根因修复：`scripts/lib/tmp-lifecycle.mjs`（隔离 TMPDIR + exit/SIGINT/SIGTERM/SIGHUP/uncaughtException 清理）；18 个 mkdtemp 脚本接入 `markTestProcess()`；`scripts/tmp-clean.mjs` 清理历史残留（本次 25,468 项 / 1.78GB）。
+- 数据层：`DEFAULT_REGISTRY` 补全 20 kind / 8 config / 19 state / 14 log / 4 cache / 3 archive；`ensureRegistry` 按需物化 + 启动自愈（新装不落用户数据目录）；真实 `_registry.json` 自愈到 68 条，check-paths 3 错误 → 0 错误 0 警告。
+- 抽签：`loadFortuneLines` 接线（原先死代码）；外部 `每日金句.txt` 310 条生效。
+- 文档：新增 `docs/开发指南.md`；重写 CONTRIBUTING；修 README/ARCHITECTURE/隐私与数据/安装-新用户/项目状态/官方能力对照/QQ-官方API-速查/全链路验证；docs/README 收录开发指南。
+- 工作区：`bot开发/` → `开发/`、`资料/开发文档/` → `开发/参考资料/`、`开发/归档/` → `archive/dev-20261222/`；新增根 README / 开发/README / Bot/README / Bot/scripts/README；旧 HANDOVER-20261215 与 4 份 Bot 旧文档归档。
+- 清理：`~/.dsh` 旧日志/插件/profile/repos-dev/install-test/workspaces → `archive/dsh-runtime-20261222/`（72M）；pnpm store 1.6G → 2.3M；`Bot/dshqqbot` 等 → `archive/bot-legacy-20261222/`（31M）；根 90+ ship 日志、59M sessions 包、24M tmp-dsh03、含真实 AppSecret 的 dumpcfg*.txt 已清；jet-hub 导出 → `~/.dsh/private/exports-20261222/`。
+- check **186 块 / 186 通过**；quality 18 套件全绿；e2e 38/38；发布核对自动项全绿。
+- 发布：3.7.97（ship 脚本）。
+
+
 ## 3.7.96（2026-12-21）
 
 - 面板组件最小渲染自检 client-render（check 183，含注入行为验证）；文档自检数 183。

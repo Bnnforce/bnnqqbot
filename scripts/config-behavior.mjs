@@ -10,7 +10,8 @@
  *
  * 退出码：0 全部生效 / 1 有配置改了不生效。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 const R = new URL('..', import.meta.url).pathname;
 const problems = [];
 const ok = (name, detail) => console.log('✓ ' + name.padEnd(30) + detail);

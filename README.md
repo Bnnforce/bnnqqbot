@@ -3,7 +3,7 @@
 > 以官方 `@tencent-connect/dsh-qqbot` 为地基重建的 QQ 机器人插件。
 > 官方有的走官方实现，官方没有的才自创；架构统一、模块化、带完整检测。
 >
-> 与官方的关系：以官方 `@tencent-connect/dsh-qqbot@0.5.6` 为地基，官方基础设施逐项对齐（对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)）；
+> 与官方的关系：以官方 `dsh-qqbot` 0.5.6 为地基，官方基础设施逐项对齐（对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)）；
 > 在此之上加了模块系统、记忆/叙事/玩法/面板/检测体系。
 >
 > **v3.0 架构**：插件只保留官方 SDK 接入与收发门禁、通用基础层（数据/事件/调度/LLM/权限/规则/面板骨架）和模块系统；
@@ -52,7 +52,7 @@ zaofan 版有扩展包但 24 MB、AFL-3.0、改 dist 无版本控制。
 
 | | 官方 | zaofan | **本仓库** |
 |---|---|---|---|
-| 代码量 | 437 KB | 24 MB | **约 4.7 MB 源码（lib 3.6 + modules 1.1，24 个模块引擎）+ 6 个内置模块** |
+| 代码量 | 437 KB | 24 MB | **约 4.9 MB 源码（lib 3.8 + modules 1.1，24 个模块引擎）+ 6 个内置模块** |
 | 许可 | MIT | AFL-3.0 | **MIT** |
 | 会话/队列/媒体 | ✅ | ✅ | ✅（继承官方） |
 | 扩展机制 | ❌ | ✅ | **✅ 模块系统** |
@@ -229,14 +229,16 @@ Bot/用户数据/
 
 - **不收集任何个人数据**，没有遥测、没有上报端点、不联网上传任何内容。
 - 全部数据都在你自己的设备上：
-  - `{工作区}/Bot/人格/` —— 人格卡与规则（纯 markdown）
-  - `{工作区}/Bot/用户数据/` —— 群记忆、群友小传、关系、生日、积分、日志
+  - `{工作区}/Bot/人格/` —— 人格卡与规则（纯 markdown）；`每日金句.txt` 是抽签签文库
+  - `{工作区}/Bot/用户数据/` —— 群记忆、群友小传、关系、生日、积分、日志（结构见 `Bot/用户数据/README.md`）
   - `{工作区}/Bot/modules/` —— 已启用的模块
-  - `{工作区}/Bot/dshqqbot/` —— QQBot 官方数据根
+  - `{工作区}/Bot/生活/` `场景/` `事件库/` `图库/` —— 素材与生活模拟输入
+  - `~/.dsh-qqbot/media/` —— 富媒体下载缓存（默认 24h TTL 自动清理）
+  - 旧版 QQBot 官方数据根 `Bot/dshqqbot/` 已不再写入，历史数据已归档
 - 插件本身**不含**任何用户数据、openid、群号或凭据；凭据只在你本地 profile 的配置文件里。
 - 删除方式：卸载插件后删掉 `Bot/用户数据/`（或只删要清的那部分），
   面板「记忆」Tab 与「人格」Tab 都可以删单条（删除是移到归档，可恢复）。
-- 日志只写本机（`~/.dsh/qqbot-bnn-diag.log`），超限自动轮转，不会外发。
+- 日志只写本机（诊断 `~/.dsh/qqbot-bnn-diag.log`，运行日志 `Bot/用户数据/logs/`），超限自动轮转，不会外发。
 
 ## 已知限制
 
@@ -272,18 +274,20 @@ rm -rf <工作区>/Bot/用户数据
 ## 开发
 
 ```bash
-node scripts/check.mjs           # 自检（150+ 项）
+node scripts/check.mjs           # 自检（150+ 项，184 个断言块）
+node scripts/quality-report.mjs   # 全部质量套件 → docs/质量报告.md
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
 node scripts/smoke.mjs           # 全新工作区用户旅程冒烟
 node scripts/panel-e2e.mjs       # 真实引擎面板 RPC 端到端（无引擎自动跳过）
 node scripts/dev-sync.mjs        # 源码同步到已安装目录（开发用）
 node scripts/pack.mjs            # 打包 tgz
+node scripts/tmp-clean.mjs       # 临时垃圾扫描（--apply 才删）
 ```
 
-阶段回归测试见 `scripts/dev/`（不随包发布）。
+阶段回归测试见 `scripts/dev/`（不随包发布）。测试/工具脚本统一走 `scripts/lib/tmp-lifecycle.mjs`（隔离 TMPDIR + 退出清理），不再逐个手写 `rmSync`。
 
-模块开发见 [modules/DEVELOPING.md](modules/DEVELOPING.md)。
+完整开发流程、调试与发版见 [docs/开发指南.md](docs/开发指南.md)；模块开发见 [modules/DEVELOPING.md](modules/DEVELOPING.md)。
 
 ## 架构
 
@@ -409,7 +413,7 @@ my-module.zip
 
 ## 与官方版的差异
 
-**上游**：`@tencent-connect/dsh-qqbot@0.5.6`（MIT）。文件与能力对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)；
+**上游**：官方 `dsh-qqbot` 0.5.6（MIT）。文件与能力对照见 [docs/官方能力对照.md](./docs/官方能力对照.md)；
 许可证与来源见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
 主要方向：
@@ -417,7 +421,7 @@ my-module.zip
 | 方向 | 说明 |
 |---|---|
 | **模块系统** | `lib/modules/` + `modules/`，内置模块按大分类合并为整合包（可整包启停） |
-| **数据层** | `lib/base/`：18 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
+| **数据层** | `lib/base/`：20 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
 | **面板** | `lib/client.js`：统一 BnnBot 入口，3 个一级区 / 17 个子页 |
@@ -439,7 +443,9 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
 node scripts/check.mjs      # 自检 150+ 项，必须全过
+node scripts/quality-report.mjs  # 全质量套件
 node scripts/pack.mjs       # 验证能打包
+node scripts/tmp-clean.mjs  # 临时垃圾扫描
 ```
 
 `npm run check` / `npm run pack` / `npm run sync` 也可。
@@ -454,6 +460,7 @@ node scripts/pack.mjs       # 验证能打包
 | [准则-错误码与限频](docs/准则-错误码与限频.md) | 错误码全表、被动窗口、主动配额 |
 | [准则-事件与接入](docs/准则-事件与接入.md) | 鉴权、WebSocket、Webhook、事件清单 |
 | [SDK API 使用说明](docs/SDK-API-使用说明.md) | 33 个 SDK 方法用了哪些、为什么不用其余 |
+| [开发指南](docs/开发指南.md) | 开发环境、自检/质量套件、调试、数据层、临时目录与发版 |
 
 ## 发版 / Release
 

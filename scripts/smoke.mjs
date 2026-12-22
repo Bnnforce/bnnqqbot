@@ -6,7 +6,8 @@
  *
  *   node scripts/smoke.mjs
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 const R = new URL('..', import.meta.url).pathname;
 const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
 const os = await import('node:os');

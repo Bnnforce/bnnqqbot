@@ -12,7 +12,8 @@
  *
  * 退出码：0 演练通过 / 1 有缺失。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 
 const R = new URL('..', import.meta.url).pathname;
 const { readFileSync, mkdtempSync, rmSync, existsSync, readdirSync, statSync, writeFileSync, mkdirSync, symlinkSync } = await import('node:fs');

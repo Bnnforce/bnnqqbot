@@ -7,7 +7,8 @@
  *
  *   node scripts/media-audit.mjs
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 const R = new URL('..', import.meta.url).pathname;
 const { mkdtempSync, mkdirSync, writeFileSync, existsSync, utimesSync, rmSync } = await import('node:fs');
 const os = await import('node:os');

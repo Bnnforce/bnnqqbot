@@ -9,7 +9,8 @@
  *
  * 输出单位：单次调用 ms（越低越好）。绝对值随设备负载波动，看数量级与相互关系。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 
 const t0 = globalThis.performance.now.bind(globalThis.performance);
 const R = new URL('..', import.meta.url).pathname;

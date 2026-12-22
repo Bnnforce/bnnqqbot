@@ -1,3 +1,44 @@
+### 3.7.97 — 临时目录治理 + 数据层自愈 + 抽签签文库接线 + 文档/工作区整理
+
+本轮做三件事：把长期泄漏的运行时垃圾从根上修掉、补上数据层登记自洽、把仓库/工作区文档理清。
+
+**运行时垃圾（根因修复，不打补丁）**
+- 根因：`scripts/check.mjs` 的 65 处 `mkdtempSync` 只有 21 处配 `rmSync`，`BNN_DIAG_TEST=1` 下 `lib/transport/diag.js` 每进程写一个
+  `bnn-diag-test-<pid>.log` 且从不删除 → 应用私有 tmpdir 累积 2.5 万条目 / 2.8GB。
+- 新增 `scripts/lib/tmp-lifecycle.mjs`：`markTestProcess()` 设置 `BNN_DIAG_TEST=1`、把 `TMPDIR/TMP/TEMP` 指向本进程专属隔离根
+  `<tmpdir>/bnn-testproc-<pid>-<rand>`，并在 exit / SIGINT / SIGTERM / SIGHUP / uncaughtException 时整棵删除；
+  `check` 的 65 处 `mkdtemp`、diag 测试日志、子进程（e2e/quality/release-checklist/dev 脚本）全部落进隔离根，不再漏。
+- 18 个会 `mkdtemp` 的脚本（check/bench/e2e/smoke/security/media/config/migration/longrun/prompt/card/fresh/stress/rpc-retry/quality/release + dev stage3-5）
+  全部接入 `markTestProcess()`；不再手写 `process.env.BNN_DIAG_TEST='1'`。
+- 新增 `scripts/tmp-clean.mjs`（`npm run tmp-clean`）：扫描/清理历史残留（bnn-*、bnn-testproc-*、bnn-diag-test-*、dsh-spill-/subprocess-/workspace-changes-、超龄散落项）；默认只报告，`--apply` 才删；本次清理 25,468 项 / 约 1.78GB。
+- 新增 check 184 `tmp-hygiene`：进程隔离根成立、正常/异常退出都回收、所有 `mkdtemp` 脚本必须走 `markTestProcess`、临时目录不得落在隔离根外。
+
+**数据层登记自洽（修根因）**
+- 真实数据根有 3 个孤儿目录：`content/aliases`（/改群名 写）、`content/life-sim`（生活计划写）、`content/modules`（模块数据写）——代码在写、注册表没登记；
+  另有 `state/{life-sim,sent-refs,group-names,session-titles,sulk,tasks}.json` 未登记。
+- `DEFAULT_REGISTRY` 补全到 20 类 kind / 8 config / 19 state / 14 log / 4 cache / 3 archive（`canonical`）；新增 `ensureRegistry()`
+  在 `initBase` 启动时把文件缺项幂等写回 `_registry.json`，`loadRegistry` 与自愈共用同一份合并函数。
+- 真实 `_registry.json` 已自愈：20 kind / 19 state / 68 条；`Bot/scripts/check-paths.mjs` 由 3 错误 1 警告 → **0 错误 0 警告**。
+- 新增 check 185 `registry-heal`：默认表齐全、旧注册表缺项写回且保留自定义字段、自愈幂等（mtime 不变）、真实数据根无孤儿目录。
+
+**抽签签文库接线（补功能缺口）**
+- `play-fortune` 的 `loadFortuneLines` 一直是死代码：抽签只用内置 22 条，`Bot/人格/每日金句.txt`（310 条）从未被读。
+- 已接线：`drawOnce` 通过 `ctx.base.deps.paths.bot` 读金句库并传给 `drawFortune({ lines })`；读不到才回退内置。
+- 新增 check 186 `fortune-lines`：外部库必须被读到且抽到的签文来自外部库（不在内置 22 条里）。
+
+**文档与工作区整理**
+- 新增 `docs/开发指南.md`（环境/开发循环/自检与质量套件/数据层/临时目录/调试/发版）；重写 `CONTRIBUTING.md`（190 行 → 现行流程）；
+  修正 `README.md` / `ARCHITECTURE.md`（37 命令 / 57 工具 / 24 引擎 / 186 块）、`隐私与数据.md`（真实日志与媒体路径）、`安装-新用户.md`（版本占位、规范链接）、
+  `项目状态.md`、`QQ-官方API-速查.md`、`官方能力对照.md`、`全链路验证.md`；`docs/README.md` 收录开发指南。
+- 工作区：`bot开发/` → `开发/`，`资料/开发文档/` → `开发/参考资料/`，`开发/归档/` → `archive/dev-20261222/`；新增根 `README.md`、
+  `开发/README.md`、`Bot/README.md`、`Bot/scripts/README.md`；重写 `工作区分类说明.md`/`HANDOVER.md`/`Bot/用户数据/README.md`/`Bot/人格/README.md`；
+  旧 `HANDOVER-20261215.md` 与 4 份 2026-11 Bot 文档归档到 `archive/workspace-old-20261222/`。
+- 清理：`~/.dsh` 旧日志/旧插件/旧 profile（headless）/repos-dev/install-test/workspaces → `archive/dsh-runtime-20261222/`（72M）；
+  pnpm store 1.6G → 2.3M（`pnpm store prune`）；home 旧文件清理；`Bot/dshqqbot/` 等旧数据 → `archive/bot-legacy-20261222/`（31M）；
+  根目录 90+ ship 日志 / 59M sessions 包 / 24M tmp-dsh03 / 含真实 AppSecret 的 `dumpcfg*.txt` 已清；jet-hub 账号导出 → `~/.dsh/private/exports-20261222/`。
+
+验证：check **186 块 / 186 通过**（原 183 块）；质量套件与发布核对见 `docs/质量报告.md` / `docs/发布核对.md`。
+
 ### 3.7.96 — 面板组件最小渲染自检（client-render）+ 客户端渲染回归加锁
 
 3.7.94 白屏事故（`playMsg` 未声明 → `main` 槽位 ReferenceError）的教训：语法检查、作用域扫描之外，

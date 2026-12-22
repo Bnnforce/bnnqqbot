@@ -8,7 +8,8 @@
  * 这个脚本用 mock bot 验证真实发送链路：buildCard → sendCard → bot.send，
  * 断言 msg_type=8、字段长度合规、去重生效。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 
 const NEW = new URL('..', import.meta.url).pathname;
 let pass = 0, fail = 0;

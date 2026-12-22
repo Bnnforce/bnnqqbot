@@ -3,6 +3,8 @@ import { fileURLToPath as __f2u } from 'node:url';
 import { dirname as __dn, resolve as __rs } from 'node:path';
 const __REPO__ = __rs(__dn(__f2u(import.meta.url)), '..', '..');
 import { mkdtempSync, rmSync } from 'node:fs';
+import { markTestProcess } from '../lib/tmp-lifecycle.mjs';
+markTestProcess();
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const NEW = __REPO__;

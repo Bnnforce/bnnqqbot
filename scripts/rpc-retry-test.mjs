@@ -5,7 +5,8 @@
  * 必须设置 BNN_DIAG_TEST=1：诊断日志写临时文件，绝不污染生产 diag
  * （2026-12-20 手工仿真就污染过一次，这里用脚本固化隔离）。
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 const problems = [];
 const check = (name, cond, detail) => { if (cond) console.log('✓ ' + name.padEnd(30) + (detail || '')); else { problems.push(name); console.log('✗ ' + name.padEnd(30) + (detail || '')); } };

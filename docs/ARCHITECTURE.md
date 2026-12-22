@@ -40,7 +40,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 `base/llm.js` | **统一 LLM 入口**（`callText` / `resolveRoute`） |
 `base/policy.js` | **权限判定**（`isOwner` / `self` / `system`） |
 `base/scheduler.js` | 定时任务（`add` / `runNow` / `list`） |
-`base/tools/` | 37 个模型可调工具 |
+`base/tools/` | 17 个基础工具（另 40 个由模块提供，共 57 个） |
 `base/life-sim/` | **生活模拟引擎**：素材→生活设定→每日计划→生活流→注入→心跳→情绪/八维 |
 `base/pipeline/` | 内置管道：存档、台账、群史、日记、生活流 |
 `prompt/` | 系统提示词装配（规则 / 人格 / 工具指引 / 背景） |
@@ -49,15 +49,20 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 特色能力（生活模拟、漫游、情绪、叙事、记忆、玩法）的引擎实现都在 `modules/<id>/lib/` 里，
 基础层只保留通用能力与能力门面（`base.lifeSim` / `base.mood` / `base.bilibili` 通过 `ctx.provide` 注册，模块未启用时为 null）。
 
-### modules —— 能力（26 个）
+### modules —— 能力（6 个内置模块 / 24 个引擎）
 
-| 前缀 | 含义 | 数量 |
+内置模块是**整合包**（整包启停）+ 合并在包内的引擎目录 `modules/<pack>/engines/<id>/`：
+
+| 模块（`modules/`） | 含义 | 引擎数 |
 |---|---|---|
-`mem-` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格/人生事件 | 9 |
-`nar-` | 叙事：群史/日记/生活模拟/回忆录/情绪与人格状态 | 5 |
-`play-` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历 | 8 |
-`misc-` | 杂项：主动逛 B 站 / 周报 / 自检 | 3 |
-`example-` | 模板 | 1 |
+`mem-pack` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格/人生事件 | 9 |
+`nar-pack` | 叙事：群史/日记/生活模拟/回忆录 | 4 |
+`play-pack` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历 | 8 |
+`misc-pack` | 杂项：主动逛 B 站 / 周报 / 自检 | 3 |
+`nar-mood` | 情绪引擎（独立模块） | — |
+`example-ping` | 示例模块 | — |
+
+共 24 个引擎 / 37 条命令 / 57 个工具。
 
 每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on/provide/turnContext/onTurnEnd/defineConfig` 注册能力。
 模块内的引擎/工具实现放在 `modules/<id>/lib/`，经 `lib/caps.mjs` 注入 `ctx.base` 能力，**不 import 插件 lib/**。
@@ -70,7 +75,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 QQ 平台
   → bot 事件
   → middleware-setup：归一化成 commandCtx
-  → ① 命令表匹配（27 个命令）
+  → ① 命令表匹配（37 个命令）
       命中 → 模块 run(ctx)
   → ② 没命中 → 进 agent（LLM）
       人格层 + 规则层 + 工具指引 + 群聊背景
@@ -147,7 +152,7 @@ export default {
 
 ## 六、自检体系
 
-`node scripts/check.mjs` —— **111 项**，全部是行为断言不是字符串存在性检查。
+`node scripts/check.mjs` —— **150+ 项（当前 186 个断言块）**，全部是行为断言不是字符串存在性检查。
 
 重点几项：
 
@@ -210,7 +215,7 @@ export default {
 ## 九、给合作开发的建议
 
 1. **先读第七节** —— 五类坑都是真实踩过的
-2. **改代码后跑 `node scripts/check.mjs`** —— 111 项，几秒出结果
+2. **改代码后跑 `node scripts/check.mjs`** —— 186 块，几分钟出结果；细节见 [开发指南](./开发指南.md)
 3. **改完 `node scripts/dev-sync.mjs` 再重启** —— 插件 JS 不热重载
 4. **新增能力优先做成 module** —— 不要往 base 里塞业务逻辑
 5. **base 加字段要同时加 `base-paths` 白名单** —— 否则模块引用会静默失败

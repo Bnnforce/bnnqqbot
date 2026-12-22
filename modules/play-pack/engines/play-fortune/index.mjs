@@ -7,7 +7,9 @@
  * 抽签纯逻辑在本模块 lib/fortune.mjs（原 lib/base/games.js 抽签段）；
  * 积分/每日一次由 ctx.base.points（fromFortune）管。
  */
-import { drawFortune, fortuneDateKey } from './lib/fortune.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { drawFortune, fortuneDateKey, loadFortuneLines } from './lib/fortune.mjs';
 
 export default {
   id: 'play-fortune',
@@ -21,11 +23,20 @@ export default {
     // 传数据根会写到 用户数据/<openid>.json，与 ledger 的 content/points 分家。
     const pointsDir = () => ctx.base.kindDirOf('points') || ctx.base.dataRoot + '/content/points';
     const store = () => p.createPointsStore({ dataRoot: pointsDir(), logger: ctx.logger });
+    // 签文库：优先读 {Bot}/人格/每日金句.txt（300+ 条，主人可改），读不到才回退内置 22 条。
+    // 2026-12-22 前 loadFortuneLines 是死代码（没人调用）→ 线上一直只用内置 22 条。
+    const botRoot = () => String(ctx.base?.deps?.paths?.bot || '');
+    const lines = () => {
+      const root = botRoot();
+      if (!root) return undefined;
+      const list = loadFortuneLines({ root, join, readFile: readFileSync });
+      return list.length > 0 ? list : undefined;
+    };
 
     /** 抽一次，返回可读文案 */
     async function drawOnce({ userId, userName, groupId }) {
       const dateKey = fortuneDateKey(Date.now());
-      const drawn = drawFortune({ seed: dateKey + '|' + userId });
+      const drawn = drawFortune({ seed: dateKey + '|' + userId, lines: lines() });
       let r;
       try {
         r = await p.fromFortune(store(), { openid: userId, score: drawn.score, dateKey, name: userName });

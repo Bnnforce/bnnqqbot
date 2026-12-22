@@ -7,7 +7,8 @@
  *
  *   node scripts/security-audit.mjs
  */
-process.env.BNN_DIAG_TEST = '1';
+import { markTestProcess } from './lib/tmp-lifecycle.mjs';
+markTestProcess();
 const R = new URL('..', import.meta.url).pathname;
 const problems = [];
 const ok = (name, detail) => console.log('✓ ' + name.padEnd(34) + detail);
