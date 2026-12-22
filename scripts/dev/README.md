@@ -17,4 +17,6 @@ node stage5-config-test.mjs     # 阶段5 模块配置 22/22
 node stage5-api-test.mjs        # 阶段5 模块 API 19/19
 ```
 
-主自检：`node scripts/check.mjs`（112 项，含 `stage5-migration`）。
+主自检：`node scripts/check.mjs`（186 个断言块，含 `stage5-migration`）；脚本内使用 `mkdtempSync` 时必须先 `markTestProcess()`（`scripts/lib/tmp-lifecycle.mjs`，隔离 TMPDIR + 退出清理）。
+
+日常改代码以仓库根 `scripts/check.mjs` / `scripts/quality-report.mjs` 为主；本目录是阶段回归，`stage3-client-test.mjs` 已并入 `client-scope`/`client-render` 自检。
