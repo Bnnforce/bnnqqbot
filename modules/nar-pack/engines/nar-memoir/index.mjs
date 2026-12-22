@@ -324,7 +324,7 @@ export default {
       if (!deps || !core || !core.registry || !core.io || !core.io.read) return { groupId: '', count: 0 };
       try {
         const root = core.registry.readDir(deps, 'history');
-        const pf = String(core.deps?.config?.platform || 'qq');
+        const pf = String(core.deps?.currentPlatform?.() || core.deps?.config?.platform || 'qq');
         const dirs = core.io.read.listDirs(root).filter((n) => n.startsWith('group_')).filter((n) => pf === 'qq' ? !/^group_(onebot11|telegram)_/.test(n) : n.startsWith('group_' + pf + '_'));
         const strip = (n) => pf === 'qq' ? n.slice('group_'.length) : n.slice(('group_' + pf + '_').length);
         return { groupId: dirs.length === 1 ? strip(dirs[0]) : '', count: dirs.length };

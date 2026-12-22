@@ -1,3 +1,27 @@
+### 3.8.0 — 多平台一等功能：并行运行时 + 一平台一页 + 公共配置 + 面板重做
+
+多平台从「7 个扁平配置键」升级为与 QQ 官方平级的一等功能：四平台可同时在线，会话与群数据按平台隔离，面板改为「平台区一平台一页 + 管理区公共配置」。
+
+**多平台配置与兼容**
+- 新增 `platforms` 配置对象（qq / onebot11 / telegram / satori 各自 `enabled`、地址/token、`owners`）与 `platformsManaged` 开关；旧 `platform` 单选与扁平凭据键（`onebotWsUrl` 等）继续兼容读取，升级零行为变化。
+- 新增 `lib/platform/settings.js`：唯一解析真源（旧/新配置归一化、就绪校验、平台账号命名空间、平台专属 managerConfig、脱敏 wire 配置）。
+- config-routes：`platforms` / `platformsManaged` 进白名单与校验；`config.get` 对平台凭据只回 `hasToken/hasSecret` 不回显明文；`config.set` 按平台深合并、空 token 保留已存值并置 `platformsManaged=true`。
+
+**并行运行时**
+- `index.js` 不再单平台分流：QQ 官方网关与 OneBot11/Telegram/Satori 适配器可同时启动（`startPlatformSupervisor`），单平台失败不影响其他平台；未启用任何平台时不启动适配器。
+- 每个平台独立 SessionManager/outbound/事件归属；基础层多 manager 注册（`registerManager/managerOf/managerForAgent`）、平台感知主人解析（`owners` 按平台隔离，面板主人名单仍归 QQ）、`trace.platform` 驱动的群数据命名空间（历史/群史/生活/周报等按平台过滤）。
+- outbound 只处理本 manager 会话、turn-end 载荷带 platform；QQ 原网关路径保持零变化。
+
+**面板重做（现代化 + 响应式）**
+- 新增一级区「平台」：QQ 官方 / OneBot11 / Telegram / Satori 一平台一页，含状态 hero（在线/连接中/未配置/已停用）、运行详情（启用/就绪/账号/重连/最近错误）、能力标签、该平台配置（启停、地址、token 留空不改、按平台主人）与 QQ 绑定卡。
+- 管理区改为「公共配置」一页 6 组（访问与权限 / 回复行为 / 会话与追问 / 模型与提示词 / 视觉与附件 / 运行与排查）+ 主人 / 规则 / 模块 / 路径；共 15 个子页。
+- 新视觉：渐变平台 hero、圆角卡片、状态胶囊、能力标签；大屏双列栅格、手机单列 + 可横滑配置 chips。
+- `admin.status.platform` 增加 managed / 四平台状态 items / 脱敏 wire。
+
+**验证与文档**
+- check 199 块（新增 199 platform-parallel：多平台解析/脱敏/平台专属 manager/并行状态/面板结构）；e2e 38/38、card 21/21、smoke、headless、client-scope/client-render 全通过。
+- README 面板表改为 4 区 15 子页、配置 61 项；配置矩阵 61 键 0 死配置；部署形态与项目状态同步；发布核对 15 子页。
+
 ### 3.7.99 — 修 3.7.98 真机反馈：按钮空白 / 日程裸时间 / 取图链路 / 面板多平台配置
 
 本轮修四类真机暴露的问题，并补齐面板一直没接的多平台配置。

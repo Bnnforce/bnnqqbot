@@ -180,7 +180,7 @@ export default {
         const dirs = base.deps && base.io && base.io.read && base.registry
           ? base.io.read.listDirs(base.registry.readDir(base.deps, 'life'))
           : [];
-        const pf = String(base.deps?.config?.platform || 'qq');
+        const pf = String(base.deps?.currentPlatform?.() || base.deps?.config?.platform || 'qq');
         const gs = (dirs || []).filter((n) => n.startsWith('group_')).filter((n) => pf === 'qq' ? !/^group_(onebot11|telegram)_/.test(n) : n.startsWith('group_' + pf + '_')).map((n) => pf === 'qq' ? n.slice('group_'.length) : n.slice(('group_' + pf + '_').length));
         return { groupId: gs.length === 1 ? gs[0] : '', count: gs.length };
       } catch { return { groupId: '', count: 0 }; }

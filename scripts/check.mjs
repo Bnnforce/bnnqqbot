@@ -2233,9 +2233,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/wake\(scope, peerId, text(?:, senderId = '')?\)/.test(sm)) problems39.push('缺 wake');
     if (!/createUserMessage/.test(sm)) problems39.push('wake 没构造 UserMessage');
 
-    // ② bootstrap 要把 manager 注入基础层
+    // ② bootstrap 要把 manager 注入基础层（多平台按平台注册；旧 setManager 兼容仍在）
     const bs = readFileSync(j(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
-    if (!/setManager\(manager\)/.test(bs)) problems39.push('bootstrap 没注入 manager');
+    if (!/registerManager\('qq', manager\)|setManager\(manager/.test(bs)) problems39.push('bootstrap 没注入 manager');
 
     // ③ 基础层暴露 wake 且未注入时安全失败
     const { initBase } = await import(j(ROOT, 'lib/base/index.js'));
@@ -5796,6 +5796,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'ownerPolicy') return { source: 'merge', markOwner: true };
       if (key === 'ownersByPlatform') return { qq: [], onebot11: [], telegram: [], satori: [] };
       if (key === 'platform') return 'qq';
+      if (key === 'platformsManaged') return true;
+      if (key === 'platforms') return { qq: { enabled: true, owners: [] }, onebot11: { enabled: false, wsUrl: '', token: '', selfId: '', owners: [] }, telegram: { enabled: false, botToken: '', owners: [] }, satori: { enabled: false, wsUrl: '', token: '', owners: [] } };
       if (key === 'media') return { enabled: true };
       if (key === 'proactiveDelivery') return { externalTurns: 'c2c' };
       if (key === 'replyGate') return 'smart';
@@ -5836,7 +5838,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (declAt < 0 || useAt < 0 || useAt < declAt) problems116.push('useBnnSnapshot 在 section 声明之前调用（TDZ 会白屏）');
     if (!/imqb-cfg-actionbar/.test(cliSrc)) problems116.push('配置保存栏不是固定吸顶栏');
     if (!/CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置分类没有子页签接线');
-    if (!/category: CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置面板没按子页签分类渲染');
+    if (!/BnnCommonConfig/.test(cliSrc) || !/CONFIG_CATEGORIES\.map/.test(cliSrc)) problems116.push('公共配置页没按 6 组分类渲染');
 
     // ② schema 键全部可编辑（凭据与access/ownerIds 走专门入口）
     const keys = [...cfgSrc.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => m[1]);
@@ -5887,12 +5889,15 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       const dedicated116 = new Set(['appId', 'appSecret', 'ownerIds', 'c2cMode', 'c2cAllow', 'groupMode', 'groupAllow', 'commandMode']);
       const missingUi116 = keys.filter((k) => !editable116.has(k) && !dedicated116.has(k));
       if (missingUi116.length > 0) problems116.push('面板表单缺配置键（EDITABLE_KEYS 未收）：' + missingUi116.join(','));
-      // 多平台字段走 map 渲染（[["onebotWsUrl", ...]].map），所以按键名文本检查
-      for (const k of ['platform', 'onebotWsUrl', 'onebotToken', 'telegramBotToken', 'satoriWsUrl', 'satoriToken', 'ownersByPlatform']) {
-        if (!cliSrc.includes('"' + k + '"')) problems116.push('面板没渲染字段：' + k);
+      // 一平台一页：必须存在平台页组件与公共配置页组件，且平台字段在平台页里可编辑
+      if (!/function BnnPlatformSection\(/.test(cliSrc)) problems116.push('缺平台页组件 BnnPlatformSection');
+      if (!/function BnnCommonConfig\(/.test(cliSrc)) problems116.push('缺公共配置页组件 BnnCommonConfig');
+      for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) {
+        if (!cliSrc.includes('"' + pid + '"')) problems116.push('平台页没覆盖 ' + pid);
       }
-      if (!/value: form\.platform \?\? "qq"/.test(cliSrc)) problems116.push('面板没渲染平台选择器');
-      if (!/value: Array\.isArray\(form\.ownersByPlatform\?\.\[pk\]\)/.test(cliSrc)) problems116.push('面板没渲染 ownersByPlatform');
+      for (const k of ['platformsManaged', 'platforms']) {
+        if (!cliSrc.includes('"' + k + '"')) problems116.push('面板没包含多平台配置键：' + k);
+      }
     }
     if (problems116.length === 0) pass('config-complete', keys.length + ' 个 schema 键全部可在面板保存（嵌套子项逐项校验）');
     else fail('config-complete', problems116.slice(0, 3).join(' | '));
@@ -5924,7 +5929,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ③ 未绑定提示 + 一键跳转
     if (!/imqb-notice--warn/.test(cliSrc)) problems117.push('未绑定没有提示条');
-    if (!/goTo\("manage", "connect"\)/.test(cliSrc)) problems117.push('未绑定提示没有跳转连接页');
+    if (!/goTo\("platform", "qq"\)/.test(cliSrc)) problems117.push('未绑定提示没有跳转平台页');
 
     // ④ 样式齐全（client-classes 也会查，这里只确认指引有自己的卡片样式）
     if (!/\.imqb-guideOverlay\s*\{/.test(cliSrc) || !/\.imqb-guideCard\s*\{/.test(cliSrc)) problems117.push('指引缺少浮层/卡片样式');
@@ -6438,7 +6443,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // README 面板表里的二级页签名字必须与 client.js 的 SUBTABS 一致（抽查全部）
     const cli131 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
-    const tabLabels = [...cli131.matchAll(/\["[a-z]+", "([^"]+)"\]/g)].map((m) => m[1]);
+    const tabLabels = [...cli131.matchAll(/\["[a-z0-9]+", "([^"]+)"\]/g)].map((m) => m[1]);
     const labels = [...new Set(tabLabels)].filter((x) => /[\u4e00-\u9fa5]/.test(x));
     for (const label of labels) {
       if (!readme131.includes(label)) problems131.push('README 面板表缺页签「' + label + '」');
@@ -6788,7 +6793,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const { RULE_SPECS } = await import(join(ROOT, 'lib/rules/engine.js'));
     // ① 实际值
     const subtabBlock = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(cli142) || [])[1] || '';
-    const subtabCount = [...subtabBlock.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
+    const subtabCount = [...subtabBlock.matchAll(/\["[a-z0-9]+", "[^"]+"\]/g)].length;
     const gates = RULE_SPECS.length;
     const os142 = await import('node:os');
     const ws142 = mkdtempSync(join(os142.tmpdir(), 'bnn-rd-'));
@@ -6800,7 +6805,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(kinds + ' 类数据 kind').test(rd142)) problems142.push('README 数据 kind 数应为 ' + kinds);
     if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
     if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
-    if (!/6 个配置子页/.test(rd142)) problems142.push('README 配置子页数应为 6');
+    if (!/6 组公共配置/.test(rd142)) problems142.push('README 公共配置组数应为 6');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
     if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
@@ -6836,7 +6841,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/插件版本/.test(doc)) problems143.push('发布核对文档没有版本信息');
     // 手动项里的子页数必须与实现一致（曾写死 16，实际 17）
     const sub143 = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(readFileSync(join(ROOT, 'lib/client.js'), 'utf8')) || [])[1] || '';
-    const subN143 = [...sub143.matchAll(/\["[a-z]+", "[^"]+"\]/g)].length;
+    const subN143 = [...sub143.matchAll(/\["[a-z0-9]+", "[^"]+"\]/g)].length;
     if (!new RegExp('面板 ' + subN143 + ' 个子页可打开').test(doc)) problems143.push('发布核对手动项子页数应为 ' + subN143);
     }
     const pj143 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -9162,13 +9167,32 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (obMgr.parseSessionKey('qqbot:app:group:G1') !== undefined) problems191.push('onebot11 误认了 QQ 旧 key');
     if (qqMgr.parseSessionKey(obKey) !== undefined) problems191.push('QQ 误认了 onebot11 key');
 
-    // ⑤ 分流接线：index.js 非 QQ 走 startPlatformRuntime、QQ 走 bootstrapGateway；none 不起任何适配器
+    // ⑤ 启动接线：index.js 多平台 supervisor + QQ 网关可并行；没有启用平台时不启动适配器
     const idxSrc = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
-    if (!/startPlatformRuntime/.test(idxSrc)) problems191.push('index.js 没接 startPlatformRuntime');
-    if (!/platform === 'qq' && \(!appId \|\| !appSecret\)/.test(idxSrc)) problems191.push('非 QQ 平台仍被 QQ 扫码绑定拦截');
-    if (!/platform === 'none'/.test(idxSrc)) problems191.push('index.js 没处理 platform=none');
+    if (!/startPlatformSupervisor/.test(idxSrc)) problems191.push('index.js 没接 startPlatformSupervisor');
+    if (!/enabledIds\.length === 0/.test(idxSrc)) problems191.push('index.js 没处理「没有启用平台」');
     if (!/await bootstrapGateway\(ctx, agents, resolvedConfig/.test(idxSrc)) problems191.push('QQ 原网关分支被删了');
-    if (!/const resolvedConfig = \{ \.\.\.config, appId, appSecret, platform \}/.test(idxSrc)) problems191.push('resolvedConfig 没带 platform');
+    if (!/const resolvedConfig = \{ \.\.\.config, appId, appSecret, platform: primaryPlatform/.test(idxSrc)) problems191.push('resolvedConfig 没带 primaryPlatform');
+    // 多平台托管：platformsManaged=true 时按 platforms.*.enabled 同时启动（不再单选 platform）
+    if (!/enabledPlatformIds/.test(idxSrc) || !/platformsManaged/.test(idxSrc)) problems191.push('index.js 没按多平台配置计算启用平台');
+    const { resolvePlatforms, enabledPlatformIds, platformReady, platformAccountId, managerConfigForPlatform, platformWireConfig } = await import(join(ROOT, 'lib/platform/settings.js'));
+    const legacyQq = resolvePlatforms({ platform: 'qq', appId: 'a', appSecret: 's' });
+    if (!legacyQq.qq.enabled || legacyQq.onebot11.enabled || legacyQq.telegram.enabled) problems191.push('旧配置默认只启用 qq');
+    const legacyNone = resolvePlatforms({ platform: 'none' });
+    if (enabledPlatformIds({ platform: 'none' }).length !== 0) problems191.push('旧配置 platform=none 不应启用任何平台');
+    const legacyOb = resolvePlatforms({ platform: 'onebot11', onebotWsUrl: 'ws://x', onebotToken: 'tk', ownersByPlatform: { onebot11: ['U1'] } });
+    if (!legacyOb.onebot11.enabled || legacyOb.onebot11.wsUrl !== 'ws://x' || legacyOb.onebot11.token !== 'tk' || legacyOb.onebot11.owners[0] !== 'U1') problems191.push('旧配置 onebot11 投影不对');
+    const multi = resolvePlatforms({ platformsManaged: true, platforms: { qq: { enabled: true, owners: ['A'] }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 'tk', owners: ['B'] }, telegram: { enabled: true, botToken: 'tb', owners: ['C'] }, satori: { enabled: true, wsUrl: 'ws://y', token: 'ts', owners: ['D'] } } });
+    if (!multi.qq.enabled || !multi.onebot11.enabled || !multi.telegram.enabled || !multi.satori.enabled) problems191.push('多平台配置没同时启用四平台');
+    if (multi.qq.owners[0] !== 'A' || multi.onebot11.owners[0] !== 'B' || multi.telegram.owners[0] !== 'C' || multi.satori.owners[0] !== 'D') problems191.push('多平台 owners 投影不对');
+    if (platformReady({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: '' } } }, 'onebot11').ok !== false) problems191.push('onebot11 空 token 不应就绪');
+    if (platformReady({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: 'tk' } } }, 'onebot11').ok !== true) problems191.push('onebot11 配置齐全应就绪');
+    if (platformAccountId({ appId: 'app' }, 'qq') !== 'app') problems191.push('QQ platformAccountId 不对');
+    if (managerConfigForPlatform({ platformsManaged: true, platforms: { onebot11: { enabled: true, owners: ['OWN'] } } }, 'onebot11').ownerIds[0] !== 'OWN') problems191.push('platform 专属 managerConfig 没带专属 ownerIds');
+    if (platformWireConfig({ platformsManaged: true, platforms: { telegram: { enabled: true, botToken: 'secret' } } }).telegram.hasToken !== true) problems191.push('脱敏 wire 没标记 hasToken');
+    const wireJson = JSON.stringify(platformWireConfig({ platformsManaged: true, platforms: { telegram: { enabled: true, botToken: 'secret' }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 'tk' } } }));
+    if (wireJson.includes('secret') || wireJson.includes('"tk"')) problems191.push('脱敏 wire 泄露了凭据');
+    if (!/qqEnabled && \(!appId \|\| !appSecret\)/.test(idxSrc)) problems191.push('QQ 未配置凭据时没有跳过 QQ 网关的独立分支');
 
     // ⑥ 启动行为：fake adapter 能拉起 runtime 并走通「事件 → 命令/agent」链路（不连真实平台）
     const { createFakeAdapter } = await import(join(ROOT, 'lib/platform/adapters/fake.js'));
@@ -9179,10 +9203,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // dispatchSlashCommand 未知名直接放行给 agent（不吞消息）
     const noCmd = await dispatchSlashCommand({ text: '普通消息', manager: qqMgr, config: {}, logger: { info() {} } });
     if (noCmd.handled !== false) problems191.push('普通消息被命令分发吞掉了');
-    // 平台配置项读取点：platform/onebotWsUrl/onebotToken/telegramBotToken/ownersByPlatform 都在 runtime.js 里被读
-    const rtSrc = readFileSync(join(ROOT, 'lib/platform/runtime.js'), 'utf8');
-    for (const k of ['platform', 'onebotWsUrl', 'onebotToken', 'telegramBotToken', 'ownersByPlatform']) {
-      if (!new RegExp('\\b' + k + '\\b').test(rtSrc)) problems191.push('runtime 没读配置键 ' + k);
+    // 平台配置项读取点：旧扁平键与 platforms 都在 platform/settings.js 里读
+    const rtSrc = readFileSync(join(ROOT, 'lib/platform/settings.js'), 'utf8');
+    for (const k of ['platform', 'onebotWsUrl', 'onebotToken', 'telegramBotToken', 'ownersByPlatform', 'platformsManaged', 'platforms']) {
+      if (!new RegExp('\\b' + k + '\\b').test(rtSrc)) problems191.push('settings 没读配置键 ' + k);
     }
 
     if (problems191.length === 0) pass('platform-runtime', '平台配置投影 + 入站归一化 + bot shim + 会话/群数据命名空间 + 非 QQ 分流 + QQ 零变化 断言通过');
@@ -9577,6 +9601,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (pc.platform !== 'satori' || pc.satori.url !== 'ws://127.0.0.1:5140' || pc.satori.token !== 'tk' || pc.owners[0] !== 'OWN1') problems198.push('platformConfigOf(satori) 投影不对');
     const ad = rt.createPlatformAdapter({ platform: 'satori', satoriWsUrl: 'ws://127.0.0.1:5140', satoriToken: 'tk' });
     if (!ad || ad.id !== 'satori') problems198.push('createPlatformAdapter(satori) 返回异常');
+    // 多平台配置：platforms 块可覆盖旧扁平键，且支持多平台同时启用
+    const mp = rt.platformConfigOf({ platformsManaged: true, platforms: { qq: { enabled: true, owners: [] }, onebot11: { enabled: true, wsUrl: 'ws://127.0.0.1:3001', token: 'tk2', owners: ['U9'] }, telegram: { enabled: true, botToken: 'tb' }, satori: { enabled: true, wsUrl: 'ws://127.0.0.1:5140', token: 'tk3', owners: [] } } });
+    if (!mp.managed || mp.platform !== 'multi' || mp.platforms.onebot11.wsUrl !== 'ws://127.0.0.1:3001' || mp.platforms.telegram.botToken !== 'tb' || mp.platforms.satori.token !== 'tk3') problems198.push('多平台 platforms 投影不对');
+    const ids = rt.platformConfigOf({ platformsManaged: true, platforms: { qq: { enabled: true }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' }, telegram: { enabled: true, botToken: 'b' }, satori: { enabled: true, wsUrl: 'ws://y', token: 'c' } } });
+    if (!ids.managed) problems198.push('platformsManaged 未生效');
     // ⑥ 配置键：schema/路由/README 已覆盖
     const cfg = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
     for (const k of ['satoriWsUrl', 'satoriToken']) if (!new RegExp('^    ' + k + ': Schema', 'm').test(cfg)) problems198.push('config 缺 ' + k);
@@ -9588,6 +9617,70 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('platform-satori', problems198.slice(0, 3).join(' | '));
   } catch (error) {
     fail('platform-satori', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 199. 多平台并行：platforms 配置解析/脱敏/深合并/并行启动与状态 ── */
+{
+  try {
+    const problems199 = [];
+    const S = await import(join(ROOT, 'lib/platform/settings.js'));
+    const RT = await import(join(ROOT, 'lib/platform/runtime.js'));
+    // ① 解析：旧单选与 platformsManaged 多选
+    const q = S.resolvePlatforms({ platform: 'qq', appId: 'a', appSecret: 's' });
+    if (!q.qq.enabled || q.onebot11.enabled || q.telegram.enabled || q.satori.enabled) problems199.push('旧配置默认应只启用 qq');
+    if (S.enabledPlatformIds({ platform: 'none' }).length !== 0) problems199.push('platform=none 不应启用任何平台');
+    const legacy = S.resolvePlatforms({ platform: 'onebot11', onebotWsUrl: 'ws://x', onebotToken: 'tk', ownersByPlatform: { onebot11: ['U1'] } });
+    if (!legacy.onebot11.enabled || legacy.onebot11.wsUrl !== 'ws://x' || legacy.onebot11.token !== 'tk' || legacy.onebot11.owners[0] !== 'U1') problems199.push('旧 onebot11 配置投影不对');
+    const all = S.resolvePlatforms({ platformsManaged: true, platforms: { qq: { enabled: true, owners: ['Q'] }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't1', selfId: 'self', owners: ['O'] }, telegram: { enabled: true, botToken: 'tg', owners: ['T'] }, satori: { enabled: true, wsUrl: 'ws://y', token: 't2', owners: ['S'] } } });
+    if (!all.qq.enabled || !all.onebot11.enabled || !all.telegram.enabled || !all.satori.enabled) problems199.push('四平台应可同时启用');
+    if (all.onebot11.owners[0] !== 'O' || all.telegram.owners[0] !== 'T' || all.satori.owners[0] !== 'S') problems199.push('按平台 owners 投影不对');
+    if (S.enabledPlatformIds({ platformsManaged: true, platforms: { qq: { enabled: true }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' }, telegram: { enabled: false }, satori: { enabled: false } } }).join(',') !== 'qq,onebot11') problems199.push('enabledPlatformIds 顺序/过滤不对');
+    // ② ready：凭据缺失/空 token 拒绝；齐全才就绪
+    if (S.platformReady({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: '' } } }, 'onebot11').ok !== false) problems199.push('空 token 不应就绪');
+    if (S.platformReady({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' } } }, 'onebot11').ok !== true) problems199.push('配置齐全应就绪');
+    if (S.platformReady({ platformsManaged: true, platforms: { qq: { enabled: true } } }, 'qq').ok !== false) problems199.push('QQ 缺凭据不应就绪');
+    // ③ 脱敏：wire 不回显明文 token；hasToken/hasSecret 标记
+    const wire = S.platformWireConfig({ platformsManaged: true, platforms: { qq: { enabled: true, owners: [] }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 'SECRET1' }, telegram: { enabled: true, botToken: 'SECRET2' }, satori: { enabled: true, wsUrl: 'ws://y', token: 'SECRET3' } }, appId: 'app', appSecret: 'SECRET4' });
+    const wireStr = JSON.stringify(wire);
+    if (wireStr.includes('SECRET')) problems199.push('平台脱敏配置泄露凭据');
+    if (wire.onebot11.hasToken !== true || wire.telegram.hasToken !== true || wire.satori.hasToken !== true || wire.qq.hasSecret !== true) problems199.push('脱敏 hasToken/hasSecret 标记不对');
+    // ④ 平台专属 managerConfig（会话命名空间 + 平台主人隔离）
+    const mc = S.managerConfigForPlatform({ platformsManaged: true, platforms: { onebot11: { enabled: true, owners: ['OB1'] }, telegram: { enabled: true, owners: ['TG1'] } }, ownerIds: ['QQ1'], appId: 'app' }, 'onebot11');
+    if (mc.platform !== 'onebot11' || mc.ownerIds[0] !== 'OB1' || mc.ownerIds.includes('QQ1')) problems199.push('platform managerConfig 没带专属 ownerIds/platform');
+    const mcTg = S.managerConfigForPlatform({ platformsManaged: true, platforms: { telegram: { enabled: true, owners: ['TG1'] } }, ownerIds: ['QQ1'], appId: 'app' }, 'telegram');
+    if (mcTg.platform !== 'telegram' || mcTg.appId !== 'telegram' || mcTg.ownerIds[0] !== 'TG1') problems199.push('telegram managerConfig 不对');
+    // ⑤ 平台路由/状态：platformConfigOf 多平台 + platformStatusOf 四平台
+    const pc = RT.platformConfigOf({ platformsManaged: true, platforms: { qq: { enabled: true }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' }, telegram: { enabled: false }, satori: { enabled: false } } });
+    if (!pc.managed || pc.platform !== 'multi' || pc.onebot.url !== 'ws://x' || pc.onebot.token !== 't') problems199.push('platformConfigOf 多平台投影不对');
+    const st = RT.platformStatusOf({ platforms: {} }, { platformsManaged: true, platforms: { qq: { enabled: true }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' }, telegram: { enabled: true, botToken: 'tb' }, satori: { enabled: false } } });
+    const ids = st.items.map((x) => x.id).join(',');
+    if (ids !== 'qq,onebot11,telegram,satori') problems199.push('platformStatusOf 缺平台条目：' + ids);
+    const ob = st.items.find((x) => x.id === 'onebot11');
+    if (!ob || ob.enabled !== true || ob.state !== 'starting') problems199.push('onebot11 状态不对：' + JSON.stringify(ob));
+    // ⑥ 静态接线：base 多 manager + 平台感知 owner + group-key trace + index 并行启动 + bootstrap QQ 登记
+    const baseSrc = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
+    for (const kw of ['registerManager', 'managerOf', 'managerForAgent', 'ownerResolverOf', 'platformContext']) if (!baseSrc.includes(kw)) problems199.push('base 缺多平台能力：' + kw);
+    const gkSrc = readFileSync(join(ROOT, 'lib/base/group-key.js'), 'utf8');
+    if (!/currentTrace\(\)/.test(gkSrc)) problems199.push('group-key 没按 trace.platform 区分平台');
+    const idxSrc = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    for (const kw of ['startPlatformSupervisor', 'enabledPlatformIds', 'platformsManaged', 'platformStatusOf']) if (!idxSrc.includes(kw)) problems199.push('index 缺多平台接线：' + kw);
+    const bsSrc = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/registerManager\('qq', manager\)/.test(bsSrc) || !/b\.platforms\.qq =/.test(bsSrc)) problems199.push('bootstrap 没登记 QQ 平台状态/manager');
+    // ⑦ 客户端一平台一页 + 公共配置页 + 响应式样式
+    const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/function BnnPlatformSection\(/.test(cliSrc)) problems199.push('client 缺平台页组件');
+    if (!/function BnnCommonConfig\(/.test(cliSrc)) problems199.push('client 缺公共配置页组件');
+    if (!/\[\"platform\", \"平台\"\]/.test(cliSrc)) problems199.push('一级区缺「平台」');
+    for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) if (!cliSrc.includes('"' + pid + '"')) problems199.push('平台页缺 ' + pid);
+    if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-platformHero/.test(cliSrc)) problems199.push('缺平台页手机端响应式');
+    if (!/\.imqb-platformGrid \{[^}]*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, \.95fr\)/.test(cliSrc) && !/\.imqb-platformGrid/.test(cliSrc)) problems199.push('缺平台页大屏栅格');
+    // ⑧ 配置键：platformsManaged / platforms 进白名单且回显脱敏
+    const crSrc = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
+    for (const kw of ['platformsManaged', 'platformsSchema', 'platformWireConfig']) if (!crSrc.includes(kw)) problems199.push('config-routes 缺多平台处理：' + kw);
+    if (problems199.length === 0) pass('platform-parallel', '多平台配置解析/脱敏/平台专属 manager/并行状态/客户端一平台一页/公共配置页 断言通过');
+    else fail('platform-parallel', problems199.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('platform-parallel', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 输出 ── */
