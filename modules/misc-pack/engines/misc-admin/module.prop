@@ -1,0 +1,7 @@
+id=misc-admin
+name=群管理
+version=1.0.0
+apiVersion=1
+description=群管理指令：/禁言 /解禁 /踢 /撤回（仅主人，机器人需是管理员；按 @、昵称或 openid 选人）
+author=Bnnforce
+builtin=true

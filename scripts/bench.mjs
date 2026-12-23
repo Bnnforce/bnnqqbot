@@ -31,6 +31,7 @@ const mc = await import(R + 'lib/transport/msgid-cache.js');
 const rs = await import(R + 'lib/base/reply-style.js');
 const chunker = await import(R + 'lib/transport/chunker.js');
 const persona = await import(R + 'lib/persona/source.js');
+const kwLib = await import(R + 'modules/misc-pack/engines/misc-keyword/lib/keyword.mjs');
 
 console.log('== 热路径微基准（' + new Date().toISOString() + '）==');
 bench('diag() 写一行', 2000, (i) => diag('bench.probe', { i }));
@@ -50,6 +51,13 @@ bench('replyStyleOf 普通消息', 5000, () => rs.replyStyleOf({ message: msgPla
 bench('replyStyleOf @ + 引用', 5000, () => rs.replyStyleOf({ message: msgAt, senderId: 'U1', config: {}, quoteState: { refKey: 'REFIDX_Q', text: '原话' } }));
 bench('chunker 典型回复', 3000, () => chunker.chunkMarkdownText('第一句话。第二句话。第三句话。第四句话。……', 3500, 4));
 bench('buildPersonaCached（缓存命中）', 500, () => persona.buildPersonaCached({ workspace: '/storage/emulated/0/DSH' }));
+// 关键词自动回复热路径：每群最多 100 个关键词；命中走直接查表，未命中走回退遍历
+{
+  const kwTable = {};
+  for (let i = 0; i < 100; i += 1) kwTable['关键词' + i] = '回复' + i;
+  bench('matchKeywordFast 命中（100 关键词）', 5000, () => kwLib.matchKeywordFast(kwTable, '关键词50'));
+  bench('matchKeywordFast 未命中（100 关键词）', 5000, () => kwLib.matchKeywordFast(kwTable, '完全不会被命中的消息内容'));
+}
 
 
 // ── 大数据量读取（面板「记忆 / 日志 / 历史」的真实底层开销）──

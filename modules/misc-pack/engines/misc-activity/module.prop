@@ -1,0 +1,7 @@
+id=misc-activity
+name=群活跃
+version=1.0.0
+apiVersion=1
+description=群活跃榜 / 潜水榜：基于成员台账统计本群谁最活跃
+author=Bnnforce
+builtin=true

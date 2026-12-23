@@ -1,0 +1,7 @@
+id=misc-badword
+name=违禁词
+version=1.0.0
+apiVersion=1
+description=群违禁词：主人配置后，群里消息命中自动撤回（每群最多 50 条、每分钟最多撤回 10 条）
+author=Bnnforce
+builtin=true

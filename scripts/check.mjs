@@ -45,8 +45,8 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const CHECK_PACKS = {
   'mem-pack': ['mem-memory', 'mem-people', 'mem-slang', 'mem-birthday', 'mem-relation', 'mem-events', 'mem-persona', 'mem-wake', 'mem-thisday'],
   'nar-pack': ['nar-chronicle', 'nar-diary', 'nar-memoir', 'nar-life'],
-  'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar'],
-  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly', 'misc-social', 'misc-work', 'misc-kb', 'misc-media'],
+  'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar', 'play-redpacket', 'play-chest', 'play-give'],
+  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly', 'misc-social', 'misc-work', 'misc-kb', 'misc-media', 'misc-activity', 'misc-keyword', 'misc-stats', 'misc-groupinfo', 'misc-admin', 'misc-badword'],
 };
 /** 引擎 id → 仓库内相对路径（合并包后原模块在 modules/<pack>/engines/<id>） */
 const moduleRelPath = (id) => {
@@ -1889,8 +1889,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
     } else {
       // 单页 / 导航形态：必须含总览和记忆分区（三区结构里总览=overview 区 / status「运行状态」子页）
-      const hasOverviewDef = /"overview", "总览"/.test(src) || /"status", "机器人详情"/.test(src) || /"status", "运行状态"/.test(src);
+      const hasOverviewDef = /"overview", "(总览|概览)"/.test(src) || /"status", "机器人详情"/.test(src) || /"status", "运行状态"/.test(src);
       if (!hasOverviewDef) problems31.push('缺总览分区');
+      // 方案 B：5 个一级域必须齐全（概览 / 接入 / 对话 / 内容 / 系统）
+      for (const [id, label] of [['connect', '接入'], ['dialog', '对话'], ['content', '内容'], ['system', '系统']]) {
+        if (!new RegExp('\\["' + id + '", "' + label + '",').test(src)) problems31.push('缺一级域：' + label);
+      }
+      if (!/className: "bpx-rail"/.test(src) || !/className: "bpx-bottom"/.test(src)) problems31.push('缺桌面侧栏或手机底栏');
       if (!/"memory", "记忆"/.test(src)) problems31.push('缺记忆分区');
     }
     // ② 两个子系统都要有容器（用 display 切换，保留挂载）
@@ -5799,6 +5804,18 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'platformsManaged') return true;
       if (key === 'platforms') return { qq: { enabled: true, owners: [] }, onebot11: { enabled: false, wsUrl: '', token: '', selfId: '', owners: [] }, telegram: { enabled: false, botToken: '', owners: [] }, satori: { enabled: false, wsUrl: '', token: '', owners: [] } };
       if (key === 'media') return { enabled: true };
+      if (key === 'backup') return { maxFiles: 5000, maxTotalMB: 64, maxFileMB: 8 };
+      if (key === 'dedup') return { ttlMin: 10, maxEntries: 2000 };
+      if (key === 'outbox') return { maxItems: 200, maxAttempts: 5 };
+      if (key === 'send') return { ratePerSec: 5, burst: 10, chunkGapMs: 300, rateLimitRetryDelaysMs: [700, 2000] };
+      if (key === 'diag') return { maxKB: 256, keepLines: 200 };
+      if (key === 'recentMedia') return { windowSec: 120, maxImages: 3 };
+      if (key === 'newcomer') return { gapMin: 10, dailyCap: 5 };
+      if (key === 'pairing') return { codeTtlMin: 10, maxPending: 20 };
+      if (key === 'followupClosingHints') return ['先去忙', '晚安'];
+      if (key === 'llm') return { timeoutMs: 20000, maxTokens: 800, retries: 1 };
+      if (key === 'qq') return { startRetrySecs: [5, 15, 30] };
+      if (key === 'onebot') return { scanPorts: [3001, 6700] };
       if (key === 'proactiveDelivery') return { externalTurns: 'c2c' };
       if (key === 'replyGate') return 'smart';
       if (key === 'replyFormat') return 'text';
@@ -5825,7 +5842,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
 
     // ① 配置页必须有内部分类导航（6 组）
-    for (const label of ['访问与权限', '回复行为', '会话与追问', '运行与排查', '模型与提示词', '视觉与附件']) {
+    for (const label of ['权限与访问', '对话与回复', '模型与提示词', '媒体与文件', '平台与接入', '数据与存储', '系统与维护']) {
       if (!cliSrc.includes(label)) problems116.push('配置分类缺「' + label + '」');
     }
     // 全局保存栏 hooks 必须在 `if (draft === null) return` 之前（否则 hook 顺序违规 → 白屏）
@@ -5923,7 +5940,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/const GUIDE_STORAGE_KEY = "bnnqqbot\.guide\.v1"/.test(cliSrc)) problems117.push('指引没有独立的存储键');
     if (!/react\.useState\(\(\) => !guideSeen\(\)\)/.test(cliSrc)) problems117.push('首次进入不会自动弹指引');
     if (!/markGuideSeen\(\)/.test(cliSrc)) problems117.push('看完没有记住（会每次弹）');
-    if (!/className: "imqb-guideLink"/.test(cliSrc)) problems117.push('没有「使用引导」重看入口');
+    if (!/className: "imqb-guideLink/.test(cliSrc)) problems117.push('没有「使用引导」重看入口');
     // 只存是否看过，不写任何业务数据
     if (/localStorage\.setItem\(GUIDE_STORAGE_KEY, JSON/.test(cliSrc)) problems117.push('指引存储写了业务数据');
 
@@ -6805,7 +6822,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(kinds + ' 类数据 kind').test(rd142)) problems142.push('README 数据 kind 数应为 ' + kinds);
     if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
     if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
-    if (!/6 组公共配置/.test(rd142)) problems142.push('README 公共配置组数应为 6');
+    if (!/7 组/.test(rd142)) problems142.push('README 配置分组数应为 7');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
     if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
@@ -7668,6 +7685,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (/const connection = ctx\.get\?\.\('connection'\);/.test(rc161) && /setup\(connection, webServer\)/.test(rc161)) problems161.push('轮询用 ctx.get 取 connection 注册（拿不到 webServer 注入，channel 必失败）');
     if (!/tries >= 8/.test(rc161)) problems161.push('注册重试次数/时长不足以跨过 HMR 叠加');
     if (!/rpc\.registered/.test(rc161)) problems161.push('重试成功后没有留痕（无法确认最终是否恢复）');
+    if (!/dsh-bnnqqbot\.rpc\.current\.v1/.test(rc161)) problems161.push('没有热重载「旧路由转发到最新处理器」机制（重载后旧实例路由会把面板钉在旧代码）');
+    if (!/latestHandler\(endpoint, handler\)/.test(rc161)) problems161.push('路由处理器没有查最新 handler 表');
     const disposedAt161 = rc161.indexOf('let disposed = false;');
     const withRetryAt161 = rc161.indexOf('const withRetry =');
     if (disposedAt161 < 0 || withRetryAt161 < 0 || disposedAt161 > withRetryAt161) problems161.push('disposed 声明在 withRetry 之后（重试会 TDZ ReferenceError）');
@@ -7715,6 +7734,32 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // channel：方法/载荷映射
     const chanValue = await chan162.handler('admin.status', { y: 2 });
     if (!chanValue || chanValue.ok !== true || chanValue.value.method !== 'admin.status' || chanValue.value.payload.y !== 2) problems162.push('channel handler 映射不对');
+    // 热重载：旧路由/旧 channel 在请求时转发到最新 handler（新实例注册撞「已注册」也能生效）
+    {
+      let routeA = null; let chanA = null;
+      const scopedA = {
+        connection: {
+          fetch: { register: (route) => { routeA = route; return () => Promise.resolve(); } },
+          rpc: { handle: (channel, handler) => { chanA = { channel, handler }; return () => Promise.resolve(); } },
+        },
+        webServer: {},
+        effect: (fn) => fn(),
+      };
+      const ctxA = { inject: (_deps, cb) => { cb(scopedA); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined };
+      const handlerA = async (method) => ({ ok: true, value: { gen: 'A', method } });
+      registerPluginRpc(ctxA, 'dsh-test/delegate', handlerA);
+      if (!routeA || !chanA) problems162.push('转发测试的旧路由没注册出来');
+      // 第二个实例只登记处理器，不注册路由（模拟新实例撞 duplicate 注册失败）
+      const ctxB = { inject: () => ({ dispose() {} }), effect: () => {}, get: () => undefined };
+      const handlerB = async (method, payload) => ({ ok: true, value: { gen: 'B', method, payload } });
+      registerPluginRpc(ctxB, 'dsh-test/delegate', handlerB);
+      const envD = JSON.stringify({ type: 'client-request', rpcId: 'd1', method: 'dsh-test/delegate', payload: { method: 'x', payload: { z: 1 } } });
+      const resD = await routeA.fetch(new Request('http://127.0.0.1/api/dsh-test/delegate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: envD }));
+      const bodyD = await resD.json();
+      if (!bodyD || bodyD.result?.value?.gen !== 'B' || bodyD.result.value.payload?.z !== 1) problems162.push('旧 fetch 路由没有转发到最新 handler：' + JSON.stringify(bodyD).slice(0, 160));
+      const chanD = await chanA.handler('x', { z: 2 });
+      if (!chanD || chanD.value?.gen !== 'B') problems162.push('旧 channel 没有转发到最新 handler：' + JSON.stringify(chanD).slice(0, 160));
+    }
     if (problems162.length === 0) pass('rpc-dual-transport', '精确路由（信封/非法信封）+ channel（方法映射）+ transport 状态全部正确');
     else fail('rpc-dual-transport', problems162.slice(0, 3).join(' | '));
   } catch (error) {
@@ -8277,7 +8322,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/if \(hit !== undefined\) cache\.delete\(key\)/.test(qa178)) problems178.push('L9 过期缓存没删');
     if (!/cache\.size >= 256/.test(qa178)) problems178.push('L9 缓存没有上限');
     const att178 = readFileSync(join(ROOT, 'lib/transport/attachment.js'), 'utf8');
-    if (!/CONCURRENCY = 2/.test(att178) || !/slots\[i\] =/.test(att178)) problems178.push('L10 附件下载没有限并发');
+    if (!/downloadConcurrency/.test(att178) || !/slots\[i\] =/.test(att178)) problems178.push('L10 附件下载没有限并发');
     // 行为验证：L7 有界（超过 MAX_GROUPS 后清最旧）
     {
       const hsMod = await import(join(ROOT, 'lib/features/history-store.js'));
@@ -9344,6 +9389,23 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/ctx\.data\.json/.test(src194) || !/ctx\.data\.update/.test(src194)) problems194.push('社交数据没走 ctx.data');
     if (/from '\.\.\/\.\.\/lib\//.test(src194)) problems194.push('模块 import 了宿主 lib');
     if (!/\.slice\(-100\)/.test(src194)) problems194.push('提醒列表没有上限（应 slice(-100)）');
+    if (!/platform: String\(p\.platform/.test(src194) || !/platform: String\(r\.platform/.test(src194)) problems194.push('提醒没记录/透传 platform（多平台群会误发到 QQ）');
+    // ⑥ 提醒单条删除：只能删自己设的；删后列表不再显示
+    {
+      const remindCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('提醒'));
+      if (!remindCmd194 || typeof remindCmd194.run !== 'function') problems194.push('没找到群提醒命令处理器');
+      else {
+        const mkP194 = (senderId, args) => ({ scope: 'group', groupId: 'G_SOC_194', peerId: 'G_SOC_194', senderId, senderName: senderId, args, platform: 'onebot11' });
+        const addR194 = String(await remindCmd194.run(mkP194('SENDER_A', '10分钟后 喝水')));
+        if (!/已设提醒/.test(addR194)) problems194.push('提醒创建失败：' + addR194.slice(0, 80));
+        const denied194 = String(await remindCmd194.run(mkP194('SENDER_B', '删除 1')));
+        if (!/只能删自己/.test(denied194)) problems194.push('提醒删除没做归属校验：' + denied194.slice(0, 80));
+        const del194 = String(await remindCmd194.run(mkP194('SENDER_A', '删除 1')));
+        if (!/已删除提醒：喝水/.test(del194)) problems194.push('提醒单条删除失败：' + del194.slice(0, 80));
+        const after194 = String(await remindCmd194.run(mkP194('SENDER_A', '')));
+        if (!/没有待触发的提醒/.test(after194)) problems194.push('提醒删除后列表仍存在：' + after194.slice(0, 80));
+      }
+    }
     if (!/\.slice\(-30\)/.test(src194)) problems194.push('群规没有上限（应 slice(-30)）');
     if (!/ctx\.base\.play\.onAction\('poll:\*'/.test(src194) || !/ctx\.base\.play\.onAction\('signup:\*'/.test(src194) || !/onAction\('raffle:\*'/.test(src194)) problems194.push('按钮动作未注册（poll/signup/raffle）');
     if (!/ownerOnly: true/.test(src194)) problems194.push('ownerOnly 标记缺失');
@@ -9359,8 +9421,31 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (pbs.length !== 2 || !pbs.every((b) => b?.render_data?.label)) problems194.push('投票按钮 label 为空（真机空白按钮回归）');
       if (!pbs.every((b) => JSON.parse(b?.action?.data || '{}').t === 'play')) problems194.push('投票按钮 data 丢失');
     }
+    // ⑦ 警告：@ / 昵称 / openid 选人，累计 3 次走平台门面自动禁言
+    {
+      const warnCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('警告'));
+      if (!warnCmd194 || typeof warnCmd194.run !== 'function') problems194.push('没找到警告命令处理器');
+      else {
+        const WU = 'FEDCBA9876543210FEDCBA9876543210';
+        await mods194.base.kinds.members.updateMembers(mods194.base.deps, 'G_WARN_194', (data) => { data.members[WU] = { name: '阿乙', messageCount: 1, lastSeenAt: Date.now() }; });
+        const muteCalls194 = [];
+        const prevApi194 = mods194.base.apiForPlatform;
+        mods194.base.apiForPlatform = () => ({ muteMembers: async (a) => { muteCalls194.push(a); return { ok: true }; } });
+        const mkWarn194 = (args, extra = {}) => ({ scope: 'group', groupId: 'G_WARN_194', peerId: 'G_WARN_194', senderId: 'OWNER', senderName: '主人', args, platform: 'onebot11', message: {}, ...extra });
+        const w1 = String(await warnCmd194.run(mkWarn194('阿乙 刷屏')));
+        if (!/已警告 阿乙（第 1 次：刷屏）/.test(w1)) problems194.push('警告按昵称解析不对：' + w1.slice(0, 100));
+        const w2 = String(await warnCmd194.run(mkWarn194('阿乙')));
+        if (!/第 2 次/.test(w2) || muteCalls194.length !== 0) problems194.push('第 2 次警告不应禁言：' + w2.slice(0, 100));
+        const w3 = String(await warnCmd194.run(mkWarn194('第三次', { message: { mentions: [{ member_openid: WU, is_you: false }] } })));
+        if (!/已警告 阿乙（第 3 次：第三次）/.test(w3) || !/已禁言 10 分钟/.test(w3)) problems194.push('第三次警告/自动禁言不对：' + w3.slice(0, 120));
+        if (muteCalls194.length !== 1 || muteCalls194[0].groupOpenid !== 'G_WARN_194' || muteCalls194[0].members[0].openid !== WU || muteCalls194[0].members[0].op !== 'add') problems194.push('警告自动禁言平台调用不对：' + JSON.stringify(muteCalls194));
+        const w4 = String(await warnCmd194.run(mkWarn194('不存在 原因')));
+        if (!/找不到/.test(w4)) problems194.push('警告找不到对象没提示：' + w4.slice(0, 100));
+        mods194.base.apiForPlatform = prevApi194;
+      }
+    }
     rmSync(ws194, { recursive: true, force: true });
-    if (problems194.length === 0) pass('social-suite', 'misc-social 7 命令/read_social/提醒任务/时间解析/数据隔离/有界 断言通过');
+    if (problems194.length === 0) pass('social-suite', 'misc-social 7 命令/read_social/提醒任务/提醒删除/警告/时间解析/数据隔离/有界 断言通过');
     else fail('social-suite', problems194.slice(0, 3).join(' | '));
   } catch (error) {
     fail('social-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -9670,8 +9755,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
     if (!/function BnnPlatformSection\(/.test(cliSrc)) problems199.push('client 缺平台页组件');
     if (!/function BnnPlatformHub\(/.test(cliSrc)) problems199.push('client 缺平台总览组件 BnnPlatformHub');
-    if (!/const \[homeOpen, setHomeOpen\]/.test(cliSrc)) problems199.push('client 缺大模块首页状态 homeOpen');
-    if (!/imqb-moduleCard/.test(cliSrc)) problems199.push('client 缺首页大模块卡片');
+    if (!/const DOMAINS = \[/.test(cliSrc)) problems199.push('client 缺 5 域定义 DOMAINS');
+    if (!/bpx-rail/.test(cliSrc) || !/bpx-bottomBtn/.test(cliSrc)) problems199.push('client 缺桌面侧栏/手机底栏');
     if (!/PLATFORM_SUBTABS = \[/.test(cliSrc)) problems199.push('client 缺平台内三级页签（概览/配置/日志/诊断）');
     if (!/platformAccess/.test(cliSrc)) problems199.push('总览页缺平台接入区');
     if (!/subtab === 'logs'/.test(cliSrc) || !/platformDiag/.test(cliSrc)) problems199.push('平台页缺按平台日志视图');
@@ -9683,11 +9768,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/platformDiag/.test(svcSrc199)) problems199.push('admin.status 缺 platformDiag');
     if (!/platform-hub/.test(cliSrc)) problems199.push('client 缺平台总览 tab');
     if (!/function BnnCommonConfig\(/.test(cliSrc)) problems199.push('client 缺公共配置页组件');
-    if (!/\[\"platform\", \"平台\"\]/.test(cliSrc)) problems199.push('一级区缺「平台」');
+    if (!/\[\"connect\", \"接入\",/.test(cliSrc)) problems199.push('一级区缺「接入」');
+    if (!/\[\"dialog\", \"对话\",/.test(cliSrc)) problems199.push('一级区缺「对话」');
     for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) if (!cliSrc.includes('"' + pid + '"')) problems199.push('平台页缺 ' + pid);
     if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-platformHero/.test(cliSrc)) problems199.push('缺平台页手机端响应式');
-    if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-moduleGrid/.test(cliSrc)) problems199.push('缺大模块首页手机端响应式');
-    if (!/@media \(min-width: 1100px\)[\s\S]{0,400}\.imqb-moduleGrid/.test(cliSrc)) problems199.push('缺大模块首页大屏栅格');
+    if (!/@media \(max-width: 880px\)[\s\S]{0,600}\.bpx-bottom/.test(cliSrc)) problems199.push('缺手机底栏响应式');
     if (!/\.imqb-platformGrid \{[^}]*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, \.95fr\)/.test(cliSrc) && !/\.imqb-platformGrid/.test(cliSrc)) problems199.push('缺平台页大屏栅格');
     // ⑧ 配置键：platformsManaged / platforms 进白名单且回显脱敏
     const crSrc = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
@@ -9854,9 +9939,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ⑪ 面板：一键接入向导/测试连接/高级折叠/诊断，RPC 注册
     const cli200 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
-    for (const kw of ['一键接入向导', '一键接入并保存', '自动探测本机 OneBot', '只要 Token', 'OB_PRESETS', 'platformScan', 'platformProbe', '测试连接', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', '平台事件（notice / request / meta）', '高级参数（多数人不用动）']) {
+    for (const kw of ['一键接入向导', '一键接入并保存', '自动探测本机 OneBot', '只要 Token', 'OB_PRESETS', 'platformScan', 'platformProbe', '测试连接', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', '平台事件（notice / request / meta）', '高级参数（多数人不用动）', '手机 / 另一台电脑上的 OneBot 怎么连？', '下载 / 发布页', '原仓库地址已变动', 'ws://电脑IP:3001']) {
       if (!cli200.includes(kw)) problems200.push('面板缺 OneBot 引导/配置：' + kw);
     }
+    // 下载/发布页链接必须真实、可点（外链新窗口 + noopener）
+    for (const url of ['https://github.com/NapNeko/NapCatQQ/releases', 'https://github.com/LagrangeDev/Lagrange.Core/releases', 'https://github.com/Mrs4s/go-cqhttp/releases', 'https://github.com/botuniverse/onebot-11']) {
+      if (!cli200.includes(url)) problems200.push('面板缺官方下载/发布页：' + url);
+    }
+    if (!/target: '_blank'/.test(cli200) || !/rel: 'noopener noreferrer'/.test(cli200)) problems200.push('外链未设置新窗口或 noopener');
     if (!/onClick: \(\) => setPreset\(p\.id\)/.test(cli200)) problems200.push('预设切换没接');
     // 面板内联的 BNN_METHODS 必须包含探活/探测方法（少一个就会报「endpoint/method 必须是字符串」）
     const clientMethods = (/const BNN_METHODS = \{([\s\S]*?)\n\t\t\};/.exec(cli200) || [])[1] || '';
@@ -9881,6 +9971,1099 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('onebot11-special', problems200.slice(0, 3).join(' | '));
   } catch (error) {
     fail('onebot11-special', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 201. 配置描述与 schema 一致性（config.describe） ── */
+{
+  try {
+    const { spawnSync: sp201 } = await import('node:child_process');
+    const NODE_BIN201 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+    const run201 = sp201(NODE_BIN201, [join(ROOT, 'scripts/config-describe-check.mjs')], { stdio: 'pipe', timeout: 30000 });
+    const out201 = String(run201.stdout || '') + String(run201.stderr || '');
+    if (run201.status !== 0 || !/config-describe：/.test(out201)) {
+      fail('config-describe', '配置描述一致性失败：' + out201.split('\n').filter((l) => l.includes('✗')).slice(0, 2).join(' | '));
+    } else {
+      pass('config-describe', out201.split('\n').filter((l) => l.includes('config-describe：'))[0].replace('✓ ', '').trim());
+    }
+  } catch (error) {
+    fail('config-describe', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 202. 群红包玩法：发红包扣分 / 抢红包入账 / 重复抢拒绝 / 过期退回 ── */
+{
+  try {
+    const { join: j202 } = await import('node:path');
+    const { mkdtempSync: mk202, rmSync: rm202 } = await import('node:fs');
+    const os202 = await import('node:os');
+    const problems202 = [];
+    const ws202 = mk202(j202(os202.tmpdir(), 'bnn-rp-'));
+    const quiet202 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib202 } = await import(j202(ROOT, 'lib/base/index.js'));
+    const { createModuleData: cmd202 } = await import(j202(ROOT, 'lib/data/module-data.js'));
+    const base202 = ib202({ workspace: ws202, logger: quiet202 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const U3 = '0123456789ABCDEF0123456789ABCDE0';
+    await base202.ledger.award({ openid: U1, amount: 50, reason: '自检预置' });
+    const cmds202 = [];
+    const mod202 = await import(j202(ROOT, 'modules/play-pack/engines/play-redpacket/index.mjs'));
+    mod202.default.register({
+      base: base202, logger: quiet202, ...ctxShims(),
+      data: cmd202({ dataRoot: base202.dataRoot, moduleId: 'play-redpacket' }),
+      command: (s) => cmds202.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+    });
+    if (cmds202.length !== 2) problems202.push('红包命令数量应为 2（红包/抢），实际 ' + cmds202.length);
+    const sent202 = [];
+    const bot202 = {
+      sendMarkdown: async (t, md) => { sent202.push(md); return { messageId: 'm' }; },
+      send: async (p) => { sent202.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+    };
+    const p202 = { groupId: 'G_RP', scope: 'group', senderId: U1, senderName: '甲', args: '20 5', bot: bot202, replyTarget: { scope: 'group', targetId: 'G_RP' } };
+    const r1 = await cmds202[0].run(p202);
+    if (!r1 || r1.kind !== 'noop') problems202.push('发红包没有发卡片');
+    if (base202.ledger.balance(U1) !== 30) problems202.push('发 20 分后余额应为 30，实际 ' + base202.ledger.balance(U1));
+    // 同一人并发抢两次，只能成功一次
+    const p2 = { ...p202, senderId: U2, senderName: '乙', args: '' };
+    const claims = await Promise.all([cmds202[1].run(p2), cmds202[1].run(p2)]);
+    const okCount = claims.filter((x) => !(typeof x === 'string' && /失败/.test(x))).length;
+    if (okCount !== 1) problems202.push('同一人并发抢红包应成功 1 次，实际 ' + okCount);
+    const bal2 = base202.ledger.balance(U2);
+    if (bal2 < 1) problems202.push('抢到红包后余额应大于 0，实际 ' + bal2);
+    // 第三人抢一次
+    await cmds202[1].run({ ...p202, senderId: U3, senderName: '丙', args: '' });
+    if (base202.ledger.balance(U3) < 1) problems202.push('第三人没抢到红包');
+    // 过期：未抢完金额退回发起人
+    const p3 = { ...p202, senderId: U1, senderName: '甲', args: '10 2' };
+    const before3 = base202.ledger.balance(U1);
+    await cmds202[0].run(p3);
+    const store202 = await import(j202(ROOT, 'lib/data/module-data.js'));
+    const data202 = store202.createModuleData({ dataRoot: base202.dataRoot, moduleId: 'play-redpacket' });
+    const all202 = data202.json('packets.json', {});
+    const ids = Object.keys(all202['G_RP'] || {});
+    const newest = ids.sort((a, b) => Number(all202['G_RP'][b].createdAt) - Number(all202['G_RP'][a].createdAt))[0];
+    await data202.update('packets.json', (cur) => { cur['G_RP'][newest].expiresAt = Date.now() - 1000; return cur; });
+    await cmds202[1].run({ ...p202, senderId: U3, senderName: '丙', args: '' });
+    if (base202.ledger.balance(U1) !== before3) problems202.push('红包过期未抢完应退回发起人（期望 ' + before3 + '，实际 ' + base202.ledger.balance(U1) + '）');
+    try { rm202(ws202, { recursive: true, force: true }); } catch {}
+    if (problems202.length === 0) pass('play-redpacket', '群红包：发红包扣分 / 并发抢只成功一次 / 过期退回 断言通过');
+    else fail('play-redpacket', problems202.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('play-redpacket', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 203. 每日宝箱：同一天只领一次、并发只成功一次、确定性奖励在范围内 ── */
+{
+  try {
+    const { join: j203 } = await import('node:path');
+    const { mkdtempSync: mk203, rmSync: rm203 } = await import('node:fs');
+    const os203 = await import('node:os');
+    const problems203 = [];
+    const ws203 = mk203(j203(os203.tmpdir(), 'bnn-chest-'));
+    const quiet203 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib203 } = await import(j203(ROOT, 'lib/base/index.js'));
+    const { createModuleData: cmd203 } = await import(j203(ROOT, 'lib/data/module-data.js'));
+    const { chestReward, CHEST_MIN, CHEST_MAX, dayKeyOf } = await import(j203(ROOT, 'modules/play-pack/engines/play-chest/lib/chest.mjs'));
+    const base203 = ib203({ workspace: ws203, logger: quiet203 });
+    const U = '0123456789ABCDEF0123456789ABCDEF';
+    const today = dayKeyOf();
+    const reward = chestReward(today, U);
+    if (!(reward >= CHEST_MIN && reward <= CHEST_MAX)) problems203.push('宝箱奖励超出范围：' + reward);
+    if (chestReward(today, U) !== reward) problems203.push('同一天同一人奖励不确定');
+    const cmds203 = [];
+    const mod203 = await import(j203(ROOT, 'modules/play-pack/engines/play-chest/index.mjs'));
+    mod203.default.register({
+      base: base203, logger: quiet203, ...ctxShims(),
+      data: cmd203({ dataRoot: base203.dataRoot, moduleId: 'play-chest' }),
+      command: (s) => cmds203.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+    });
+    if (cmds203.length !== 1) problems203.push('宝箱命令数应为 1，实际 ' + cmds203.length);
+    const sent203 = [];
+    const bot203 = {
+      sendMarkdown: async (t, md) => { sent203.push(md); return { messageId: 'm' }; },
+      send: async (p) => { sent203.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+    };
+    const p203 = { groupId: 'G_CH', scope: 'group', senderId: U, senderName: '甲', args: '', bot: bot203, replyTarget: { scope: 'group', targetId: 'G_CH' } };
+    const res203 = await Promise.all([cmds203[0].run(p203), cmds203[0].run(p203)]);
+    const bal203 = base203.ledger.balance(U);
+    if (bal203 !== reward) problems203.push('并发开宝箱应只发一次（期望 ' + reward + '，实际 ' + bal203 + '）');
+    const again = await cmds203[0].run(p203);
+    if (base203.ledger.balance(U) !== reward) problems203.push('同一天重复开宝箱不应再加分');
+    if (!res203.some((x) => x && x.kind === 'noop') || !(typeof again === 'object' || typeof again === 'string')) problems203.push('宝箱命令返回值异常');
+    try { rm203(ws203, { recursive: true, force: true }); } catch {}
+    if (problems203.length === 0) pass('play-chest', '每日宝箱：奖励范围/确定性/并发只发一次/重复不加分 断言通过');
+    else fail('play-chest', problems203.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('play-chest', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 204. 排行榜缓存：10 秒内命中免重复扫盘；账户写入立即失效 ── */
+{
+  try {
+    const { join: j204 } = await import('node:path');
+    const { mkdtempSync: mk204, rmSync: rm204 } = await import('node:fs');
+    const os204 = await import('node:os');
+    const problems204 = [];
+    const ws204 = mk204(j204(os204.tmpdir(), 'bnn-topc-'));
+    const quiet204 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib204 } = await import(j204(ROOT, 'lib/base/index.js'));
+    const { createPointsStore: cps204, top: top204 } = await import(j204(ROOT, 'lib/base/points.js'));
+    const base204 = ib204({ workspace: ws204, logger: quiet204 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    await base204.ledger.award({ openid: U1, amount: 10, reason: '自检' });
+    const store204 = cps204({ dataRoot: base204.dataRoot + '/content/points' });
+    let scans = 0;
+    const counting = { dataRoot: store204.dataRoot, readRoot: store204.readRoot, listOpenids: () => { scans += 1; return store204.listOpenids(); }, read: (id) => store204.read(id) };
+    const first = top204(counting, { limit: 5 });
+    if (first.length !== 1 || first[0].balance !== 10) problems204.push('首次排行榜结果不对');
+    const second = top204(counting, { limit: 5 });
+    if (scans !== 1) problems204.push('第二次查询未命中缓存（扫描次数 ' + scans + '）');
+    if (JSON.stringify(second) !== JSON.stringify(first)) problems204.push('缓存结果与首次不一致');
+    await base204.ledger.award({ openid: U2, amount: 25, reason: '自检' });
+    const third = top204(counting, { limit: 5 });
+    if (third.length !== 2 || third[0].openid !== U2 || third[0].balance !== 25) problems204.push('写入后排行榜缓存没失效：' + JSON.stringify(third));
+    try { rm204(ws204, { recursive: true, force: true }); } catch {}
+    if (problems204.length === 0) pass('leaderboard-cache', '排行榜缓存：二次查询免扫盘 / 写入立即失效 断言通过');
+    else fail('leaderboard-cache', problems204.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('leaderboard-cache', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 205. 账本流水记实际入账额（dailyCap 封顶时不能记成请求值） ── */
+{
+  try {
+    const { join: j205 } = await import('node:path');
+    const { mkdtempSync: mk205, rmSync: rm205 } = await import('node:fs');
+    const os205 = await import('node:os');
+    const problems205 = [];
+    const ws205 = mk205(j205(os205.tmpdir(), 'bnn-ledger-'));
+    const quiet205 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib205 } = await import(j205(ROOT, 'lib/base/index.js'));
+    const base205 = ib205({ workspace: ws205, logger: quiet205 });
+    const U = '0123456789ABCDEF0123456789ABCDEF';
+    const a = await base205.ledger.award({ openid: U, amount: 25, reason: '首笔', dailyCap: 30, bucket: 'cap' });
+    const b = await base205.ledger.award({ openid: U, amount: 20, reason: '封顶', dailyCap: 30, bucket: 'cap' });
+    const d = base205.ledger.read(U);
+    if (a.delta !== 25 || b.delta !== 5) problems205.push('封顶入账金额不对：' + a.delta + '/' + b.delta);
+    if (d.balance !== 30) problems205.push('余额应为 30，实际 ' + d.balance);
+    const deltas = (d.ledger || []).map((x) => x.delta);
+    if (JSON.stringify(deltas) !== JSON.stringify([25, 5])) problems205.push('流水应记实际入账 [25,5]，实际 ' + JSON.stringify(deltas));
+    try { rm205(ws205, { recursive: true, force: true }); } catch {}
+    if (problems205.length === 0) pass('ledger-delta', '账本流水记实际入账额（dailyCap 封顶 25+20→5）断言通过');
+    else fail('ledger-delta', problems205.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('ledger-delta', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 206. 群活跃榜/潜水榜：成员台账排名、工具查询、非群拒绝 ── */
+{
+  try {
+    const { join: j206 } = await import('node:path');
+    const { mkdtempSync: mk206, rmSync: rm206 } = await import('node:fs');
+    const os206 = await import('node:os');
+    const problems206 = [];
+    const ws206 = mk206(j206(os206.tmpdir(), 'bnn-act-'));
+    const quiet206 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib206 } = await import(j206(ROOT, 'lib/base/index.js'));
+    const { createModuleData: cmd206 } = await import(j206(ROOT, 'lib/data/module-data.js'));
+    const { rankMembers, relativeTime } = await import(j206(ROOT, 'modules/misc-pack/engines/misc-activity/lib/activity.mjs'));
+    const GID = 'G_ACT';
+    const base206 = ib206({ workspace: ws206, logger: quiet206 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const U3 = '0123456789ABCDEF0123456789ABCDE0';
+    const U4 = 'FEDCBA9876543210FEDCBA9876543211';
+    const now = Date.now();
+    await base206.kinds.members.updateMembers(base206.deps, GID, (data) => {
+      data.members[U1] = { name: '阿甲', messageCount: 30, lastSeenAt: now - 60000 };
+      data.members[U2] = { name: '阿乙', messageCount: 5, lastSeenAt: now - 3 * 3600000 };
+      data.members[U3] = { name: '阿丙', messageCount: 0, lastSeenAt: now - 86400000, left: true };
+      data.members[U4] = { name: '阿丁', messageCount: 12, lastSeenAt: now - 2 * 86400000 };
+    });
+    const pure = rankMembers({ a: { messageCount: 2 }, b: { messageCount: 9 }, c: { messageCount: 1, left: true } }, { limit: 5, now });
+    if (pure.total !== 2 || pure.items[0].openid !== 'b' || pure.items[1].openid !== 'a') problems206.push('纯函数排序/过滤退群不对');
+    const pureLurk = rankMembers({ a: { messageCount: 2 }, b: { messageCount: 9 } }, { mode: 'lurk', limit: 1, now });
+    if (pureLurk.items.length !== 1 || pureLurk.items[0].openid !== 'a') problems206.push('潜水榜应最少发言在前');
+    if (relativeTime(now - 30000, now) !== '刚刚' || relativeTime(now - 7200000, now) !== '2 小时前') problems206.push('相对时间格式不对：' + relativeTime(now - 30000, now) + '/' + relativeTime(now - 7200000, now));
+
+    const cmds206 = [];
+    const tools206 = [];
+    const mod206 = await import(j206(ROOT, 'modules/misc-pack/engines/misc-activity/index.mjs'));
+    mod206.default.register({
+      base: base206, logger: quiet206, ...ctxShims(),
+      data: cmd206({ dataRoot: base206.dataRoot, moduleId: 'misc-activity' }),
+      command: (s) => cmds206.push(s), tool: (s) => tools206.push(s), prompt: () => {}, task: () => {},
+    });
+    if (cmds206.length !== 2) problems206.push('命令数应为 2，实际 ' + cmds206.length);
+    if (tools206.length !== 1 || tools206[0].name !== 'read_activity') problems206.push('read_activity 工具缺失');
+    const sent206 = [];
+    const bot206 = {
+      sendMarkdown: async (t, md) => { sent206.push(md); return { messageId: 'm' }; },
+      send: async (p) => { sent206.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+    };
+    const p206 = { groupId: GID, scope: 'group', senderId: U2, senderName: '阿乙', args: '', bot: bot206, replyTarget: { scope: 'group', targetId: GID } };
+    await cmds206[0].run(p206);
+    const cardTop = String(sent206[0] || '');
+    if (!/^### /.test(cardTop)) problems206.push('活跃榜卡片缺 ### 标题');
+    if (!/\n> /.test(cardTop)) problems206.push('活跃榜卡片缺 footer');
+    if (!/阿甲/.test(cardTop) || !/阿丁/.test(cardTop) || /阿丙/.test(cardTop)) problems206.push('活跃榜成员/退群过滤不对');
+    if (cardTop.indexOf('阿甲') >= cardTop.indexOf('阿丁')) problems206.push('活跃榜未按条数降序');
+    if (!/你排第 3 名/.test(cardTop)) problems206.push('活跃榜没标出查看者名次');
+    await cmds206[1].run({ ...p206, args: '2' });
+    const cardLurk = String(sent206[1] || '');
+    if (!/阿乙/.test(cardLurk) || /阿甲/.test(cardLurk) && cardLurk.indexOf('阿乙') > cardLurk.indexOf('阿甲')) problems206.push('潜水榜排序/条数不对');
+    const notGroup = await cmds206[0].run({ ...p206, scope: 'c2c', groupId: '', peerId: 'U', args: '' });
+    if (!/只能在群里/.test(String(notGroup))) problems206.push('非群会话没拒绝活跃榜');
+    const r = await tools206[0].run({ group_id: GID, mode: 'top', limit: 2 }, { caller: { scope: 'group', targetId: GID } });
+    if (!r || r.ok !== true || r.items.length !== 2 || r.total !== 3 || r.items[0].name !== '阿甲') problems206.push('read_activity 返回不对：' + JSON.stringify(r));
+    try { rm206(ws206, { recursive: true, force: true }); } catch {}
+    if (problems206.length === 0) pass('group-activity', '群活跃榜/潜水榜：台账排名 / 退群过滤 / 查看者名次 / 工具查询 断言通过');
+    else fail('group-activity', problems206.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('group-activity', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 207. 成员台账读取缓存：mtime+size 命中 / 外部改写刷新 / 内存态去抖前可见 ── */
+{
+  try {
+    const { join: j207 } = await import('node:path');
+    const { mkdtempSync: mk207, rmSync: rm207, writeFileSync: wf207 } = await import('node:fs');
+    const os207 = await import('node:os');
+    const problems207 = [];
+    const ws207 = mk207(j207(os207.tmpdir(), 'bnn-memcache-'));
+    const quiet207 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib207 } = await import(j207(ROOT, 'lib/base/index.js'));
+    const { readMembers: rm207f, membersFile: mf207, updateMembers: um207, invalidateMembersCache: inv207 } = await import(j207(ROOT, 'lib/base/kinds/members.js'));
+    const { touchMember: tm207, flushAllMembers: fa207 } = await import(j207(ROOT, 'lib/base/kinds/members-cache.js'));
+    const base207 = ib207({ workspace: ws207, logger: quiet207 });
+    const GID = 'G_MC';
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA98765430';
+    await um207(base207.deps, GID, (data) => { data.members[U1] = { name: '甲', messageCount: 1, lastSeenAt: 1000 }; });
+    const a = rm207f(base207.deps, GID);
+    const b = rm207f(base207.deps, GID);
+    if (a.members !== b.members) problems207.push('第二次读取没命中缓存（对象不一致）');
+    // 外部直接写文件：mtime/size 变化后应重新读盘
+    const file = mf207(base207.deps, GID);
+    const disk = JSON.parse((await import('node:fs')).readFileSync(file, 'utf8'));
+    disk.members[U2] = { name: '乙', messageCount: 9, lastSeenAt: 2000 };
+    wf207(file, JSON.stringify(disk, null, 2) + '\n');
+    const c = rm207f(base207.deps, GID);
+    if (!c.members[U2] || c.members[U2].messageCount !== 9) problems207.push('外部改写文件后读取缓存没刷新');
+    // 内存态去抖：touchMember 后未落盘，读取也应看到最新计数（共享 members 引用）
+    tm207(base207.deps, GID, U1, { name: '甲', ts: 3000 });
+    const d = rm207f(base207.deps, GID);
+    if (Number(d.members[U1]?.messageCount) !== 2) problems207.push('去抖落盘前读不到最新计数：' + JSON.stringify(d.members[U1]));
+    fa207(base207.deps, quiet207);
+    inv207();
+    await um207(base207.deps, GID, (data) => { data.members[U2].messageCount = 10; });
+    const e2 = rm207f(base207.deps, GID);
+    if (e2.members[U2]?.messageCount !== 10) problems207.push('updateMembers 后读取缓存未刷新');
+    try { rm207(ws207, { recursive: true, force: true }); } catch {}
+    if (problems207.length === 0) pass('members-cache-read', '成员台账读取缓存：命中 / 外部改写刷新 / 内存态去抖前可见 断言通过');
+    else fail('members-cache-read', problems207.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('members-cache-read', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 208. 保存栏不被底部 Tab 压住：层叠上下文/移动端偏移/层级 ── */
+{
+  try {
+    const problems208 = [];
+    const cli = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    const shell = (/const BNN_SHELL_CSS = `([\s\S]*?)`;/.exec(cli) || [])[1] || '';
+    const cfgCss = (/const CONFIG_PANEL_CSS = `([\s\S]*?)`;/.exec(cli) || [])[1] || '';
+    if (!shell) problems208.push('解析不到 BNN_SHELL_CSS');
+    const wrapRule = (/\.imqb-pane-wrap--active\s*\{[\s\S]*?\}/.exec(shell) || [''])[0];
+    if (/will-change\s*:\s*opacity/.test(wrapRule)) problems208.push('pane-wrap--active 仍设 will-change: opacity（会长期建立层叠上下文，把固定保存栏压到底部 Tab 下面）');
+    const barIdx = shell.indexOf('.bpx-cfgBar { position: fixed');
+    const mobileRule = '.bpx-cfgBar { bottom: calc(74px + env(safe-area-inset-bottom)); }';
+    const mobIdx = shell.indexOf(mobileRule);
+    if (barIdx < 0) problems208.push('缺 .bpx-cfgBar 基础规则');
+    if (mobIdx < 0) problems208.push('缺 .bpx-cfgBar 移动端底部偏移规则（74px + safe-area）');
+    if (barIdx >= 0 && mobIdx >= 0 && mobIdx < barIdx) problems208.push('.bpx-cfgBar 的移动端 bottom 规则写在基础规则之前，会被后面的 bottom:18px 覆盖');
+    const barZ = Number((/z-index:\s*(\d+)/.exec((/\.bpx-cfgBar\s*\{[^}]*\}/.exec(shell) || [''])[0]) || [])[1] || 0);
+    const bottomZ = Number((/z-index:\s*(\d+)/.exec((/\.bpx-bottom\s*\{[^}]*\}/.exec(shell) || [''])[0]) || [])[1] || 0);
+    if (!(barZ > bottomZ && barZ > 0)) problems208.push('保存栏层级不高于底部 Tab：cfgBar=' + barZ + ' bottom=' + bottomZ);
+    const abZ = Number((/z-index:\s*(\d+)/.exec((/\.imqb-cfg-actionbar\s*\{[^}]*\}/.exec(cfgCss) || [''])[0]) || [])[1] || 0);
+    if (!(abZ > bottomZ && abZ > 0)) problems208.push('全局保存栏层级不高于底部 Tab：actionbar=' + abZ + ' bottom=' + bottomZ);
+    if (!shell.includes('.bpx-cfgBarText { flex: 1 1 auto; min-width: 0; overflow: hidden;')) problems208.push('保存栏文字没有单行省略（长文案会把按钮挤出）');
+    if (problems208.length === 0) pass('save-bar', '保存栏：无层叠上下文陷阱 / 移动端抬到底部 Tab 之上 / 层级更高 / 文案不挤按钮');
+    else fail('save-bar', problems208.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('save-bar', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 209. 排行榜按群过滤：只统计本群成员，不混入其它群/私聊 ── */
+{
+  try {
+    const { join: j209 } = await import('node:path');
+    const { mkdtempSync: mk209, rmSync: rm209 } = await import('node:fs');
+    const os209 = await import('node:os');
+    const problems209 = [];
+    const ws209 = mk209(j209(os209.tmpdir(), 'bnn-rankg-'));
+    const quiet209 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib209 } = await import(j209(ROOT, 'lib/base/index.js'));
+    const { createModuleData: cmd209 } = await import(j209(ROOT, 'lib/data/module-data.js'));
+    const base209 = ib209({ workspace: ws209, logger: quiet209 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const G1 = 'G_RANK_A';
+    const G2 = 'G_RANK_B';
+    await base209.ledger.award({ openid: U1, amount: 11, reason: '自检' });
+    await base209.ledger.award({ openid: U2, amount: 99, reason: '自检' });
+    const store209 = base209.points.createPointsStore({ dataRoot: base209.dataRoot + '/content/points' });
+    store209.write(U1, { ...store209.readOrCreate(U1, '甲群阿甲', new Date().toISOString()), name: '甲群阿甲' });
+    store209.write(U2, { ...store209.readOrCreate(U2, '乙群阿乙', new Date().toISOString()), name: '乙群阿乙' });
+    await base209.kinds.members.updateMembers(base209.deps, G1, (data) => { data.members[U1] = { name: '甲群阿甲', messageCount: 3, lastSeenAt: Date.now() }; });
+    await base209.kinds.members.updateMembers(base209.deps, G2, (data) => { data.members[U2] = { name: '乙群阿乙', messageCount: 3, lastSeenAt: Date.now() }; });
+    const cmds209 = [];
+    const mod209 = await import(j209(ROOT, 'modules/play-pack/engines/play-hub/index.mjs'));
+    mod209.default.register({
+      base: base209, logger: quiet209, ...ctxShims(),
+      data: cmd209({ dataRoot: base209.dataRoot, moduleId: 'play-hub' }),
+      command: (s) => cmds209.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+    });
+    const rank = cmds209.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('排行榜'));
+    if (!rank) problems209.push('找不到排行榜命令');
+    const sent209 = [];
+    const bot209 = {
+      sendMarkdown: async (t, md) => { sent209.push(md); return { messageId: 'm' }; },
+      send: async (p) => { sent209.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; },
+    };
+    const ctx209 = { groupId: G1, scope: 'group', senderId: U1, senderName: '甲', args: '', bot: bot209, replyTarget: { scope: 'group', targetId: G1 } };
+    if (rank) await rank.run(ctx209);
+    const cardG = String(sent209[0] || '');
+    if (!/甲群阿甲/.test(cardG)) problems209.push('本群排行榜没列出本群成员');
+    if (/乙群阿乙/.test(cardG)) problems209.push('本群排行榜混入了其它群成员');
+    await rank.run({ ...ctx209, groupId: '', scope: 'c2c', peerId: U1 });
+    const cardC = String(sent209[1] || '');
+    if (!/乙群阿乙/.test(cardC) || !/甲群阿甲/.test(cardC)) problems209.push('私聊全局排行榜没列出全部成员');
+    // 空成员台账的群：明确提示，不退回全局
+    await rank.run({ ...ctx209, groupId: 'G_EMPTY_RANK' });
+    const cardE = String(sent209[2] || '');
+    if (/乙群阿乙/.test(cardE)) problems209.push('空群排行榜退回了全局榜单');
+    // 工具 read_leaderboard 与 /排行榜 同口径：群聊只看本群，私聊看全局
+    const { makeReadLeaderboardTool: mkLb209 } = await import(j209(ROOT, 'lib/base/tools/read-leaderboard.js'));
+    const lbDeps209 = { ...base209.deps, getCaller: (agent) => (agent && agent.caller) || null };
+    const lbTool209 = mkLb209(lbDeps209);
+    const lbGroup = await lbTool209.execute({}, { agent: { caller: { scope: 'group', targetId: G1, senderId: U1 } } });
+    if (!lbGroup || lbGroup.items.length !== 1 || lbGroup.items[0].name !== '甲群阿甲' || lbGroup.total !== 1) problems209.push('read_leaderboard 群内没按本群过滤：' + JSON.stringify(lbGroup));
+    const lbC2C = await lbTool209.execute({}, { agent: { caller: { scope: 'c2c', targetId: U1, senderId: U1 } } });
+    if (!lbC2C || lbC2C.items.length !== 2) problems209.push('read_leaderboard 私聊没返回全局榜：' + JSON.stringify(lbC2C));
+    try { rm209(ws209, { recursive: true, force: true }); } catch {}
+    if (problems209.length === 0) pass('rank-group', '排行榜按群过滤：本群成员上榜 / 不混入别群 / 私聊回退全局 断言通过');
+    else fail('rank-group', problems209.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('rank-group', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 210. Claude 全局禁用：目录过滤 / 路由回退 / 调用拒绝 / 配置与视觉拦截 ── */
+{
+  try {
+    const { join: j210 } = await import('node:path');
+    const problems210 = [];
+    const guard210 = await import(j210(ROOT, 'lib/model/claude-guard.js'));
+    if (!guard210.isClaudeProvider('claude')) problems210.push('claude provider 没被识别');
+    if (!guard210.isClaudeProvider({ id: 'x', name: 'Claude (Subscription)' })) problems210.push('Claude 显示名没被识别');
+    if (!guard210.isClaudeProvider('anthropic')) problems210.push('anthropic provider 没被识别');
+    if (!guard210.isClaudeModel('claude-sonnet-4', 'anything')) problems210.push('claude 模型名没被识别');
+    if (!guard210.isClaudeModel('gpt-x', 'Claude')) problems210.push('Claude 提供方下的模型没被识别');
+    if (guard210.isClaudeModel('deepseek-v4.1-flash', 'maasapi')) problems210.push('正常模型被误判为 Claude');
+
+    // ① 模型目录/候选过滤
+    const providers210 = [
+      { id: 'claude', name: 'Claude (Subscription)' },
+      { id: 'anthropic-direct', name: 'Anthropic' },
+      { id: 'workbuddy', name: 'WorkBuddy' },
+    ];
+    const modelsByProvider = {
+      claude: [{ id: 'claude-sonnet-4' }],
+      'anthropic-direct': [{ id: 'opus-4' }],
+      workbuddy: [{ id: 'claude-sonnet-4', name: 'Claude Sonnet 4' }, { id: 'kimi-k3', name: 'Kimi K3' }],
+    };
+    const fakeLlm210 = {
+      listProviders: () => providers210,
+      listModels: async (id) => modelsByProvider[id] || [],
+    };
+    const fakeCtx210 = { get: (n) => (n === 'llm' ? fakeLlm210 : n === 'agentPresets' ? { list: async () => [] } : undefined) };
+    const opts210 = (await import(j210(ROOT, 'lib/runtime/model-options.js'))).createModelOptionsProvider(fakeCtx210, { warn() {} });
+    const shownProviders = opts210.providers().map((p) => p.id);
+    if (shownProviders.includes('claude') || shownProviders.includes('anthropic-direct')) problems210.push('模型目录仍展示 Claude 提供方：' + shownProviders.join(','));
+    if (!shownProviders.includes('workbuddy')) problems210.push('模型目录误删了正常提供方');
+    if ((await opts210.models('claude')).length !== 0) problems210.push('Claude 提供方仍返回模型');
+    const wbModels = (await opts210.models('workbuddy')).map((m) => m.id);
+    if (wbModels.includes('claude-sonnet-4') || !wbModels.includes('kimi-k3')) problems210.push('Claude 模型没从正常提供方里过滤：' + wbModels.join(','));
+
+    // ② ModelResolver：Claude 配置/覆盖一律回退到非 Claude
+    const { ModelResolver: MR210 } = await import(j210(ROOT, 'lib/model/model-resolver.js'));
+    const quiet210 = { info() {}, warn() {}, error() {}, debug() {} };
+    const res210 = Object.create(MR210.prototype);
+    res210.config = { provider: 'claude', model: 'claude-sonnet-4' };
+    res210.logger = quiet210;
+    res210.ctx = { get: () => undefined };
+    res210.settings = {
+      readDefaultRoute: () => ({ provider: 'claude', model: 'claude-opus-4' }),
+      readModels: () => [{ provider: 'claude', id: 'claude-sonnet-4', name: 'Claude' }, { provider: 'workbuddy', id: 'kimi-k3', name: 'Kimi' }],
+      readProviders: () => ['claude', 'workbuddy'],
+    };
+    let savedOverride = null;
+    res210.prefs = { getOverride: () => ({ provider: 'claude', model: 'claude-sonnet-4' }), setOverride: (k, r) => { savedOverride = r; } };
+    const eff210 = res210.getEffectiveRoute('s1');
+    if (guard210.isClaudeModel(eff210?.model, eff210?.provider)) problems210.push('Claude 配置/覆盖没有被回退：' + JSON.stringify(eff210));
+    const resume210 = res210.getResumeRoute('s1');
+    if (guard210.isClaudeModel(resume210?.model, resume210?.provider)) problems210.push('resume 路由仍是 Claude');
+    if (res210.setOverride('s1', { provider: 'claude', model: 'claude-sonnet-4' }) !== false || savedOverride !== null) problems210.push('setOverride 接受了 Claude');
+    if (res210.setOverride('s1', { provider: 'maasapi', model: 'deepseek-v4.1-flash-1214' }) !== true) problems210.push('setOverride 拒绝了正常模型');
+    const rm210 = res210.resolveDefault();
+    if (guard210.isClaudeModel(rm210?.model, rm210?.provider)) problems210.push('默认路由仍是 Claude');
+    res210.ctx = { get: (n) => (n === 'llm' ? fakeLlm210 : undefined) };
+    const listed210 = await res210.listModels();
+    if (listed210.some((m) => guard210.isClaudeModel(m.id, m.provider))) problems210.push('listModels 仍返回 Claude 模型');
+    if (res210.listProviders().some((p) => guard210.isClaudeProvider(p))) problems210.push('listProviders 仍返回 Claude 提供方');
+
+    // ③ base/llm：路由解析跳过 Claude，显式 Claude 直接拒绝且不调 stream
+    const llmMod210 = await import(j210(ROOT, 'lib/base/llm.js'));
+    const hostLlm210 = {
+      stream: async function* () { throw new Error('不应调用 Claude stream'); },
+      listProviders: () => [
+        { id: 'claude', name: 'Claude', models: [{ id: 'claude-sonnet-4' }] },
+        { id: 'workbuddy', name: 'WorkBuddy', models: [{ id: 'claude-sonnet-4' }, { id: 'kimi-k3' }] },
+      ],
+    };
+    const route210 = await llmMod210.resolveRoute(hostLlm210, {});
+    if (!route210 || route210.provider !== 'workbuddy' || route210.model !== 'kimi-k3') problems210.push('resolveRoute 没跳过 Claude：' + JSON.stringify(route210));
+    const hostLlm210b = {
+      listProviders: () => ['claude', 'workbuddy'],
+      listModels: async (id) => (id === 'claude' ? [{ id: 'claude-sonnet-4' }] : [{ id: 'claude-sonnet-4' }, { id: 'kimi-k3' }]),
+    };
+    const route210b = await llmMod210.resolveRoute(hostLlm210b, {});
+    if (!route210b || route210b.provider !== 'workbuddy' || route210b.model !== 'kimi-k3') problems210.push('resolveRoute 没兼容 listModels 形态/跳过 Claude：' + JSON.stringify(route210b));
+    let streamed210 = false;
+    const blockedLlm210 = { stream: async function* () { streamed210 = true; yield { type: 'text', text: 'x' }; } };
+    const callBlocked210 = await llmMod210.callText({ llm: blockedLlm210, provider: 'claude', model: 'claude-sonnet-4', user: 'hi' });
+    if (callBlocked210.ok === true || callBlocked210.code !== 'CLAUDE_BLOCKED' || streamed210) problems210.push('显式 Claude 调用没被拒绝：' + JSON.stringify(callBlocked210) + ' streamed=' + streamed210);
+    const callModelBlocked210 = await llmMod210.callText({ llm: blockedLlm210, provider: 'workbuddy', model: 'claude-sonnet-4', user: 'hi' });
+    if (callModelBlocked210.ok === true || streamed210) problems210.push('Claude 模型名在正常提供方下没被拒绝');
+
+    // ④ 面板保存拒绝 Claude（provider/model/vision）
+    const { createConfigRpcHandler: mkRpc210 } = await import(j210(ROOT, 'lib/runtime/config-routes.js'));
+    let persisted210 = false;
+    const rpc210 = mkRpc210({ warn() {}, info() {} }, {
+      currentConfig: () => ({ appId: 'APPID_TEST', provider: 'maasapi', model: 'deepseek-v4.1-flash-1214', vision: { enabled: true, provider: 'maasapi', model: 'deepseek-v4.1-flash-1214' } }),
+      modelOptions: opts210,
+      onUpdateConfig: () => { persisted210 = true; return true; },
+    });
+    const r1 = await rpc210('config.set', { provider: 'claude', expectedAppId: 'APPID_TEST' });
+    const r2 = await rpc210('config.set', { model: 'claude-sonnet-4', expectedAppId: 'APPID_TEST' });
+    const r3 = await rpc210('config.set', { vision: { provider: 'claude', model: 'claude-opus-4' }, expectedAppId: 'APPID_TEST' });
+    if (r1?.ok !== false || r2?.ok !== false || r3?.ok !== false) problems210.push('config.set 接受了 Claude 路由：' + [r1?.ok, r2?.ok, r3?.ok].join(','));
+    if (persisted210) problems210.push('Claude 配置被落盘');
+
+    // ⑤ 视觉调用拦截
+    const vis210 = await import(j210(ROOT, 'lib/media/vision-tool.js'));
+    let visBlocked210 = false;
+    try {
+      await vis210.describeImageWithServices({ llm: blockedLlm210, attachments: {}, vision: { provider: 'claude', model: 'claude-sonnet-4' }, image: '/nonexistent.png' });
+    } catch (e) { visBlocked210 = /CLAUDE_BLOCKED/.test(String(e && e.message || e)); }
+    if (!visBlocked210) problems210.push('视觉调用没被 Claude 拦截');
+
+    if (problems210.length === 0) pass('claude-block', 'Claude 全局禁用：目录过滤 / 路由回退 / 调用拒绝 / 配置与视觉拦截 断言通过');
+    else fail('claude-block', problems210.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('claude-block', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 211. 关键词自动回复：增删查 / 精确匹配 / 冷却 / 非命令 / 回声防循环 ── */
+{
+  try {
+    const { join: j211 } = await import('node:path');
+    const { mkdtempSync: mk211, rmSync: rm211 } = await import('node:fs');
+    const os211 = await import('node:os');
+    const problems211 = [];
+    const ws211 = mk211(j211(os211.tmpdir(), 'bnn-kw-'));
+    const quiet211 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib211 } = await import(j211(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData211 } = await import(j211(ROOT, 'lib/data/module-data.js'));
+    const kwLib = await import(j211(ROOT, 'modules/misc-pack/engines/misc-keyword/lib/keyword.mjs'));
+    const add = kwLib.parseKeywordAdd('添加 你好 | 你好呀');
+    if (add.error !== undefined || add.keyword !== '你好' || add.reply !== '你好呀') problems211.push('添加格式解析不对：' + JSON.stringify(add));
+    if (kwLib.parseKeywordAdd('添加 没有竖线').error === undefined) problems211.push('缺少竖线没报错');
+    if (kwLib.parseKeywordDel('删除 你好').key !== '你好') problems211.push('删除格式解析不对');
+    if (!kwLib.matchKeyword({ 你好: '你好呀' }, '  你好  ')) problems211.push('精确匹配失败');
+    if (kwLib.matchKeyword({ 你好: '你好呀' }, '你好啊')) problems211.push('包含匹配不该命中（只允许精确）');
+    if (!kwLib.matchKeyword({ rule: 'notice' }, 'Rule')) problems211.push('英文关键词应忽略大小写');
+    const fastTable = kwLib.normalizeKeywordTable({ Rule: 'notice', 你好: '你好呀' });
+    if (!kwLib.matchKeywordFast(fastTable, 'rule') || !kwLib.matchKeywordFast(fastTable, ' 你好 ')) problems211.push('加载时归一化后的快路径查不到关键词');
+    if (kwLib.matchKeywordFast(fastTable, '不存在') !== null) problems211.push('快路径未命中应返回 null');
+
+    const base211 = ib211({ workspace: ws211, logger: quiet211 });
+    base211.canManage = () => true;
+    const sent211 = [];
+    base211.sendProactive = async (p) => { sent211.push(p); return { ok: true, sent: 1 }; };
+    const cmds211 = [];
+    const events211 = [];
+    const mod211 = await import(j211(ROOT, 'modules/misc-pack/engines/misc-keyword/index.mjs'));
+    mod211.default.register({
+      base: base211, logger: quiet211, ...ctxShims(),
+      data: mkData211({ dataRoot: base211.dataRoot, moduleId: 'misc-keyword' }),
+      command: (s) => cmds211.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      on: (type, fn) => { events211.push({ type, fn }); return { dispose() {} }; },
+    });
+    if (cmds211.length !== 1) problems211.push('关键词命令数应为 1，实际 ' + cmds211.length);
+    const kwSrc211 = readFileSync(j211(ROOT, 'modules/misc-pack/engines/misc-keyword/index.mjs'), 'utf8');
+    if (!/let cache = null/.test(kwSrc211) || !/if \(cache === null\)/.test(kwSrc211) || !/ctx\.data\.json\('keywords\.json'/.test(kwSrc211)) problems211.push('关键词热路径没走内存缓存（每条消息都会读盘）');
+    if (!/normalizeKeywordTable\(table\)/.test(kwSrc211) || !/matchKeywordFast\(table, text\)/.test(kwSrc211)) problems211.push('关键词热路径没在加载时归一化并走 O(1) 查表（每条消息都会扫全表）');
+    const cmd211 = cmds211[0];
+    if (!cmd211) throw new Error('没有注册关键词命令');
+    const G = 'G_KW';
+    const p211 = { groupId: G, scope: 'group', senderId: 'OWNER_UID', senderName: '主人', args: '', bot: null };
+    const addRes = await cmd211.run({ ...p211, args: '添加 你好 | 你好呀' });
+    if (!/已添加关键词/.test(String(addRes))) problems211.push('添加命令返回不对：' + String(addRes));
+    const listRes = await cmd211.run({ ...p211, args: '' });
+    if (!/你好呀/.test(String(listRes)) || !/你好/.test(String(listRes))) problems211.push('列表没显示关键词/回复');
+    base211.canManage = () => false;
+    const denied = await cmd211.run({ ...p211, args: '添加 别 | 不行' });
+    if (!/只有主人/.test(String(denied))) problems211.push('非主人添加没被拒：' + String(denied));
+    base211.canManage = () => true;
+
+    const msg211 = events211.find((x) => x.type === 'message');
+    if (!msg211) problems211.push('没有订阅 message 事件');
+    const fire = async (payload) => { if (msg211) await msg211.fn(payload); };
+    await fire({ scope: 'group', groupId: G, senderId: 'U1', text: '你好', msgId: 'm1', platform: 'onebot11' });
+    if (sent211.length !== 1 || sent211[0].text !== '你好呀' || sent211[0].targetId !== G) problems211.push('关键词命中没发出回复：' + JSON.stringify(sent211));
+    if (sent211[0] && sent211[0].platform !== 'onebot11') problems211.push('关键词回复没带平台（多平台群会发错地方）：' + JSON.stringify(sent211[0]));
+    await fire({ scope: 'group', groupId: G, senderId: 'U2', text: '你好', msgId: 'm2' });
+    if (sent211.length !== 1) problems211.push('冷却期内重复触发');
+    await fire({ scope: 'group', groupId: G, senderId: 'U1', text: '/你好', msgId: 'm3' });
+    await fire({ scope: 'group', groupId: G, senderId: 'U1', text: '你好', msgId: 'm4', fromBot: true });
+    await fire({ scope: 'c2c', groupId: '', peerId: 'U1', senderId: 'U1', text: '你好', msgId: 'm5' });
+    await fire({ scope: 'group', groupId: G, senderId: 'U1', text: '你好啊', msgId: 'm6' });
+    if (sent211.length !== 1) problems211.push('命令/机器人/私聊/非精确消息误触发：' + sent211.length);
+    // 回声防循环：成员消息正文正好等于刚发出的回复文本 → 不再触发
+    await cmd211.run({ ...p211, args: '添加 好呀 | 你好呀' });
+    await fire({ scope: 'group', groupId: G, senderId: 'U3', text: '你好呀', msgId: 'm7' });
+    if (sent211.length !== 1) problems211.push('回声文本触发循环');
+    const delRes = await cmd211.run({ ...p211, args: '删除 你好' });
+    if (!/已删除/.test(String(delRes))) problems211.push('删除命令返回不对：' + String(delRes));
+    try { rm211(ws211, { recursive: true, force: true }); } catch {}
+    if (problems211.length === 0) pass('keyword-reply', '关键词自动回复：增删查 / 精确匹配 / 冷却 / 非命令与回声过滤 断言通过');
+    else fail('keyword-reply', problems211.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('keyword-reply', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 212. 群内赠送：解析/对象解析/额度/转账/自赠拒绝/工具 ── */
+{
+  try {
+    const { join: j212 } = await import('node:path');
+    const { mkdtempSync: mk212, rmSync: rm212 } = await import('node:fs');
+    const os212 = await import('node:os');
+    const problems212 = [];
+    const ws212 = mk212(j212(os212.tmpdir(), 'bnn-give-'));
+    const quiet212 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib212 } = await import(j212(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData212 } = await import(j212(ROOT, 'lib/data/module-data.js'));
+    const giveLib = await import(j212(ROOT, 'modules/play-pack/engines/play-give/lib/give.mjs'));
+    const base212 = ib212({ workspace: ws212, logger: quiet212 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const G = 'G_GIVE';
+    await base212.ledger.award({ openid: U1, amount: 2000, reason: '自检预置' });
+    await base212.kinds.members.updateMembers(base212.deps, G, (data) => {
+      data.members[U1] = { name: '甲', messageCount: 1, lastSeenAt: Date.now() };
+      data.members[U2] = { name: '乙', messageCount: 1, lastSeenAt: Date.now() };
+    });
+    const pa = giveLib.parseGiveArgs('@乙 10');
+    if (pa.error !== undefined || pa.target !== '乙' || pa.amount !== 10) problems212.push('参数解析不对：' + JSON.stringify(pa));
+    if (giveLib.parseGiveArgs('乙 0').error === undefined) problems212.push('0 分没被拒');
+    if (giveLib.parseGiveArgs('乙 101').error === undefined) problems212.push('超过单次上限没被拒');
+    const rt = giveLib.resolveTarget({ a: { name: '小明' }, b: { name: '小红' } }, '小明');
+    if (!rt.ok || rt.openid !== 'a') problems212.push('按昵称解析失败');
+    const rt2 = giveLib.resolveTarget({ a: { name: '小明' }, b: { name: '小明' } }, '小明');
+    if (rt2.ok !== false) problems212.push('重名应要求用 openid');
+    const lim = giveLib.checkGiveLimit({ usedToday: 450, amount: 100, balance: 999 });
+    if (lim.ok !== false || lim.reason !== 'DAILY_CAP' || lim.left !== 50) problems212.push('每日额度判断不对：' + JSON.stringify(lim));
+    if (giveLib.checkGiveLimit({ usedToday: 0, amount: 10, balance: 5 }).reason !== 'INSUFFICIENT') problems212.push('余额不足判断不对');
+
+    const cmds212 = [];
+    const tools212 = [];
+    const mod212 = await import(j212(ROOT, 'modules/play-pack/engines/play-give/index.mjs'));
+    mod212.default.register({
+      base: base212, logger: quiet212, ...ctxShims(),
+      data: mkData212({ dataRoot: base212.dataRoot, moduleId: 'play-give' }),
+      command: (s) => cmds212.push(s), tool: (s) => tools212.push(s), prompt: () => {}, task: () => {},
+    });
+    if (cmds212.length !== 1 || tools212.length !== 1 || tools212[0].name !== 'play_give') problems212.push('命令/工具注册数量不对');
+    const sent212 = [];
+    const bot212 = { sendMarkdown: async (t, md) => { sent212.push(md); return { messageId: 'm' }; }, send: async (p) => { sent212.push(p.content ?? p.markdown?.content); return { messageId: 'm' }; } };
+    const p212 = { groupId: G, scope: 'group', senderId: U1, senderName: '甲', args: '', bot: bot212, replyTarget: { scope: 'group', targetId: G } };
+    const r1 = await cmds212[0].run({ ...p212, args: '乙 10' });
+    if (!r1 || r1.kind !== 'noop') problems212.push('赠送没发卡片：' + JSON.stringify(r1));
+    if (base212.ledger.balance(U1) !== 1990 || base212.ledger.balance(U2) !== 10) problems212.push('转账余额不对：' + base212.ledger.balance(U1) + '/' + base212.ledger.balance(U2));
+    const selfGive = await cmds212[0].run({ ...p212, args: '甲 5' });
+    if (!/赠送失败/.test(String(selfGive)) || base212.ledger.balance(U1) !== 1990) problems212.push('自赠没被拒');
+    await cmds212[0].run({ ...p212, args: '乙 100' });
+    await cmds212[0].run({ ...p212, args: '乙 100' });
+    await cmds212[0].run({ ...p212, args: '乙 100' });
+    await cmds212[0].run({ ...p212, args: '乙 100' });
+    const capRes = await cmds212[0].run({ ...p212, args: '乙 91' });
+    if (!/额度/.test(String(capRes))) problems212.push('每日赠送额度上限没生效：' + String(capRes));
+    if (base212.ledger.balance(U2) !== 410) problems212.push('额度校验前不应继续扣分：U2=' + base212.ledger.balance(U2));
+    const tr = await tools212[0].run({ user_id: U1, target: U2, amount: 5, name: '甲' }, { caller: { scope: 'group', targetId: G } });
+    if (!tr || tr.ok !== true || tr.amount !== 5 || tr.targetOpenid !== U2) problems212.push('play_give 工具返回不对：' + JSON.stringify(tr));
+    if (base212.ledger.balance(U2) !== 415) problems212.push('工具转账没入账：U2=' + base212.ledger.balance(U2));
+    try { rm212(ws212, { recursive: true, force: true }); } catch {}
+    if (problems212.length === 0) pass('play-give', '群内赠送：解析 / 昵称唯一解析 / 每日额度 / 转账 / 自赠拒绝 / 工具 断言通过');
+    else fail('play-give', problems212.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('play-give', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 213. 群统计：日期窗口 / 汇总纯函数 / 命令取数（成员+近7天存档+积分榜） ── */
+{
+  try {
+    const { join: j213 } = await import('node:path');
+    const { mkdtempSync: mk213, rmSync: rm213, mkdirSync: mkd213, writeFileSync: wf213 } = await import('node:fs');
+    const os213 = await import('node:os');
+    const problems213 = [];
+    const ws213 = mk213(j213(os213.tmpdir(), 'bnn-stats-'));
+    const quiet213 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib213 } = await import(j213(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData213 } = await import(j213(ROOT, 'lib/data/module-data.js'));
+    const stLib = await import(j213(ROOT, 'modules/misc-pack/engines/misc-stats/lib/stats.mjs'));
+    const days213 = stLib.dayKeysBack(7, Date.parse('2026-12-23T10:00:00+08:00'));
+    if (days213.length !== 7 || days213[6] !== '2026-12-23' || days213[0] !== '2026-12-17') problems213.push('近 7 天日期窗口不对：' + days213.join(','));
+    const sum213 = stLib.summarizeGroup({
+      members: { u1: { name: '甲' }, u2: { name: '乙' }, u3: { name: '丙', left: true } },
+      rowsByDay: {
+        '2026-12-22': [
+          { s: 'u1', n: '甲', x: 'hi' }, { s: 'u1', x: 'yo' }, { s: 'u2', x: 'hello' }, { s: 'u2', x: '' },
+        ],
+        '2026-12-23': [{ s: 'u2', n: '乙', x: '早' }],
+      },
+      points: [{ name: '甲', balance: 50 }, { name: '乙', balance: 10 }],
+    });
+    if (sum213.memberCount !== 2) problems213.push('退群成员没排除：' + sum213.memberCount);
+    if (sum213.messageCount !== 4 || sum213.activeSpeakers !== 2) problems213.push('消息/发言人数不对：' + JSON.stringify(sum213));
+    const spk1 = sum213.topSpeakers.find((x) => x.openid === 'u1');
+    const spk2 = sum213.topSpeakers.find((x) => x.openid === 'u2');
+    if (!spk1 || spk1.count !== 2 || !spk1.name) problems213.push('发言榜聚合不对：' + JSON.stringify(sum213.topSpeakers));
+    if (!spk2 || spk2.count !== 2) problems213.push('发言榜第二人不对');
+    const txt213 = stLib.formatGroupStats(sum213, 7);
+    if (!/群成员：2 人/.test(txt213) || !/近 7 天消息：4 条/.test(txt213) || !/发言最多/.test(txt213) || !/本群积分前 3/.test(txt213)) problems213.push('展示文本不完整：' + txt213.slice(0, 120));
+    if (!/近 7 天还没有消息存档/.test(stLib.formatGroupStats({ memberCount: 0, messageCount: 0, activeSpeakers: 0, topSpeakers: [], topPoints: [], daysWith: [] }, 7))) problems213.push('空消息提示缺失');
+
+    const base213 = ib213({ workspace: ws213, logger: quiet213 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const G = 'G_STATS';
+    await base213.kinds.members.updateMembers(base213.deps, G, (data) => {
+      data.members[U1] = { name: '阿甲', messageCount: 1, lastSeenAt: Date.now() };
+      data.members[U2] = { name: '阿乙', messageCount: 1, lastSeenAt: Date.now() };
+    });
+    await base213.ledger.award({ openid: U1, amount: 50, reason: '自检预置' });
+    await base213.ledger.award({ openid: U2, amount: 10, reason: '自检预置' });
+    const today213 = stLib.dayKeyOf();
+    const histDir213 = j213(base213.dataRoot, 'content', 'history', 'group_' + G);
+    mkd213(histDir213, { recursive: true });
+    wf213(j213(histDir213, today213 + '.jsonl'), [
+      JSON.stringify({ id: 'm1', s: U1, n: '阿甲', t: Date.now(), k: 'text', x: '大家好' }),
+      JSON.stringify({ id: 'm2', s: U2, n: '阿乙', t: Date.now(), k: 'text', x: '你好' }),
+    ].join('\n') + '\n');
+    const cmds213 = [];
+    const mod213 = await import(j213(ROOT, 'modules/misc-pack/engines/misc-stats/index.mjs'));
+    mod213.default.register({
+      base: base213, logger: quiet213, ...ctxShims(),
+      data: mkData213({ dataRoot: base213.dataRoot, moduleId: 'misc-stats' }),
+      command: (s) => cmds213.push(s), tool: () => {}, prompt: () => {}, task: () => {}, on: () => ({ dispose() {} }),
+    });
+    if (cmds213.length !== 1) problems213.push('群统计命令应注册 1 个，实际 ' + cmds213.length);
+    const out213 = String(await cmds213[0].run({ groupId: G, scope: 'group', args: '' }));
+    if (!/群成员：2 人/.test(out213) || !/近 7 天消息：2 条/.test(out213) || !/阿甲/.test(out213) || !/50 分/.test(out213)) problems213.push('命令取数不对：' + out213.slice(0, 200));
+    const noGroup213 = String(await cmds213[0].run({ scope: 'c2c', args: '' }));
+    if (!/只能在群里用/.test(noGroup213)) problems213.push('私聊没提示只能在群里用');
+    try { rm213(ws213, { recursive: true, force: true }); } catch {}
+    if (problems213.length === 0) pass('group-stats', '群统计：日期窗口 / 汇总纯函数 / 成员+存档+积分榜取数 断言通过');
+    else fail('group-stats', problems213.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('group-stats', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 214. /bot-help 关键词筛选：按名称/别名/描述匹配，过滤无结果有提示 ── */
+{
+  try {
+    const { join: j214 } = await import('node:path');
+    const problems214 = [];
+    const { helpCommand: mkHelp214 } = await import(j214(ROOT, 'lib/commands/help.js'));
+    const mods214 = [
+      { name: ['投票', 'poll'], description: '发起群投票' },
+      { name: ['关键词', 'keyword'], description: '群关键词自动回复' },
+      { name: ['仅主人命令'], description: '秘密', ownerOnly: true },
+    ];
+    const all214 = [
+      { name: 'bot-help', category: 'qqbot', description: '查看所有指令（可带关键词/分类筛选）' },
+      { name: 'compact', category: 'agent', description: '压缩会话上下文' },
+    ];
+    const h214 = mkHelp214({ config: { textChunkBytes: 3500 }, moduleCommands: () => mods214, isOwner: () => false }, () => all214);
+    const sent214 = [];
+    const bot214 = {
+      sendMarkdown: async (t, c) => { sent214.push(String(c)); return { messageId: 'm' }; },
+      send: async (p) => { sent214.push(String(p.markdown?.content ?? p.content ?? '')); return { messageId: 'm' }; },
+    };
+    const run214 = async (args) => {
+      sent214.length = 0;
+      const ctx = { bot: bot214, replyTarget: { scope: 'group', targetId: 'G_HELP' }, command: { raw: '/bot-help' + (args ? ' ' + args : '') }, message: {} };
+      const r = await h214.handler(ctx);
+      return { r, out: sent214.join('\n') };
+    };
+    const r1 = await run214('投票');
+    if (/查看所有指令|压缩会话|关键词/.test(r1.out.replace(/用法：.*$/m, '')) || !/投票/.test(r1.out)) problems214.push('关键词筛选没生效：' + r1.out.slice(0, 120));
+    const r2 = await run214('keyword');
+    if (!/关键词/.test(r2.out) || /投票|压缩会话/.test(r2.out)) problems214.push('别名搜索不对：' + r2.out.slice(0, 120));
+    const r3 = await run214('不存在的词');
+    if (!/没有找到/.test(r3.out) || !r3.r || r3.r.kind !== 'noop') problems214.push('无结果提示缺失：' + r3.out.slice(0, 100));
+    const r4 = await run214('');
+    if (!/bot-help/.test(r4.out) || !/compact/.test(r4.out) || !/投票/.test(r4.out) || !/关键词/.test(r4.out)) problems214.push('无参数时没展示全部可见指令');
+    if (/仅主人命令/.test(r4.out)) problems214.push('非主人看到了仅主人命令');
+    const r5 = await run214('Agent');
+    if (!/compact/.test(r5.out) || /投票/.test(r5.out)) problems214.push('分类/大小写搜索不对：' + r5.out.slice(0, 120));
+    if (problems214.length === 0) pass('help-search', '/bot-help 关键词/别名/分类筛选、无结果提示、非主人隐藏 断言通过');
+    else fail('help-search', problems214.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('help-search', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 215. /群信息：平台门面取群名/成员数/机器人身份，失败给原因，不假装成功 ── */
+{
+  try {
+    const { join: j215 } = await import('node:path');
+    const problems215 = [];
+    const cmds215 = [];
+    const fakeCtx215 = {
+      base: { apiForPlatform: () => null, deps: {}, kinds: { members: { readMembers: () => ({ members: {} }) } } },
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      ...ctxShims(),
+      command: (s) => cmds215.push(s), tool: () => {}, prompt: () => {}, task: () => {}, on: () => ({ dispose() {} }),
+    };
+    const mod215 = await import(j215(ROOT, 'modules/misc-pack/engines/misc-groupinfo/index.mjs'));
+    mod215.default.register(fakeCtx215);
+    if (cmds215.length !== 2) problems215.push('群信息/成员命令应注册 2 个，实际 ' + cmds215.length);
+    const cmd215 = cmds215.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('群信息'));
+    const memberCmd215 = cmds215.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('成员'));
+    if (!cmd215 || !memberCmd215) throw new Error('没有注册群信息/成员命令');
+    const noGroup215 = String(await cmd215.run({ scope: 'c2c', args: '' }));
+    if (!/只能在群里看/.test(noGroup215)) problems215.push('私聊没提示只能在群里看');
+    const notReady215 = String(await cmd215.run({ groupId: 'G_INFO', scope: 'group', args: '' }));
+    if (!/接口未就绪/.test(notReady215)) problems215.push('平台未就绪没给原因：' + notReady215);
+
+    let seenPf = null;
+    let seenGid = null;
+    const okApi = {
+      groupInfo: async (gid) => { seenGid = gid; return { ok: true, data: { group_name: '测试群', group_member_num: 3, max_member_count: 200 } }; },
+      botState: async () => ({ ok: true, data: { member_role: 'admin' } }),
+    };
+    fakeCtx215.base.apiForPlatform = (pf) => { seenPf = pf; return okApi; };
+    const ok215 = String(await cmd215.run({ groupId: 'G_INFO', scope: 'group', platform: 'onebot11', args: '' }));
+    if (seenPf !== 'onebot11' || seenGid !== 'G_INFO') problems215.push('没按当前平台/群取群信息：' + seenPf + '/' + seenGid);
+    if (!/群名称：测试群/.test(ok215) || !/成员数：3 \/ 200/.test(ok215) || !/群 ID：G_INFO/.test(ok215) || !/机器人身份：管理员/.test(ok215)) problems215.push('群信息输出不完整：' + ok215.replace(/\n/g, ' ').slice(0, 160));
+
+    fakeCtx215.base.apiForPlatform = () => ({ groupInfo: async () => ({ ok: false, error: { hint: '接口不可用' } }) });
+    const fail215 = String(await cmd215.run({ groupId: 'G_INFO', scope: 'group', args: '' }));
+    if (!/获取群信息失败：接口不可用/.test(fail215)) problems215.push('失败原因没展示：' + fail215);
+
+    fakeCtx215.base.apiForPlatform = () => ({
+      groupInfo: async () => ({ ok: true, data: { group_name: '只读群', group_member_num: 1 } }),
+      botState: async () => { throw new Error('boom'); },
+    });
+    const noState215 = String(await cmd215.run({ groupId: 'G_INFO', scope: 'group', args: '' }));
+    if (!/只读群/.test(noState215) || /机器人身份/.test(noState215)) problems215.push('机器人身份拿不到时应跳过而不是崩：' + noState215.replace(/\n/g, ' '));
+
+    // /成员：成员台账查找（昵称唯一/openid/重名/找不到/私聊）
+    const MU1 = '0123456789ABCDEF0123456789ABCDEF';
+    const MU2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const MU3 = '0123456789ABCDEF0123456789ABCDE0';
+    fakeCtx215.base.kinds.members.readMembers = () => ({ members: {
+      [MU1]: { name: '阿甲', messageCount: 3, lastSeenAt: Date.parse('2026-12-23T10:00:00+08:00') },
+      [MU2]: { name: '同名' },
+      [MU3]: { name: '同名' },
+    } });
+    const mPrivate = String(await memberCmd215.run({ scope: 'c2c', args: '阿甲' }));
+    if (!/只能在群里看/.test(mPrivate)) problems215.push('成员资料私聊提示缺失');
+    const mUsage = String(await memberCmd215.run({ scope: 'group', groupId: 'G_INFO', args: '' }));
+    if (!/用法：\/成员/.test(mUsage)) problems215.push('成员资料无参数没给用法');
+    const mNone = String(await memberCmd215.run({ scope: 'group', groupId: 'G_INFO', args: '不存在' }));
+    if (!/没有找到/.test(mNone)) problems215.push('成员资料找不到没提示');
+    const mName = String(await memberCmd215.run({ scope: 'group', groupId: 'G_INFO', args: '阿甲' }));
+    if (!/昵称：阿甲/.test(mName) || !/OpenID：0123456789ABCDEF0123456789ABCDEF/.test(mName) || !/发言：3 条/.test(mName) || !/状态：在群/.test(mName) || !/最近活跃：2026-12-23 10:00/.test(mName)) problems215.push('成员资料按昵称查不对：' + mName.replace(/\n/g, ' ').slice(0, 180));
+    const mId = String(await memberCmd215.run({ scope: 'group', groupId: 'G_INFO', args: MU2 }));
+    if (!/昵称：同名/.test(mId) || !/OpenID：FEDCBA9876543210FEDCBA9876543210/.test(mId)) problems215.push('成员资料按 openid 查不对：' + mId.replace(/\n/g, ' ').slice(0, 160));
+    const mDup = String(await memberCmd215.run({ scope: 'group', groupId: 'G_INFO', args: '同名' }));
+    if (!/多位匹配/.test(mDup) || !mDup.includes(MU2) || !mDup.includes(MU3)) problems215.push('成员资料重名没列候选：' + mDup.replace(/\n/g, ' ').slice(0, 200));
+    if (problems215.length === 0) pass('group-info', '/群信息 /成员：平台门面取数 / 机器人身份 / 失败原因 / 成员台账查找 断言通过');
+    else fail('group-info', problems215.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('group-info', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 216. 群管理 /禁言 /解禁：解析、@/昵称/openid 选人、主人门禁、管理员预检、时长夹紧、平台调用 ── */
+{
+  try {
+    const { join: j216 } = await import('node:path');
+    const problems216 = [];
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const G = 'G_ADMIN';
+    const adLib = await import(j216(ROOT, 'modules/misc-pack/engines/misc-admin/lib/parse.mjs'));
+    if (!adLib.looksLikeId('123456')) problems216.push('数字 ID 没识别');
+    if (!adLib.looksLikeId(U2)) problems216.push('openid 没识别');
+    if (adLib.looksLikeId('阿乙')) problems216.push('昵称误判成 ID');
+    const dup = adLib.resolveMemberByName({ a: { name: '小明' }, b: { name: '小明' } }, '小明');
+    if (dup.ok !== false) problems216.push('重名应要求用 openid');
+    const one = adLib.resolveMemberByName({ a: { name: '小明' } }, '小明');
+    if (!one.ok || one.openid !== 'a') problems216.push('昵称解析失败');
+    if (adLib.mentionTargetOf({ mentions: [{ member_openid: U1, is_you: true }, { member_openid: U2, is_you: false }] }) !== U2) problems216.push('mention 取人不对（应跳过机器人自己）');
+    const pa1 = adLib.parseAdminArgs('5', { mentions: [{ member_openid: U2, is_you: false }] });
+    if (!pa1.ok || pa1.targetRaw !== U2 || pa1.minutes !== 5) problems216.push('@ + 分钟解析不对：' + JSON.stringify(pa1));
+    const pa2 = adLib.parseAdminArgs('阿乙 999999', {});
+    if (!pa2.ok || pa2.targetRaw !== '阿乙' || pa2.minutes !== 999999) problems216.push('昵称+分钟解析不对：' + JSON.stringify(pa2));
+    if (adLib.clampMinutes(999999) !== adLib.MUTE_MAX_MIN) problems216.push('禁言时长没夹到 30 天上限');
+    if (adLib.clampMinutes(undefined) !== adLib.MUTE_DEFAULT_MIN) problems216.push('默认禁言时长不对');
+
+    const base216 = {
+      deps: {},
+      canManage: () => true,
+      kinds: { members: { readMembers: () => ({ members: { [U1]: { name: '阿甲' }, [U2]: { name: '阿乙' } } }) } },
+      apiForPlatform: () => fakeApi216,
+    };
+    let muteCalls = [];
+    let botRole = 'admin';
+    let muteResult = { ok: true };
+    let botStateThrows = false;
+    let kickCalls = [];
+    let kickCanRemove = true;
+    let kickResult = { ok: true };
+    let recallCalls = [];
+    let recallResult = { ok: true };
+    const fakeApi216 = {
+      botState: async () => { if (botStateThrows) throw new Error('state down'); return { ok: true, data: { member_role: botRole } }; },
+      adminCheck: async () => ({ known: true, canRemoveMember: kickCanRemove }),
+      batchRemoveMembers: async (args) => { kickCalls.push(args); return kickResult; },
+      recall: async (args) => { recallCalls.push(args); return recallResult; },
+      muteMembers: async (args) => { muteCalls.push(args); return muteResult; },
+    };
+    const cmds216 = [];
+    const fakeCtx216 = {
+      base: base216,
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      ...ctxShims(),
+      command: (s) => cmds216.push(s), tool: () => {}, prompt: () => {}, task: () => {}, on: () => ({ dispose() {} }),
+    };
+    const mod216 = await import(j216(ROOT, 'modules/misc-pack/engines/misc-admin/index.mjs'));
+    mod216.default.register(fakeCtx216);
+    if (cmds216.length !== 4) problems216.push('禁言/解禁/踢/撤回 应注册 4 个命令，实际 ' + cmds216.length);
+    const muteCmd = cmds216.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('禁言'));
+    const unmuteCmd = cmds216.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('解禁'));
+    const kickCmd = cmds216.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('踢'));
+    const recallCmd = cmds216.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('撤回'));
+    if (!muteCmd || !unmuteCmd || !kickCmd || !recallCmd) throw new Error('没注册禁言/解禁/踢/撤回命令');
+    if (kickCmd.ownerOnly !== true || muteCmd.ownerOnly !== true || unmuteCmd.ownerOnly !== true || recallCmd.ownerOnly !== true) problems216.push('群管理命令必须 ownerOnly');
+    const p216 = { groupId: G, scope: 'group', senderId: U1, platform: 'qq', message: {}, args: '' };
+
+    base216.canManage = () => false;
+    const denied216 = String(await muteCmd.run({ ...p216, args: '阿乙 5' }));
+    if (!/只有主人/.test(denied216) || muteCalls.length !== 0) problems216.push('非主人禁言没被拒：' + denied216);
+    base216.canManage = () => true;
+    const noGroup216 = String(await muteCmd.run({ ...p216, scope: 'c2c', groupId: '', args: '阿乙 5' }));
+    if (!/只能在群里用/.test(noGroup216)) problems216.push('私聊没提示只能在群里用');
+
+    const r1 = String(await muteCmd.run({ ...p216, args: '5', message: { mentions: [{ member_openid: U2, is_you: false }] } }));
+    if (!/已禁言：阿乙（5 分钟/.test(r1)) problems216.push('@ 禁言返回不对：' + r1);
+    if (muteCalls.length !== 1 || muteCalls[0].groupOpenid !== G || muteCalls[0].members[0].openid !== U2 || muteCalls[0].members[0].op !== 'add') problems216.push('禁言平台调用参数不对：' + JSON.stringify(muteCalls));
+    const exp = muteCalls[0].members[0].expireAt - Date.now();
+    if (!(exp > 4 * 60000 && exp < 6 * 60000)) problems216.push('禁言 expireAt 不是 5 分钟后：' + exp);
+
+    const r2 = String(await muteCmd.run({ ...p216, args: '阿乙 999999' }));
+    if (!/已禁言：阿乙（43200 分钟/.test(r2)) problems216.push('时长上限返回不对：' + r2);
+    const exp2 = muteCalls[muteCalls.length - 1].members[0].expireAt - Date.now();
+    if (!(exp2 > 43199 * 60000 && exp2 <= 43200 * 60000)) problems216.push('禁言时长没夹到 30 天：' + exp2);
+
+    const r3 = String(await unmuteCmd.run({ ...p216, args: '阿乙' }));
+    if (!/已解禁：阿乙/.test(r3)) problems216.push('解禁返回不对：' + r3);
+    const lastCall = muteCalls[muteCalls.length - 1];
+    if (lastCall.members[0].op !== 'del' || lastCall.members[0].expireAt !== undefined) problems216.push('解禁调用参数不对：' + JSON.stringify(lastCall));
+
+    botRole = 'member';
+    const before = muteCalls.length;
+    const r4 = String(await muteCmd.run({ ...p216, args: '阿乙 5' }));
+    if (!/不是群管理员/.test(r4) || muteCalls.length !== before) problems216.push('机器人不是管理员时没拦住：' + r4);
+    botRole = 'admin';
+    muteResult = { ok: false, error: { hint: '没有权限' } };
+    const r5 = String(await muteCmd.run({ ...p216, args: '阿乙 5' }));
+    if (!/禁言失败：没有权限/.test(r5)) problems216.push('平台失败原因没展示：' + r5);
+    muteResult = { ok: true };
+    botStateThrows = true;
+    const r6 = String(await muteCmd.run({ ...p216, args: '阿乙 5' }));
+    if (!/已禁言/.test(r6)) problems216.push('预检失败应继续按真实调用：' + r6);
+    const r7 = String(await muteCmd.run({ ...p216, args: '不存在的人 5' }));
+    if (!/找不到/.test(r7)) problems216.push('找不到对象没提示：' + r7);
+
+    base216.canManage = () => false;
+    const kDenied = String(await kickCmd.run({ ...p216, args: '阿乙' }));
+    if (!/只有主人/.test(kDenied) || kickCalls.length !== 0) problems216.push('非主人踢人没被拒：' + kDenied);
+    base216.canManage = () => true;
+    const kPrivate = String(await kickCmd.run({ ...p216, scope: 'c2c', groupId: '', args: '阿乙' }));
+    if (!/只能在群里用/.test(kPrivate)) problems216.push('踢人私聊提示缺失');
+    const k1 = String(await kickCmd.run({ ...p216, args: '阿乙 广告' }));
+    if (!/已移出群聊：阿乙（原因：广告）/.test(k1)) problems216.push('踢人返回不对：' + k1);
+    if (kickCalls.length !== 1 || kickCalls[0].groupOpenid !== G || kickCalls[0].memberOpenids[0] !== U2 || kickCalls[0].reason !== '广告') problems216.push('踢人平台调用参数不对：' + JSON.stringify(kickCalls));
+    const k2 = String(await kickCmd.run({ ...p216, args: '', message: { mentions: [{ member_openid: U2, is_you: false }] } }));
+    if (!/已移出群聊：阿乙/.test(k2) || /原因/.test(k2)) problems216.push('@ 踢人解析不对：' + k2);
+    kickCanRemove = false;
+    const beforeKick = kickCalls.length;
+    const k3 = String(await kickCmd.run({ ...p216, args: '阿乙' }));
+    if (!/不能踢人/.test(k3) || kickCalls.length !== beforeKick) problems216.push('没有移除成员权限时没拦住：' + k3);
+    kickCanRemove = true;
+    kickResult = { ok: false, error: { hint: '机器人未被授权' } };
+    const k4 = String(await kickCmd.run({ ...p216, args: '阿乙' }));
+    if (!/踢人失败：机器人未被授权/.test(k4)) problems216.push('踢人失败原因没展示：' + k4);
+    kickResult = { ok: true };
+
+    // /撤回：引用消息（quote.entry.messageId）/显式消息 id /私聊目标 /失败原因
+    base216.canManage = () => false;
+    const recDenied = String(await recallCmd.run({ ...p216, args: 'MSG0' }));
+    if (!/只有主人/.test(recDenied) || recallCalls.length !== 0) problems216.push('非主人撤回没被拒：' + recDenied);
+    base216.canManage = () => true;
+    const recHint = String(await recallCmd.run({ ...p216, args: '' }));
+    if (!/要撤回哪条/.test(recHint)) problems216.push('撤回没有 id 时没给提示：' + recHint);
+    const recQuote = String(await recallCmd.run({ ...p216, args: '', state: { quote: { entry: { messageId: 'QMSG1' } } } }));
+    if (!/已撤回消息/.test(recQuote)) problems216.push('引用撤回返回不对：' + recQuote);
+    const rq = recallCalls.find((c) => c.messageId === 'QMSG1');
+    if (!rq || rq.scope !== 'group' || rq.targetId !== G) problems216.push('引用撤回参数不对：' + JSON.stringify(recallCalls.slice(-1)));
+    const recId = String(await recallCmd.run({ ...p216, args: ' MSG2 ' }));
+    if (!/已撤回消息/.test(recId) || !recallCalls.some((c) => c.messageId === 'MSG2' && c.scope === 'group' && c.targetId === G)) problems216.push('显式消息 id 撤回不对：' + JSON.stringify(recallCalls.slice(-1)));
+    const recC2C = String(await recallCmd.run({ scope: 'c2c', peerId: 'PEER1', groupId: '', senderId: U1, platform: 'qq', args: 'MSG3', message: {} }));
+    if (!/已撤回消息/.test(recC2C) || !recallCalls.some((c) => c.messageId === 'MSG3' && c.scope === 'c2c' && c.targetId === 'PEER1')) problems216.push('私聊撤回目标不对：' + JSON.stringify(recallCalls.slice(-1)));
+    recallResult = { ok: false, error: { hint: '超过 2 分钟' } };
+    const recFail = String(await recallCmd.run({ ...p216, args: 'MSG4' }));
+    if (!/撤回失败：超过 2 分钟/.test(recFail)) problems216.push('撤回失败原因没展示：' + recFail);
+    recallResult = { ok: true };
+    if (problems216.length === 0) pass('group-admin', '/禁言 /解禁 /踢 /撤回：@/昵称/openid、主人门禁、管理员预检、时长夹紧、引用/显式撤回 断言通过');
+    else fail('group-admin', problems216.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('group-admin', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 217. 群违禁词：解析/匹配/增删查，命中自动撤回（跳过命令/主人/自己/私聊），每分钟最多 10 条 ── */
+{
+  try {
+    const { join: j217 } = await import('node:path');
+    const { mkdtempSync: mk217, rmSync: rm217 } = await import('node:fs');
+    const os217 = await import('node:os');
+    const problems217 = [];
+    const ws217 = mk217(j217(os217.tmpdir(), 'bnn-badword-'));
+    const quiet217 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib217 } = await import(j217(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData217 } = await import(j217(ROOT, 'lib/data/module-data.js'));
+    const bwLib = await import(j217(ROOT, 'modules/misc-pack/engines/misc-badword/lib/badword.mjs'));
+    const norm217 = bwLib.normalizeWordList([' 广告 ', '广告', 'AD', '', 'x'.repeat(40)]);
+    if (norm217.length !== 3 || norm217[0] !== '广告' || norm217[1] !== 'ad' || norm217[2].length !== 20) problems217.push('违禁词归一化/去重/截断不对：' + JSON.stringify(norm217));
+    const pAdd217 = bwLib.parseBadwordCommand('添加 广告');
+    if (pAdd217.op !== 'add' || pAdd217.word !== '广告') problems217.push('添加解析不对：' + JSON.stringify(pAdd217));
+    if (bwLib.parseBadwordCommand('删除 广告').op !== 'del') problems217.push('删除解析不对');
+    if (bwLib.parseBadwordCommand('').op !== 'list' || bwLib.parseBadwordCommand('清空').op !== 'clear') problems217.push('查看/清空解析不对');
+    if (bwLib.parseBadwordCommand('乱写').error === undefined) problems217.push('未知操作应报错');
+    if (bwLib.matchBadword(['广告'], '这是广告内容') !== '广告' || bwLib.matchBadword(['广告'], '正常聊天') !== '') problems217.push('包含匹配不对');
+    if (bwLib.matchBadword(['ad'], 'BUY AD NOW') !== 'ad') problems217.push('英文匹配应忽略大小写');
+
+    const baseReal217 = ib217({ workspace: ws217, logger: quiet217 });
+    baseReal217.isOwner = (id) => staticIsOwner217 === true;
+    baseReal217.canManage = (id) => staticCanManage217 === true;
+    let staticIsOwner217 = false;
+    let staticCanManage217 = true;
+    const recall217 = [];
+    baseReal217.apiForPlatform = () => ({ selfId: () => 'SELF_ID', recall: async (args) => { recall217.push(args); return { ok: true }; } });
+    const cmds217 = [];
+    const events217 = [];
+    const fakeCtx217 = {
+      base: baseReal217,
+      logger: quiet217,
+      ...ctxShims(),
+      data: mkData217({ dataRoot: baseReal217.dataRoot, moduleId: 'misc-badword' }),
+      command: (s) => cmds217.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      on: (type, fn) => { events217.push({ type, fn }); return { dispose() {} }; },
+    };
+    const mod217 = await import(j217(ROOT, 'modules/misc-pack/engines/misc-badword/index.mjs'));
+    mod217.default.register(fakeCtx217);
+    if (cmds217.length !== 1) problems217.push('违禁词命令应注册 1 个，实际 ' + cmds217.length);
+    const cmd217 = cmds217[0];
+    if (!cmd217 || cmd217.ownerOnly !== true) problems217.push('违禁词命令必须 ownerOnly');
+    const p217 = { groupId: 'G_BW', scope: 'group', senderId: 'OWNER_UID', args: '', platform: 'qq', message: {} };
+    const empty217 = String(await cmd217.run(p217));
+    if (!/还没有违禁词/.test(empty217)) problems217.push('空列表提示不对：' + empty217);
+    const add217 = String(await cmd217.run({ ...p217, args: '添加 广告' }));
+    if (!/已添加违禁词：广告/.test(add217)) problems217.push('添加命令不对：' + add217);
+    const dup217 = String(await cmd217.run({ ...p217, args: '添加  广告 ' }));
+    if (!/已经在违禁词/.test(dup217)) problems217.push('重复添加提示不对：' + dup217);
+    staticCanManage217 = false;
+    const denied217 = String(await cmd217.run({ ...p217, args: '添加 xyz' }));
+    if (!/只有主人/.test(denied217)) problems217.push('非主人改违禁词没被拒：' + denied217);
+    staticCanManage217 = true;
+    const list217 = String(await cmd217.run(p217));
+    if (!/广告/.test(list217) || !/自动撤回/.test(list217)) problems217.push('列表展示不对：' + list217);
+
+    const ev217 = events217.find((e) => e.type === 'message');
+    if (!ev217) problems217.push('违禁词没有订阅 message 事件');
+    const fire217 = async (payload) => { if (ev217) await ev217.fn(payload); };
+    await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'U_MEMBER', text: '这里有广告', msgId: 'm1', platform: 'qq' });
+    if (recall217.length !== 1 || recall217[0].scope !== 'group' || recall217[0].targetId !== 'G_BW' || recall217[0].messageId !== 'm1') problems217.push('命中违禁词没撤回对应消息：' + JSON.stringify(recall217));
+    await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'U_MEMBER', text: '/违禁词 广告', msgId: 'm2', platform: 'qq' });
+    await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'SELF_ID', text: '广告', msgId: 'm3', platform: 'qq' });
+    await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'U_MEMBER', text: '广告', msgId: 'm4', platform: 'qq', fromBot: true });
+    await fire217({ scope: 'c2c', groupId: '', peerId: 'U_MEMBER', senderId: 'U_MEMBER', text: '广告', msgId: 'm5', platform: 'qq' });
+    staticIsOwner217 = true;
+    await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'U_OWNER', text: '广告', msgId: 'm6', platform: 'qq' });
+    staticIsOwner217 = false;
+    if (recall217.length !== 1) problems217.push('命令/机器人/回声/私聊/主人消息被误撤回：' + recall217.length);
+    // 每分钟每群最多 10 条：G_BW 已有 1 条，再发 12 条只应再撤回 9 条
+    for (let i = 0; i < 12; i += 1) await fire217({ scope: 'group', groupId: 'G_BW', senderId: 'U_MEMBER', text: '广告刷屏', msgId: 'r' + i, platform: 'qq' });
+    if (recall217.length !== 10) problems217.push('每分钟撤回上限没生效（应为 10）：' + recall217.length);
+    const del217 = String(await cmd217.run({ ...p217, args: '删除 广告' }));
+    if (!/已删除违禁词/.test(del217)) problems217.push('删除命令不对：' + del217);
+    const listAfter217 = String(await cmd217.run(p217));
+    if (!/还没有违禁词/.test(listAfter217)) problems217.push('删除后列表仍显示');
+    try { rm217(ws217, { recursive: true, force: true }); } catch {}
+    if (problems217.length === 0) pass('badword', '群违禁词：归一化/解析/匹配/增删查/自动撤回（跳过命令主人自己私聊）/每分钟上限 断言通过');
+    else fail('badword', problems217.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('badword', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 218. 入站事件带上平台与机器人标记：QQ 与多平台事件都标 fromBot，处理方跳过机器人回声 ── */
+{
+  try {
+    const { join: j218 } = await import('node:path');
+    const problems218 = [];
+    const mw218 = readFileSync(j218(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    const emitAt218 = mw218.indexOf("base.bus.emit('message'");
+    const emitBlock218 = emitAt218 >= 0 ? mw218.slice(emitAt218, emitAt218 + 900) : '';
+    if (!/platform: 'qq'/.test(emitBlock218)) problems218.push('QQ message 事件没有 platform 字段');
+    if (!/fromBot: authorIsBot\(msg\)/.test(emitBlock218)) problems218.push('QQ message 事件没有 fromBot 标记（机器人回声会被累计/误触发）');
+    const rt218 = readFileSync(j218(ROOT, 'lib/platform/runtime.js'), 'utf8');
+    const rtEmitAt = rt218.indexOf("bio.bus.emit('message'");
+    const rtBlock = rtEmitAt >= 0 ? rt218.slice(rtEmitAt, rtEmitAt + 900) : '';
+    if (!/fromBot:\s*bnn\.isBot === true/.test(rtBlock)) problems218.push('平台 message 事件没有 fromBot 标记');
+    if (!/platform,\s*scope/.test(rtBlock)) problems218.push('平台 message 事件没有 platform 字段');
+    const mr218 = readFileSync(j218(ROOT, 'modules/mem-pack/engines/mem-relation/index.mjs'), 'utf8');
+    if (!/payload\?\.fromBot === true/.test(mr218)) problems218.push('互动累计没跳过机器人消息');
+    const kw218 = readFileSync(j218(ROOT, 'modules/misc-pack/engines/misc-keyword/index.mjs'), 'utf8');
+    if (!/payload\.fromBot === true/.test(kw218)) problems218.push('关键词回复没跳过机器人回声');
+    const bw218 = readFileSync(j218(ROOT, 'modules/misc-pack/engines/misc-badword/index.mjs'), 'utf8');
+    if (!/payload\.fromBot === true/.test(bw218)) problems218.push('违禁词没跳过机器人回声');
+    if (problems218.length === 0) pass('inbound-bot-flag', 'QQ/多平台 message 事件带 platform + fromBot；互动/关键词/违禁词跳过机器人回声 断言通过');
+    else fail('inbound-bot-flag', problems218.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('inbound-bot-flag', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
   }
 }
 /* ── 输出 ── */

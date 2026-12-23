@@ -17,6 +17,9 @@ import engine4 from './engines/play-rps/index.mjs';
 import engine5 from './engines/play-pairing/index.mjs';
 import engine6 from './engines/play-hub/index.mjs';
 import engine7 from './engines/play-calendar/index.mjs';
+import engine8 from './engines/play-redpacket/index.mjs';
+import engine9 from './engines/play-chest/index.mjs';
+import engine10 from './engines/play-give/index.mjs';
 
 export const meta = {
   id: 'play-pack',
@@ -40,6 +43,9 @@ export default {
       ['play-pairing', engine5],
       ['play-hub', engine6],
       ['play-calendar', engine7],
+      ['play-redpacket', engine8],
+      ['play-chest', engine9],
+      ['play-give', engine10],
     ];
     for (const [legacyId, engine] of engines) {
       // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，

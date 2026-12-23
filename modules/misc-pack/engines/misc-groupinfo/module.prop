@@ -1,0 +1,7 @@
+id=misc-groupinfo
+name=群信息
+version=1.0.0
+apiVersion=1
+description=查看本群信息与成员资料：群名、成员数、机器人身份；/成员 按昵称或 openid 查成员（只读）
+author=Bnnforce
+builtin=true

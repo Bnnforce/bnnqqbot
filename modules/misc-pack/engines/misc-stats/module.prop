@@ -1,0 +1,7 @@
+id=misc-stats
+name=群统计
+version=1.0.0
+apiVersion=1
+description=本群数据概览：成员数、近 7 天消息/发言人数、发言榜与积分榜前三
+author=Bnnforce
+builtin=true

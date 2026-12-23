@@ -1,0 +1,7 @@
+id=play-give
+name=群内赠送
+version=1.0.0
+apiVersion=1
+description=群内把积分赠送给群友（按昵称或 openid），每日赠送上限 500
+author=Bnnforce
+builtin=true

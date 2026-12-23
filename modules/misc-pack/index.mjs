@@ -16,6 +16,12 @@ import engine3 from './engines/misc-social/index.mjs';
 import engine4 from './engines/misc-work/index.mjs';
 import engine5 from './engines/misc-kb/index.mjs';
 import engine6 from './engines/misc-media/index.mjs';
+import engine7 from './engines/misc-activity/index.mjs';
+import engine8 from './engines/misc-keyword/index.mjs';
+import engine9 from './engines/misc-stats/index.mjs';
+import engine10 from './engines/misc-groupinfo/index.mjs';
+import engine11 from './engines/misc-admin/index.mjs';
+import engine12 from './engines/misc-badword/index.mjs';
 
 export const meta = {
   id: 'misc-pack',
@@ -38,6 +44,12 @@ export default {
       ['misc-work', engine4],
       ['misc-kb', engine5],
       ['misc-media', engine6],
+      ['misc-activity', engine7],
+      ['misc-keyword', engine8],
+      ['misc-stats', engine9],
+      ['misc-groupinfo', engine10],
+      ['misc-admin', engine11],
+      ['misc-badword', engine12],
     ];
     for (const [legacyId, engine] of engines) {
       // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，

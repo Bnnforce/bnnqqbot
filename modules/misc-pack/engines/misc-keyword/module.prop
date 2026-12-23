@@ -1,0 +1,7 @@
+id=misc-keyword
+name=关键词回复
+version=1.0.0
+apiVersion=1
+description=群关键词自动回复：精确匹配关键词，自动回一句（主人可增删）
+author=Bnnforce
+builtin=true

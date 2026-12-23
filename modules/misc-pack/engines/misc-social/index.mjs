@@ -185,7 +185,7 @@ export default {
     /* ── 提醒 ── */
     ctx.command({
       name: ['提醒', 'remind'],
-      description: '定时提醒：/提醒 10分钟后 喝水；/提醒 18:30 开会；/提醒 列表；/提醒 清空',
+      description: '定时提醒：/提醒 10分钟后 喝水；/提醒 18:30 开会；/提醒 列表；/提醒 删除 序号（自己的提醒）；/提醒 清空',
       async run(p) {
         const err = needGroup(p); if (err) return err;
         const gk = gkOf(p); const raw = String(p.args || '').trim();
@@ -193,12 +193,31 @@ export default {
           const list = (load()[gk]?.reminders || []).filter((r) => !r.done);
           if (!list.length) return '本群没有待触发的提醒。';
           const lines = list.map((r, i) => (i + 1) + '. ' + new Date(r.at).toLocaleString('zh-CN', { hour12: false }) + ' — ' + r.text);
-          return ['⏰ **群提醒**', ''].concat(lines).concat(['', '/提醒 清空 可删除全部']).join('\n');
+          return ['⏰ **群提醒**', ''].concat(lines).concat(['', '/提醒 删除 序号（删自己设的） · /提醒 清空 可删除全部']).join('\n');
         }
         if (raw === '清空' || raw === 'clear') {
           let n = 0;
           await mutate((next) => { const g = next[gk]; if (!g || !Array.isArray(g.reminders)) return undefined; n = g.reminders.length; g.reminders = []; return next; });
           return '已清空 ' + n + ' 条提醒。';
+        }
+        // /提醒 删除 <列表序号>：只能删自己设的（主人可删任何人的）
+        const delM = /^(?:删除|删|取消|del)\s+(\d+)$/i.exec(raw);
+        if (delM) {
+          const idx = Number(delM[1]);
+          const all = load()[gk]?.reminders || [];
+          const alive = all.filter((r) => !r.done);
+          const target = alive[idx - 1];
+          if (!target) return '没有第 ' + idx + ' 条提醒，先用 /提醒 列表 看看（序号以未触发列表为准）。';
+          const sid = String(p.senderId || '');
+          const can = (() => { try { return target.by === sid || ctx.base.canManage(sid, String(p.platform || '')) === true; } catch { return false; } })();
+          if (!can) return '只能删自己设的提醒（主人可删任何人的）。';
+          await mutate((next) => {
+            const g = next[gk];
+            if (!g || !Array.isArray(g.reminders)) return undefined;
+            g.reminders = g.reminders.filter((r) => r.id !== target.id);
+            return next;
+          });
+          return '🗑️ 已删除提醒：' + target.text;
         }
         const sp = raw.indexOf(' ');
         if (sp <= 0) return '格式：/提醒 10分钟后 喝水  或  /提醒 18:30 开会';
@@ -206,7 +225,7 @@ export default {
         const at = parseRemindTime(whenText, nowMs());
         if (!at) return '时间格式不认识：支持「10分钟后」「2小时后」「18:30」「明天 09:00」。';
         if (!text) return '提醒内容不能为空。';
-        const item = { id: 'r' + Date.now().toString(36), at, text, by: String(p.senderId || ''), done: false, atCreated: nowMs() };
+        const item = { id: 'r' + Date.now().toString(36), at, text, by: String(p.senderId || ''), platform: String(p.platform || p.replyTarget?.platform || ''), done: false, atCreated: nowMs() };
         await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.reminders = (Array.isArray(g.reminders) ? g.reminders : []).concat([item]).slice(-100); return next; });
         return '⏰ 已设提醒：' + new Date(at).toLocaleString('zh-CN', { hour12: false }) + ' — ' + text;
       },
@@ -224,7 +243,7 @@ export default {
           for (const r of due) {
             let sent = false;
             try {
-              const res = await ctx.base.sendProactive({ scope: 'group', targetId: gk, text: '⏰ 提醒：' + r.text, tag: 'social-reminder' });
+              const res = await ctx.base.sendProactive({ scope: 'group', targetId: gk, text: '⏰ 提醒：' + r.text, tag: 'social-reminder', platform: String(r.platform || '') });
               sent = Boolean(res && res.ok);
             } catch { sent = false; }
             if (!sent) {
@@ -281,27 +300,61 @@ export default {
     /* ── 警告 ── */
     ctx.command({
       name: ['警告', 'warn'],
-      description: '警告成员（仅主人）：/警告 <成员openid> [原因]',
+      description: '警告成员（仅主人）：/警告 @成员 [原因] 或 /警告 昵称/openid [原因]；累计 3 次自动禁言 10 分钟',
       ownerOnly: true,
       async run(p) {
         const err = needGroup(p); if (err) return err;
+        const gk = gkOf(p);
         const raw = String(p.args || '').trim();
-        const sp = raw.indexOf(' ');
-        const target = (sp > 0 ? raw.slice(0, sp) : raw).replace(/^<@!?|>$/g, '').trim().slice(0, 64);
-        const reason = sp > 0 ? raw.slice(sp + 1).trim().slice(0, 80) : '';
-        if (!target) return '格式：/警告 <成员openid> [原因]';
-        const gk = gkOf(p); let count = 0; let muted = false;
+        let members = {};
+        try {
+          const t = ctx.base.kinds?.members?.readMembers ? ctx.base.kinds.members.readMembers(ctx.base.deps, gk) : null;
+          members = t && t.members && typeof t.members === 'object' ? t.members : {};
+        } catch { members = {}; }
+        let target = '';
+        let reason = '';
+        // ① @成员：参数里剩下的是原因（命令参数里的 @ 标记已被中间件去掉）
+        const mentions = Array.isArray(p.message?.mentions) ? p.message.mentions : [];
+        for (const m of mentions) {
+          if (!m || m.is_you === true) continue;
+          const id = String(m.member_openid ?? m.openid ?? m.id ?? m.user_id ?? '').trim();
+          if (id) { target = id; break; }
+        }
+        if (target) {
+          reason = raw.slice(0, 80);
+        } else {
+          const sp = raw.indexOf(' ');
+          const t0 = (sp > 0 ? raw.slice(0, sp) : raw).replace(/^<@!?|>$/g, '').trim().slice(0, 64);
+          reason = sp > 0 ? raw.slice(sp + 1).trim().slice(0, 80) : '';
+          if (!t0) return '格式：/警告 @成员 [原因] 或 /警告 昵称/openid [原因]';
+          const isId = /^\d{5,}$/.test(t0) || /^[0-9A-Fa-f]{16,}$/.test(t0);
+          if (members[t0] && members[t0].left !== true) target = t0;
+          else if (isId) target = t0;
+          else {
+            const wanted = t0.toLowerCase();
+            const hits = Object.entries(members).filter(([, v]) => v && v.left !== true && String(v.name ?? '').trim().toLowerCase() === wanted);
+            if (hits.length === 1) target = hits[0][0];
+            else if (hits.length > 1) return '群里有多位叫「' + t0 + '」的，请改用 @TA 或 openid。';
+            else return '本群找不到「' + t0 + '」（可用 @、昵称或 openid）。';
+          }
+        }
+        if (!target) return '格式：/警告 @成员 [原因] 或 /警告 昵称/openid [原因]';
+        const label = String(members[target]?.name || '').trim() || String(target).slice(-8);
+        let count = 0; let muted = false;
         await mutate((next) => { const g = next[gk] || (next[gk] = {}); const w = g.warnings || (g.warnings = {}); count = (Number(w[target]?.count) || 0) + 1; w[target] = { count, at: nowMs(), reason }; return next; });
         if (count >= 3) {
           try {
-            const api = ctx.base.qqApi;
+            // 平台门面：QQ 官方 → muteMembers；OneBot → set_group_ban
+            let api = null;
+            try { api = typeof ctx.base.apiForPlatform === 'function' ? ctx.base.apiForPlatform(String(p.platform || '')) : null; } catch { api = null; }
+            if (!api || typeof api.muteMembers !== 'function') api = ctx.base.qqApi;
             if (api && typeof api.muteMembers === 'function') {
               const r = await api.muteMembers({ groupOpenid: gk, members: [{ openid: target, op: 'add', expireAt: nowMs() + 10 * 60_000 }] });
               muted = Boolean(r && r.ok !== false && !r.error);
             }
           } catch { muted = false; }
         }
-        return '⚠️ 已警告 ' + target + '（第 ' + count + ' 次' + (reason ? '：' + reason : '') + '）' + (count >= 3 ? (muted ? '，已禁言 10 分钟。' : '，已达 3 次；禁言请管理员手动执行。') : '；累计 3 次自动禁言。');
+        return '⚠️ 已警告 ' + label + '（第 ' + count + ' 次' + (reason ? '：' + reason : '') + '）' + (count >= 3 ? (muted ? '，已禁言 10 分钟。' : '，已达 3 次；禁言请管理员手动执行。') : '；累计 3 次自动禁言。');
       },
     });
 

@@ -1,0 +1,7 @@
+id=play-chest
+name=每日宝箱
+version=1.0.0
+apiVersion=1
+description=每天开一次宝箱，随机领 5-20 积分
+author=Bnnforce
+builtin=true

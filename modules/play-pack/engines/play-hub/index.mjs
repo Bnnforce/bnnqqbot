@@ -22,6 +22,9 @@ const GAMES = [
   { text: '/掷骰', desc: '2d6 / d20，一次 +1' },
   { text: '/结缘', desc: '抽一个群友，看有没有缘分' },
   { text: '/抽卡', desc: '花 30 分抽一次' },
+  { text: '/红包', desc: '发拼手气红包，/抢 抢红包' },
+  { text: '/宝箱', desc: '每天开一次，随机领积分' },
+  { text: '/赠送', desc: '把积分送给群友（/赠送 昵称 分数）' },
   { text: '/排行榜', desc: '本群积分排名' },
   { text: '/积分', desc: '看自己的余额' },
   { text: '/来张图', desc: '随机一张图' },
@@ -120,14 +123,26 @@ export default {
       description: '本群积分排行',
       async run(c) {
         const uid = String(c?.senderId ?? '');
+        const gk = String(c?.groupId || '').trim();
+        const inGroup = c?.scope === 'group' && gk && gk !== 'global';
+        // 本群排行榜：只统计本群成员（来自成员台账），不再把别的群/私聊的人混进来
+        let members = null;
+        if (inGroup) {
+          try {
+            const ledger = ctx.base.kinds.members.readMembers(ctx.base.deps, gk);
+            const keys = Object.keys(ledger && ledger.members && typeof ledger.members === 'object' ? ledger.members : {});
+            if (keys.length > 0) members = keys;
+          } catch { /* 台账读不到就退回全部 */ }
+        }
+        if (inGroup && !members) return '本群还没有人上榜，发 /签到 开个头。';
         let list = [];
         try {
           const store = P.createPointsStore({ dataRoot: pointsDir() });
-          list = P.top(store, { limit: 10 }) || [];
+          list = P.top(store, { limit: 10, ...(members ? { members } : {}) }) || [];
         } catch (error) {
           return '读排行榜失败：' + (error instanceof Error ? error.message : String(error));
         }
-        if (list.length === 0) return '还没有人玩过，发 /签到 开个头。';
+        if (list.length === 0) return inGroup ? '本群还没有人上榜，发 /签到 开个头。' : '还没有人玩过，发 /签到 开个头。';
         const lines = list.map((x, i) => {
           const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '.';
           const name = String(x.name || String(x.openid || '').slice(0, 8));
@@ -137,7 +152,7 @@ export default {
         const sent = await ctx.base.play.sendCard(c, {
           title: '🏆 积分排行榜',
           body: lines.join('\n'),
-          footer: '本群前 10 名；发 /签到 就能上榜。',
+          footer: inGroup ? '本群前 10 名（来自成员台账）；发 /签到 就能上榜。' : '前 10 名；发 /签到 就能上榜。',
           buttons: [
             { text: '看我的', action: 'cmd:/积分', style: 1 },
             { text: '去签到', action: 'cmd:/签到', style: 1 },

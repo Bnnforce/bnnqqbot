@@ -1,0 +1,7 @@
+id=play-redpacket
+name=群红包
+version=1.0.0
+apiVersion=1
+description=群内发红包：随机拼手气抢包，过期退回余额
+author=Bnnforce
+builtin=true
