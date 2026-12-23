@@ -14,6 +14,11 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setDefaultResultOrder } from 'node:dns';
+
+// 本机网络下 Node 默认（IPv6 优先）连 uploads.github.com 会 ConnectTimeout，而 curl 正常；
+// 发布附件上传统一走 IPv4，避免假性网络失败。
+setDefaultResultOrder('ipv4first');
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -71,19 +76,28 @@ async function uploadAsset(releaseId, version) {
   const tgz = join(DIST, 'dsh-bnnqqbot-' + version + '.tgz');
   if (!existsSync(tgz)) { console.log('  · 无 tgz，跳过附件'); return; }
   const buf = readFileSync(tgz);
-  const up = await fetch('https://uploads.github.com/repos/' + REPO + '/releases/' + releaseId +
-    '/assets?name=dsh-bnnqqbot-' + version + '.tgz', {
-    method: 'POST',
-    headers: {
-      Authorization: 'token ' + TOKEN,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/gzip',
-      'User-Agent': 'bnnqqbot-release',
-    },
-    body: buf,
-  });
-  if (up.status === 201) console.log('  ✓ 附件', version + '.tgz', (buf.length / 1024).toFixed(0) + 'KB');
-  else console.log('  ✗ 附件上传失败', up.status, (await up.text()).slice(0, 120));
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const up = await fetch('https://uploads.github.com/repos/' + REPO + '/releases/' + releaseId +
+        '/assets?name=dsh-bnnqqbot-' + version + '.tgz', {
+        method: 'POST',
+        headers: {
+          Authorization: 'token ' + TOKEN,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/gzip',
+          'User-Agent': 'bnnqqbot-release',
+        },
+        body: buf,
+      });
+      if (up.status === 201) { console.log('  ✓ 附件', version + '.tgz', (buf.length / 1024).toFixed(0) + 'KB'); return; }
+      lastError = new Error('附件上传失败 ' + up.status + ' ' + (await up.text()).slice(0, 120));
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1500));
+  }
+  throw lastError || new Error('附件上传失败');
 }
 
 async function releaseVersion(version) {

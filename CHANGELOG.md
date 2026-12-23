@@ -1,3 +1,28 @@
+### 3.10.0 — OneBot11 专精：官方 v11 全能力 + 完整配置 + 接入引导
+
+OneBot11 从「能收文本、能发文本」升级为按官方 v11 规范完整接入：消息段、事件、API、鉴权、心跳重连、配置与面板引导一次补齐。
+
+**适配器（`lib/platform/adapters/onebot11.js`）**
+- 鉴权：access_token 走官方 query 参数；误填单向上报端点（`/api`、`/event`）自动归一为合并端点 `/`；诊断/日志只记脱敏地址。
+- 消息段：数组与 CQ 码字符串两种格式都解析；text/face/image/record/video/file/at/reply/forward 等段归类；图片/语音/视频/文件生成统一附件（content_type/filename/url）。
+- 事件：message、message_sent（忽略回声）、notice（成员增减、管理变动、撤回、戳一戳、红包运气王、荣誉、群文件）、request（加好友/加群）、meta_event（心跳、生命周期）全部接入。
+- API：公开 38 个 + 常用扩展 16 个统一 `call(action, params)` 与便捷方法（发送/撤回/取消息/群信息/群成员/好友/陌生人/禁言/踢人/管理员/名片/群名/退群/头衔/审批/合并转发/群文件/图片语音取源/状态版本/重启清理）。
+- 稳定性：`reconnectMs` / `timeoutMs` / `heartbeatTimeoutMs` 可配置；断线立即失败在途请求并按间隔重连；心跳或长时间静默触发重连；健康信息含登录号、昵称、心跳次数、最近断开、API 调用与失败数。
+
+**运行时与工具**
+- 入站附件接统一媒体下载管线（图片/文件/视频进 agent 上下文）；被引用消息经 `get_msg` 还原进上下文；出站支持 reply 引用段与 at @段；普通群消息与被 @ 消息按 `rawEventType` 正确区分。
+- 新增平台 API 门面 `lib/platform/api.js`：`qqbot_group_info` / `qqbot_recall` / `qqbot_mute` / `qqbot_user_info` / `qqbot_bot_state` 等工具按当前平台取门面（QQ 走官方 OpenAPI，OneBot 走适配器动作）；群标题服务同样按平台取；不支持的能力返回可读原因，不假成功。
+- `admin.status.platform` 条目增加真实登录号、平台最近事件（notice/request/meta）与更完整健康数据。
+
+**配置与面板**
+- `platforms.onebot11` 新增 `reconnectMs`（默认 3000）、`timeoutMs`（15000）、`heartbeatTimeoutMs`（60000），schema / 校验 / 脱敏回显 / 配置矩阵同源。
+- OneBot 平台页新增「接入引导」：4 步说明 + OneBot 侧配置片段（实时反映地址/token/参数）、生成 48 位随机 Token、测试连接（`platform.probe`，返回登录 QQ 号/昵称/版本/在线状态）。
+- 诊断页补登录号、昵称、心跳次数与最近心跳、API 调用/失败、最近断开、最近平台事件、原始健康数据；概览与配置页完整呈现运行参数。
+
+**验证与文档**
+- 新增 check 200（`onebot11-special`）：CQ 码/消息段/事件归类/出站段/合并端点/token 脱敏/API 清单/配置三层同源/运行时 @ 与附件/replyMeta 透传/平台门面/面板引导与 RPC 共 50+ 断言。
+- check 200/200 通过；README 新增 OneBot 接入章节；部署形态与项目状态同步；面板错误码（34 个）与配置矩阵重生成。
+
 ### 3.9.0 — 面板信息架构重做：一级大模块首页 + 平台工作区 + 总览平台接入
 
 面板从「顶部四个小页签 + 子页签」改为「首页大模块卡片 → 模块二级 tab → 平台三级 tab」，平台成为与功能/管理并列的一级大模块。

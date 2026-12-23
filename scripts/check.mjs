@@ -9698,6 +9698,160 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('platform-parallel', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
+/* ── 200. OneBot11 专精：官方 v11 事件/消息段/API、完整配置、运行时接线、平台门面、面板引导 ── */
+{
+  try {
+    const problems200 = [];
+    const ob200 = await import(join(ROOT, 'lib/platform/adapters/onebot11.js'));
+    const contract200 = await import(join(ROOT, 'lib/platform/contract.js'));
+    const settings200 = await import(join(ROOT, 'lib/platform/settings.js'));
+    const runtime200 = await import(join(ROOT, 'lib/platform/runtime.js'));
+    const facade200 = await import(join(ROOT, 'lib/platform/api.js'));
+
+    // ① CQ 码字符串解析 + 转义还原
+    const cq = ob200.parseCQString('[CQ:at,qq=999] hi&#91;x&#93; &amp; [CQ:image,file=a.jpg,url=https://x/a.jpg]');
+    if (cq[0].type !== 'at' || cq[0].data.qq !== '999') problems200.push('CQ at 段解析错误');
+    if (!cq.some((s) => s.type === 'text' && s.data.text.includes('[x] &'))) problems200.push('CQ 转义还原错误：' + JSON.stringify(cq.map((s) => s.data)));
+    if (!cq.some((s) => s.type === 'image' && s.data.url === 'https://x/a.jpg')) problems200.push('CQ image 段解析错误');
+    const plainSeg = ob200.parseCQString('普通文本');
+    if (plainSeg.length !== 1 || plainSeg[0].type !== 'text') problems200.push('无 CQ 码字符串应返回单个 text 段');
+
+    // ② 消息事件归一化：数组/CQ 字符串、@ 自己、引用、富媒体附件
+    const mGroup = ob200.onebotEventToMessage({
+      post_type: 'message', message_type: 'group', group_id: 10001, user_id: 10002, self_id: 999, message_id: 42, time: 1700000000,
+      sender: { user_id: 10002, nickname: 'A' },
+      message: [{ type: 'at', data: { qq: '999' } }, { type: 'text', data: { text: ' 图' } }, { type: 'reply', data: { id: '77' } }, { type: 'image', data: { url: 'https://x/a.png' } }, { type: 'record', data: { file: 'a.amr', url: 'https://x/a.amr' } }],
+    });
+    if (!mGroup || mGroup.content !== ' 图' || mGroup.replyTo !== '77') problems200.push('OneBot 群消息归一化错误');
+    if (!mGroup.parts.includes('mention') || !mGroup.parts.includes('reply') || !mGroup.parts.includes('image') || !mGroup.parts.includes('voice')) problems200.push('消息段 parts 归类不全：' + JSON.stringify(mGroup.parts));
+    if (!Array.isArray(mGroup.attachments) || mGroup.attachments.length !== 2) problems200.push('富媒体附件没带出来：' + JSON.stringify(mGroup.attachments));
+    if (String(mGroup.attachments[0].content_type) !== 'image/png' || String(mGroup.attachments[1].content_type) !== 'audio/amr') problems200.push('附件 content_type 推断错误');
+    const mCq = ob200.onebotEventToMessage({
+      post_type: 'message', message_type: 'private', user_id: 10002, self_id: 999, message_id: 43, time: 1700000000,
+      sender: { user_id: 10002, nickname: 'B' }, message: '你好[CQ:face,id=1]',
+    });
+    if (!mCq || mCq.content !== '你好' || !mCq.parts.includes('face') || mCq.scope !== 'private') problems200.push('CQ 字符串消息归一化错误');
+    if (ob200.onebotEventToMessage({ post_type: 'meta_event', meta_event_type: 'heartbeat' })) problems200.push('meta_event 被当成消息');
+    if (ob200.onebotEventToMessage({ post_type: 'message_sent', message_type: 'group' })) problems200.push('message_sent（自己发的）被当成用户消息');
+
+    // ③ 非消息事件：notice / request / meta
+    const n1 = ob200.onebotNonMessageEvent({ post_type: 'notice', notice_type: 'group_recall', group_id: 1, user_id: 2, operator_id: 3, message_id: 9 });
+    if (!n1 || n1.kind !== 'notice' || n1.noticeType !== 'group_recall' || n1.groupId !== '1') problems200.push('notice 事件归类错误');
+    const q1 = ob200.onebotNonMessageEvent({ post_type: 'request', request_type: 'group', sub_type: 'add', group_id: 1, user_id: 2, comment: '申请', flag: 'F' });
+    if (!q1 || q1.kind !== 'request' || q1.flag !== 'F' || q1.comment !== '申请') problems200.push('request 事件归类错误');
+    const meta1 = ob200.onebotNonMessageEvent({ post_type: 'meta_event', meta_event_type: 'lifecycle', sub_type: 'connect' });
+    if (!meta1 || meta1.kind !== 'meta' || meta1.metaType !== 'lifecycle' || meta1.subType !== 'connect') problems200.push('meta 事件归类错误');
+
+    // ④ 出站段：reply + at + 文本，官方 send_msg 载荷
+    const seg = ob200.onebotComposeSegments([{ type: 'text', data: { text: 'hi' } }], { replyTo: '55', mentionId: '10002' });
+    if (seg[0].type !== 'reply' || seg[0].data.id !== 55 || seg[1].type !== 'at' || seg[1].data.qq !== '10002') problems200.push('reply/at 段顺序错误：' + JSON.stringify(seg));
+    if (String(seg[2].data.text) !== ' hi') problems200.push('@ 后文本应补空格：' + JSON.stringify(seg[2]));
+    const payload200 = ob200.onebotSendPayload({ scope: 'group', targetId: '123' }, 'hi', 'e1');
+    if (payload200.action !== 'send_msg' || payload200.params.group_id !== '123' || payload200.params.message[0].type !== 'text') problems200.push('send_msg 基础载荷错误');
+    const payloadMeta = ob200.onebotSendPayload({ scope: 'private', targetId: '456' }, 'hi', 'e2', { replyTo: '7', mentionId: '456' });
+    if (payloadMeta.params.user_id !== '456' || payloadMeta.params.message[0].type !== 'reply' || payloadMeta.params.message[1].type !== 'at') problems200.push('send_msg 私聊 reply/at 载荷错误');
+
+    // ⑤ 连接地址：合并端点归一 + access_token + 脱敏
+    if (ob200.normalizeOneBotWsUrl('ws://127.0.0.1:3001/api') !== 'ws://127.0.0.1:3001/') problems200.push('/api 未归一为合并端点');
+    if (ob200.normalizeOneBotWsUrl('ws://127.0.0.1:3001/event/') !== 'ws://127.0.0.1:3001/') problems200.push('/event 未归一为合并端点');
+    const conn = ob200.onebotConnectUrl('ws://127.0.0.1:3001', 'TOKEN200');
+    if (!conn.includes('access_token=TOKEN200')) problems200.push('连接地址没带 access_token');
+    if (!ob200.redactOneBotUrl(conn).includes('access_token=***')) problems200.push('诊断地址未脱敏');
+    if (ob200.redactOneBotUrl(conn).includes('TOKEN200')) problems200.push('脱敏后仍泄露 token');
+
+    // ⑥ 官方 API 覆盖：公开 + 扩展动作清单
+    if (!Array.isArray(ob200.ONEBOT_ACTION_NAMES) || ob200.ONEBOT_ACTION_NAMES.length < 50) problems200.push('OneBot API 动作清单不足：' + (ob200.ONEBOT_ACTION_NAMES || []).length);
+    for (const a of ['send_msg', 'delete_msg', 'get_msg', 'get_group_info', 'get_group_member_list', 'set_group_ban', 'set_group_kick', 'set_group_card', 'set_group_add_request', 'get_login_info', 'get_status', 'upload_group_file']) {
+      if (!ob200.ONEBOT_ACTION_NAMES.includes(a)) problems200.push('缺官方 API：' + a);
+    }
+    if (ob200.ONEBOT_CAPABILITIES.quote !== true || ob200.ONEBOT_CAPABILITIES.mention !== true || ob200.ONEBOT_CAPABILITIES.recall !== true || ob200.ONEBOT_CAPABILITIES.mute !== true) problems200.push('OneBot 能力声明不完整');
+
+    // ⑦ 完整配置：重连/超时/心跳配置在 settings/config/校验三层同源
+    const obCfg = settings200.resolvePlatforms({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: 'tk', selfId: '999', reconnectMs: 1200, timeoutMs: 9000, heartbeatTimeoutMs: 30000 } } }).onebot11;
+    if (obCfg.reconnectMs !== 1200 || obCfg.timeoutMs !== 9000 || obCfg.heartbeatTimeoutMs !== 30000) problems200.push('OneBot 运行参数解析错误');
+    const wire200 = settings200.platformWireConfig({ platformsManaged: true, platforms: { onebot11: { enabled: true, wsUrl: 'ws://x', token: 'tk', reconnectMs: 1200, timeoutMs: 9000, heartbeatTimeoutMs: 30000 } } });
+    if (wire200.onebot11.reconnectMs !== 1200 || wire200.onebot11.hasToken !== true || JSON.stringify(wire200).includes('"tk"')) problems200.push('OneBot 脱敏回显缺运行参数或泄露 token');
+    const cfgSrc200 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    if (!/reconnectMs: Schema\.number\(\)\.min\(500\)\.max\(60000\)/.test(cfgSrc200)) problems200.push('config schema 缺 reconnectMs 范围');
+    if (!/heartbeatTimeoutMs: Schema\.number\(\)\.min\(5000\)\.max\(600000\)/.test(cfgSrc200)) problems200.push('config schema 缺 heartbeatTimeoutMs 范围');
+    const routesSrc200 = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
+    if (!/onebot11: \['enabled', 'wsUrl', 'token', 'selfId', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', 'owners'\]/.test(routesSrc200)) problems200.push('config-routes 白名单缺 OneBot 运行参数');
+    if (!/\[\['reconnectMs', 500, 60000\], \['timeoutMs', 1000, 60000\], \['heartbeatTimeoutMs', 5000, 600000\]\]/.test(routesSrc200)) problems200.push('config-routes 缺 OneBot 运行参数范围校验');
+
+    // ⑧ 运行时接线：@/普通群消息区分、附件带入站消息、replyMeta 透传
+    const normGroup = runtime200.bnnToInboundMessage(mGroup);
+    if (normGroup.msg.rawEventType !== 'GROUP_AT_MESSAGE_CREATE') problems200.push('被 @ 的群消息 rawEventType 不对');
+    if (normGroup.msg.attachments.length !== 2) problems200.push('入站消息没带附件');
+    const plain = ob200.onebotEventToMessage({ post_type: 'message', message_type: 'group', group_id: 1, user_id: 2, self_id: 9, message_id: 5, message: [{ type: 'text', data: { text: '普通' } }] });
+    if (runtime200.bnnToInboundMessage(plain).msg.rawEventType !== 'GROUP_MESSAGE_CREATE') problems200.push('普通群消息被误标成 @ 事件');
+    const shimCalls = [];
+    const fakeAdapter200 = {
+      id: 'onebot11', label: 'Fake', capabilities: {}, replyMeta: true,
+      async start() {}, async stop() {}, health() { return { state: 'online', selfId: '999' }; },
+      async send(target, parts, meta) { shimCalls.push({ target, parts, meta }); return { ok: true }; },
+      async recall() { return { ok: true }; }, async call() { return null; },
+    };
+    const shim200 = runtime200.createPlatformBotShim({ adapter: fakeAdapter200 });
+    await shim200.send({ target: { scope: 'group', targetId: 'G', replyStyle: { shouldMention: true, mentionId: '10002' } }, content: 'hi', messageReference: { message_id: 'M1' } });
+    if (!shimCalls.length || shimCalls[0].meta.replyTo !== 'M1' || shimCalls[0].meta.mentionId !== '10002') problems200.push('bot shim 没把引用/@ 元信息透传给适配器');
+    const noMeta = runtime200.createPlatformBotShim({ adapter: { ...fakeAdapter200, replyMeta: false, send: async () => ({ ok: true }) } });
+    if (typeof noMeta.send !== 'function') problems200.push('bot shim 无 send');
+
+    // ⑨ 平台 API 门面：群信息/禁言/撤回/用户信息/不支持能力
+    const calls200 = [];
+    const mockOb200 = {
+      health() { return { selfId: '999', state: 'online' }; },
+      async call() { return null; },
+      async getGroupInfo(id) { return { group_name: 'G' + id, member_count: 5, max_member_count: 8 }; },
+      async getGroupMemberInfo(id, uid) { return { role: 'admin', user_id: uid }; },
+      async getStrangerInfo(id) { return { nickname: 'N' + id, avatar: 'https://a/x.png' }; },
+      async setGroupBan(gid, uid, duration) { calls200.push(['ban', String(gid), String(uid), Number(duration)]); return {}; },
+      async setGroupKick(gid, uid) { calls200.push(['kick', String(gid), String(uid)]); return {}; },
+      async getGroupMemberList(gid) { return [{ user_id: 1, nickname: 'a' }]; },
+      async recall(target, mid) { calls200.push(['recall', String(target.targetId), String(mid)]); return {}; },
+      async getLoginInfo() { return { user_id: '999', nickname: 'me' }; },
+    };
+    const api200 = facade200.createPlatformApi({ adapter: mockOb200, platform: 'onebot11', config: { selfId: '999' } });
+    const gi = await api200.groupInfo('123');
+    if (!gi.ok || gi.data.group_name !== 'G123' || gi.data.group_member_num !== 5) problems200.push('平台门面 groupInfo 映射错误');
+    const bs = await api200.botState('123');
+    if (!bs.ok || bs.data.member_role !== 'admin' || bs.data.admin_permissions.length !== 3) problems200.push('平台门面 botState 映射错误');
+    const ac = await api200.adminCheck('123');
+    if (!ac.known || ac.isAdmin !== true) problems200.push('平台门面 adminCheck 映射错误');
+    const ui = await api200.userInfo('456');
+    if (!ui.ok || ui.data.nickname !== 'N456') problems200.push('平台门面 userInfo 映射错误');
+    const rc = await api200.recall({ scope: 'group', targetId: 'G', messageId: 'M9' });
+    if (!rc.ok || !calls200.some((c) => c[0] === 'recall' && c[1] === 'G' && c[2] === 'M9')) problems200.push('平台门面 recall 映射错误');
+    const mm = await api200.muteMembers({ groupOpenid: 'G', members: [{ openid: 'U1', op: 'add', expireAt: Date.now() + 600000 }, { openid: 'U2', op: 'del' }] });
+    const bans = calls200.filter((c) => c[0] === 'ban');
+    if (!mm.ok || bans.length !== 2 || bans[0][3] < 540 || bans[0][3] > 660 || bans[1][3] !== 0) problems200.push('平台门面禁言时长换算错误：' + JSON.stringify(bans));
+    const unsup = await api200.menuGet();
+    if (unsup.ok !== false || !/OneBot/.test(String(unsup.error && unsup.error.hint))) problems200.push('不支持能力应返回可读原因');
+    const groupTitle = await api200.groupName('123');
+    if (groupTitle !== 'G123') problems200.push('平台门面 groupName 映射错误');
+
+    // ⑩ 面板：引导/测试连接/完整字段/诊断，RPC 注册
+    const cli200 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    for (const kw of ['接入引导（OneBot v11 正向 WebSocket）', '测试连接', "生成 Token", 'platformProbe', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', '平台事件（notice / request / meta）']) {
+      if (!cli200.includes(kw)) problems200.push('面板缺 OneBot 引导/配置：' + kw);
+    }
+    const rpc200 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    if (!/platformProbe: 'platform\.probe'/.test(rpc200)) problems200.push('RPC 缺 platform.probe');
+    const svc200 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+    if (!/BNN_METHODS\.platformProbe/.test(svc200) || !/createOneBot11Adapter\(/.test(svc200)) problems200.push('service 缺 OneBot 探活实现');
+    const rtSrc200 = readFileSync(join(ROOT, 'lib/platform/runtime.js'), 'utf8');
+    if (!/createPlatformApi/.test(rtSrc200)) problems200.push('运行时没接平台 API 门面');
+    const baseSrc200 = readFileSync(join(ROOT, 'lib/base/index.js'), 'utf8');
+    if (!/apiForPlatform:/.test(baseSrc200)) problems200.push('基础层没有 apiForPlatform');
+    const modSrc200 = readFileSync(join(ROOT, 'lib/modules/index.js'), 'utf8');
+    if (!/base\.apiForPlatform\(\)/.test(modSrc200)) problems200.push('工具 deps 没按平台取 API');
+
+    if (problems200.length === 0) pass('onebot11-special', 'OneBot v11 事件/消息段/CQ/API/配置/运行时/平台门面/面板引导断言通过');
+    else fail('onebot11-special', problems200.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('onebot11-special', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;
