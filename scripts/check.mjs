@@ -9858,6 +9858,11 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!cli200.includes(kw)) problems200.push('面板缺 OneBot 引导/配置：' + kw);
     }
     if (!/onClick: \(\) => setPreset\(p\.id\)/.test(cli200)) problems200.push('预设切换没接');
+    // 面板内联的 BNN_METHODS 必须包含探活/探测方法（少一个就会报「endpoint/method 必须是字符串」）
+    const clientMethods = (/const BNN_METHODS = \{([\s\S]*?)\n\t\t\};/.exec(cli200) || [])[1] || '';
+    if (!/platformScan: "platform\.scan"/.test(clientMethods)) problems200.push('面板 BNN_METHODS 缺 platformScan');
+    if (!/platformProbe: "platform\.probe"/.test(clientMethods)) problems200.push('面板 BNN_METHODS 缺 platformProbe');
+    if (!/插件本身不带 OneBot 实现/.test(cli200)) problems200.push('面板缺「插件不带 OneBot 实现」说明');
     const rpcScan200 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
     if (!/platformScan: 'platform\.scan'/.test(rpcScan200)) problems200.push('RPC 缺 platform.scan');
     if (!/scanOneBotLocal\(/.test(readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8'))) problems200.push('service 缺 OneBot 探测实现');

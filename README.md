@@ -41,6 +41,8 @@ DSH 设置 → **Bnn 机器人** 是一个单页控制台：首页是四个**大
 
 ### OneBot11 接入（官方 v11 正向 WebSocket）
 
+> 插件本身**不内置 OneBot 实现**：它只作为客户端去连一个已经运行的 OneBot v11 实现（推荐 NapCat；也可 LLOneBot / go-cqhttp / Lagrange，或任何符合官方 v11 的实现）。你需要先在本机或局域网把那个实现跑起来并登录 QQ。
+
 面板「平台 → OneBot11」自带**一键接入向导**，不用记端口和参数：
 
 1. 选你用的实现（NapCat / LLOneBot / go-cqhttp / Lagrange / 其它）——向导给出该实现的默认地址与「到哪里开启」。

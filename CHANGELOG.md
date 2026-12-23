@@ -1,3 +1,8 @@
+### 3.11.1 — 修一键接入向导的探测按钮（BNN_METHODS 缺 platform.scan）
+
+- 面板内联的 `BNN_METHODS` 漏了 `platformScan`，点「自动探测本机 OneBot」会报「rpcCall(endpoint, method, payload) 的 endpoint/method 必须是字符串」；补齐常量并加自检守卫（以后少一个直接 fail）。
+- 向导补充说明：**插件不内置 OneBot 实现**，只作为客户端连接 NapCat / LLOneBot / go-cqhttp / Lagrange 等已经运行的 v11 实现。
+
 ### 3.11.0 — OneBot11 一键接入向导：实现预设 + 自动探测 + 高级折叠
 
 - 面板 OneBot 页改为向导：选择 NapCat / LLOneBot / go-cqhttp / Lagrange / 其它 → 「一键接入并保存」自动填该实现默认地址、生成 48 位随机 token、启用平台；token 单独高亮展示，供粘贴到 OneBot 侧 access_token；「只要 Token」可单独生成；「测试连接」验证。
