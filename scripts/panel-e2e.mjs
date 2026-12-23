@@ -64,6 +64,13 @@ if (st.body?.result?.ok === true) {
   const cfgStr = JSON.stringify(cg.body?.result?.value || {});
   const pfCfg = cfgVal.platforms || {};
   check('config.get 暴露四平台配置且不回显凭据', ['qq', 'onebot11', 'telegram', 'satori'].every((id) => id in pfCfg) && /hasToken|hasSecret/.test(cfgStr) && !/"(token|botToken|appSecret)":"[^"]{6,}"/.test(cfgStr), Object.keys(pfCfg).join(','));
+  // 平台探活 RPC：用不支持的平台 id 触发参数校验，不发起任何网络连接
+  // 旧引擎（运行中插件 ≠ 仓库版本）没有这个 RPC，重启前跳过，避免把"没重启"误报成失败
+  if (staleEngine) quiet('skip: 平台探活 RPC 断言（运行中插件 v' + runningVer + ' ≠ 仓库 v' + repoPkg.version + '，重启后验证）');
+  else {
+    const probe = await call('platform.probe', { id: 'telegram' });
+    check('平台探活 RPC 已注册（参数校验明确）', probe.status === 200 && probe.body?.result?.ok === false && /bad-param/.test(String(probe.body?.result?.error?.code || '')), String(probe.body?.result?.error?.code || 'no-error'));
+  }
 }
 const ov = await call('paths.overview');
 check('paths.overview 可用', ov.body?.result?.ok === true && Array.isArray(ov.body.result.value.rows), 'rows=' + (ov.body?.result?.value?.rows?.length ?? '?'));
