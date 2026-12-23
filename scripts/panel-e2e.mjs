@@ -70,6 +70,9 @@ if (st.body?.result?.ok === true) {
   else {
     const probe = await call('platform.probe', { id: 'telegram' });
     check('平台探活 RPC 已注册（参数校验明确）', probe.status === 200 && probe.body?.result?.ok === false && /bad-param/.test(String(probe.body?.result?.error?.code || '')), String(probe.body?.result?.error?.code || 'no-error'));
+    const scan = await call('platform.scan', {});
+    const scanRows = Array.isArray(scan.body?.result?.value?.results) ? scan.body.result.value.results : [];
+    check('本机 OneBot 探测 RPC 可用', scan.status === 200 && scan.body?.result?.ok === true && scanRows.length >= 4 && scanRows.every((r) => typeof r.url === 'string' && !/access_token/.test(r.url)), 'rows=' + scanRows.length);
   }
 }
 const ov = await call('paths.overview');

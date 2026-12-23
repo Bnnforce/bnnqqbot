@@ -1,3 +1,10 @@
+### 3.11.0 — OneBot11 一键接入向导：实现预设 + 自动探测 + 高级折叠
+
+- 面板 OneBot 页改为向导：选择 NapCat / LLOneBot / go-cqhttp / Lagrange / 其它 → 「一键接入并保存」自动填该实现默认地址、生成 48 位随机 token、启用平台；token 单独高亮展示，供粘贴到 OneBot 侧 access_token；「只要 Token」可单独生成；「测试连接」验证。
+- 新增 `platform.scan`（`lib/platform/scan.js`）：只扫 `127.0.0.1` 固定常见端口（3001 / 6700 / 6701 / 8080 / 8081 / 3000 / 18080 / 2536），连上后发 `get_login_info` 按 OneBot 信封识别，返回地址 / QQ / 昵称或不可用原因；不接用户输入的 host（避免 SSRF），结果不包含 token。
+- 配置页降门槛：地址 / token 标注「一般不用改」，selfId 与重连 / 超时 / 心跳收进「高级参数（多数人不用动）」折叠；保留 OneBot 侧配置片段。
+- check 200 增加：探测端口清单、识别 OneBot、探测结果不泄露 token、向导关键词与预设切换、platform.scan RPC 注册。
+
 ### 3.10.1 — OneBot11 兼容性小修：可选参数按需发送 + 探活覆盖
 
 - OneBot 群信息/群成员/陌生人信息查询的 `no_cache` 可选参数改为仅在需要时发送：严格实现的 OneBot 版本可能把未知参数当非法参数（1404），普通查询不需要这个字段。

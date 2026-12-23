@@ -9830,11 +9830,37 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const groupTitle = await api200.groupName('123');
     if (groupTitle !== 'G123') problems200.push('平台门面 groupName 映射错误');
 
-    // ⑩ 面板：引导/测试连接/完整字段/诊断，RPC 注册
+    // ⑩ 一键接入向导：本机端口探测（只扫 127.0.0.1 固定端口，识别 OneBot 信封）
+    const scan200 = await import(join(ROOT, 'lib/platform/scan.js'));
+    if (!Array.isArray(scan200.ONEBOT_SCAN_PORTS) || !scan200.ONEBOT_SCAN_PORTS.includes(3001) || !scan200.ONEBOT_SCAN_PORTS.includes(6700) || !scan200.ONEBOT_SCAN_PORTS.includes(8080)) problems200.push('探测端口清单缺常见端口');
+    class FakeScanWS {
+      constructor(url) {
+        this.url = url; this.listeners = {};
+        setTimeout(() => { this.fire('open', {}); }, 0);
+        this.onclose = null;
+      }
+      addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
+      fire(name, ev) { for (const fn of this.listeners[name] || []) fn(ev); }
+      send(data) {
+        const req = JSON.parse(data);
+        setTimeout(() => this.fire('message', { data: JSON.stringify({ status: 'ok', retcode: 0, data: { user_id: 999, nickname: 'OB' }, echo: req.echo }) }), 0);
+      }
+      close() { this.fire('close', { code: 1000 }); }
+    }
+    const scanRes = await scan200.scanOneBotLocal({ token: 'SCANTOKEN', wsImpl: FakeScanWS, ports: [3001], timeoutMs: 2000 });
+    if (!scanRes[0] || scanRes[0].ok !== true || scanRes[0].login.userId !== '999' || scanRes[0].login.nickname !== 'OB') problems200.push('本机探测没识别出 OneBot：' + JSON.stringify(scanRes[0]));
+    if (!scanRes[0].url.startsWith('ws://127.0.0.1:3001/')) problems200.push('探测只允许本机固定端口：' + scanRes[0].url);
+    if (JSON.stringify(scanRes).includes('SCANTOKEN')) problems200.push('探测结果泄露 token');
+
+    // ⑪ 面板：一键接入向导/测试连接/高级折叠/诊断，RPC 注册
     const cli200 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
-    for (const kw of ['接入引导（OneBot v11 正向 WebSocket）', '测试连接', "生成 Token", 'platformProbe', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', '平台事件（notice / request / meta）']) {
+    for (const kw of ['一键接入向导', '一键接入并保存', '自动探测本机 OneBot', '只要 Token', 'OB_PRESETS', 'platformScan', 'platformProbe', '测试连接', 'reconnectMs', 'timeoutMs', 'heartbeatTimeoutMs', '平台事件（notice / request / meta）', '高级参数（多数人不用动）']) {
       if (!cli200.includes(kw)) problems200.push('面板缺 OneBot 引导/配置：' + kw);
     }
+    if (!/onClick: \(\) => setPreset\(p\.id\)/.test(cli200)) problems200.push('预设切换没接');
+    const rpcScan200 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    if (!/platformScan: 'platform\.scan'/.test(rpcScan200)) problems200.push('RPC 缺 platform.scan');
+    if (!/scanOneBotLocal\(/.test(readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8'))) problems200.push('service 缺 OneBot 探测实现');
     const rpc200 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
     if (!/platformProbe: 'platform\.probe'/.test(rpc200)) problems200.push('RPC 缺 platform.probe');
     const svc200 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
