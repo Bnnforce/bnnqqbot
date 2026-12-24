@@ -24,6 +24,8 @@ export interface ConfigRpcOptions {
     modelOptions?: ModelOptionsProvider;
     /** 配置写入处理（默认：最小合并写入 profile patch） */
     onUpdateConfig?: (config: Record<string, unknown>) => boolean;
+    /** 配置保存成功后的动作（自动重载插件）；返回 { ok, entryId?, error? } */
+    onAfterSave?: (config: Record<string, unknown>) => unknown;
 }
 /**
  * 创建配置端点的方法处理器（bootstrap / setup 经 registerPluginRpc 注册）。

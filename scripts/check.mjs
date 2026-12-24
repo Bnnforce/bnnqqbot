@@ -11937,6 +11937,68 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('tool-toggles', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
   }
 }
+/* ── 229. 保存后自动重载：reloadSelf + config.set onAfterSave + 面板「保存并重载」/ Toast / 回弹 ── */
+{
+  try {
+    const problems229 = [];
+    const quiet229 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { reloadSelf } = await import(join(ROOT, 'lib/runtime/reload.js'));
+    // ① reloadSelf：用注入的配置读取 + 假 loader，验证延迟重载与失败回退
+    {
+      const calls = [];
+      const ctx = { fiber: {}, loader: { locate: (f) => (f ? 'bnnqqbot' : ''), update: (id, opts) => { calls.push({ id, opts }); return Promise.resolve(); } } };
+      const r = await reloadSelf(ctx, quiet229, { readConfig: () => ({ cwd: '/x', requireMention: true }), profileDir: '/tmp/fake-profile' });
+      if (!r.ok || r.scheduled !== true || r.entryId !== 'bnnqqbot') problems229.push('reloadSelf 未调度：' + JSON.stringify(r));
+      await new Promise((res) => setTimeout(res, 420));
+      if (calls.length !== 1 || calls[0].id !== 'bnnqqbot' || calls[0].opts.config.cwd !== '/x') problems229.push('reloadSelf 没调 loader.update 或配置不对：' + JSON.stringify(calls));
+      const noLoader = await reloadSelf({}, quiet229, { readConfig: () => ({}) });
+      if (noLoader.ok !== false) problems229.push('无 loader 时没回退失败');
+      const noLocate = await reloadSelf({ fiber: {}, loader: { update: () => {}, locate: () => '' } }, quiet229, { readConfig: () => ({}) });
+      if (noLocate.ok !== false) problems229.push('locate 为空时没回退失败');
+      const badCfg = await reloadSelf({ fiber: {}, loader: { locate: () => 'bnnqqbot', update: () => {} } }, quiet229, { readConfig: () => undefined });
+      if (badCfg.ok !== false) problems229.push('读不到已保存配置时没回退失败');
+    }
+    // ② config.set：保存成功 → 响应带 reload.scheduled，并触发 onAfterSave；未提供钩子时明确回退
+    {
+      const { createConfigRpcHandler } = await import(join(ROOT, 'lib/runtime/config-routes.js'));
+      let afterPatch = null;
+      const h = createConfigRpcHandler(quiet229, {
+        currentConfig: () => ({}), boundAppId: () => null, commands: () => [],
+        onUpdateConfig: () => true,
+        onAfterSave: async (patch) => { afterPatch = patch; return { ok: true, entryId: 'bnnqqbot' }; },
+      });
+      const res = await h('config.set', { requireMention: true, expectedAppId: null });
+      const v = res && (res.value || res);
+      if (!res || res.ok !== true || !v.reload || v.reload.scheduled !== true || v.reload.entryId !== 'bnnqqbot') problems229.push('config.set 响应缺自动重载标记：' + JSON.stringify(res).slice(0, 140));
+      if (!afterPatch || afterPatch.requireMention !== true) problems229.push('onAfterSave 没拿到已保存补丁');
+      if (!/自动重载/.test(String(v.message || ''))) problems229.push('config.set 文案没说明自动重载：' + String(v.message || '').slice(0, 60));
+      const h2 = createConfigRpcHandler(quiet229, { currentConfig: () => ({}), boundAppId: () => null, commands: () => [], onUpdateConfig: () => true });
+      const res2 = await h2('config.set', { requireMention: true, expectedAppId: null });
+      const v2 = res2 && (res2.value || res2);
+      if (!res2 || res2.ok !== true || !v2.reload || v2.reload.scheduled !== false) problems229.push('没有 onAfterSave 时应标记 scheduled=false');
+    }
+    // ③ 面板静态：保存按钮改「保存并重载」、保存后等重载 + Toast + 提示；页面回弹；样式增强
+    {
+      const cli = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+      if ((cli.match(/保存并重载/g) || []).length < 3) problems229.push('「保存并重载」文案没覆盖保存栏/设置/平台');
+      if (!/async function waitForPluginReload/.test(cli)) problems229.push('缺 waitForPluginReload');
+      if (!/async function afterPluginReload/.test(cli)) problems229.push('缺 afterPluginReload');
+      if (!/function BnnToastHost/.test(cli)) problems229.push('缺 Toast 组件');
+      if ((cli.match(/afterPluginReload\(/g) || []).length < 4) problems229.push('保存/功能/工具流程没接 afterPluginReload');
+      if (!/function usePageBounce/.test(cli)) problems229.push('缺越界回弹 hook');
+      if (!/function BnnPage\(/.test(cli) || !/usePageBounce\(pageRef\)/.test(cli)) problems229.push('缺 BnnPage 回弹包装');
+      if (!/overscroll-behavior-y:\s*contain/.test(cli)) problems229.push('缺 overscroll 样式');
+      if (!/bnn-toast-host/.test(cli) || !/@keyframes bnn-toastIn/.test(cli)) problems229.push('缺 Toast 样式/动画');
+      if (!/.bpx-bottom \{[\s\S]*border-radius:\s*22px/.test(cli)) problems229.push('底部导航 Dock 样式没加');
+      if (!/bnn-toast-host/.test(cli)) problems229.push('Toast 未挂载');
+      if (!/h\(BnnToastHost\)/.test(cli)) problems229.push('BnnToastHost 未挂载到面板');
+    }
+    if (problems229.length === 0) pass('save-reload-ui', '保存并重载：config.set 触发 reloadSelf（延迟 loader.update）、无宿主时回退提示；面板保存/功能/工具开关接自动重载等待 + Toast；按钮文案「保存并重载」；页面越界回弹 + Dock/卡片/动画样式');
+    else fail('save-reload-ui', problems229.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('save-reload-ui', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;
