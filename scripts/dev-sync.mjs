@@ -159,42 +159,29 @@ function syncInto(target) {
 let lastResult = { copied: 0, skipped: 0, target: '' };
 
 /**
- * 把内置模块同步到 {workspace}/Bot/modules。
+ * 4.0：内置模块固化在插件目录，不再复制到 {workspace}/Bot/modules。
  *
- * 为什么 dev-sync 必须管这里：插件实际加载的是 Bot/modules 下的**用户副本**，
- * 不是 node_modules 里的。只同步 node_modules 的话，改完代码重启还是旧的
- * —— 2026-12-13 在这上面浪费了好几轮。
+ * 旧版本把内置包复制到 Bot/modules；升级后那些副本会被加载器跳过（skipBuiltin），
+ * 但仍占空间且让「Bot/modules 只放用户模块」的约定失效 —— 这里把它们移到
+ * Bot/modules/_retired/ 下（不删除，可手动恢复）。
  *
- * 只覆盖 index.mjs / module.prop，保留 _state.json 等数据与用户其它文件。
- *
- * @returns {{copied:number, dirs:number}}
+ * @returns {{copied:number, dirs:number, retired:number}}
  */
-function syncBotModules(installedDirs = []) {
+function syncBotModules() {
   const srcRoot = join(ROOT, 'modules');
-  if (!existsSync(srcRoot)) return { copied: 0, dirs: 0 };
+  if (!existsSync(srcRoot)) return { copied: 0, dirs: 0, retired: 0 };
 
-  // 找真实 workspace。
-  //
-  // 判据不能只是"有 Bot 目录" —— `.dsh/workspaces` 那种沙箱目录也可能有个 Bot/，
-  // 一旦误判，模块就会同步到错的地方，而真环境永远还是旧的（踩过）。
-  // 改成：**Bot/modules 里必须已经有我们的内置模块**（play-hub 之类）。
+  // 找真实 workspace：4.0 起 Bot/modules 可能没有内置副本了，还要看 Bot/用户数据 等标志
   const looksLikeOurWorkspace = (c) => {
     if (!c) return false;
+    if (existsSync(join(c, 'Bot', '用户数据'))) return true;
+    if (existsSync(join(c, 'Bot', '人格'))) return true;
     for (const probe of ['play-pack', 'mem-pack', 'nar-pack', 'misc-pack', 'play-hub', 'play-checkin', 'mem-relation']) {
       if (existsSync(join(c, 'Bot', 'modules', probe))) return true;
     }
     return false;
   };
-
-  // 优先级（重要）：
-  //   1. 显式 DSH_WORKSPACE
-  //   2. 本仓库所在的共享目录 —— 仓库通常在 {workspace}/repos/<name>，
-  //      这是最可靠的：模块就是要同步到"放这个仓库的那个工作区"
-  //   3. 沙箱/配置里的 cwd（可能是 .dsh/workspaces 这种副本，排在后面）
-  // `.dsh/workspaces` 是 DSH 自己的沙箱副本，不是用户实际在用的工作区 ——
-  // 模块同步到那里等于白同步（真环境读的是 /sdcard/DSH）。直接排除。
   const isSandboxCopy = (p) => String(p).includes('/.dsh/workspaces');
-
   const candidates = [];
   {
     const envWs = process.env.DSH_WORKSPACE || '';
@@ -210,84 +197,32 @@ function syncBotModules(installedDirs = []) {
     const m = cfgText.match(/cwd:\s*["']?([^"'\n]+)/);
     if (m) candidates.push(m[1].trim());
   } catch { /* 没有配置 */ }
-  for (const t of installedDirs) {
-    const m = t.match(/^(.*)\/\.dsh\/profiles\//);
-    if (m) candidates.push(join(m[1], 'DSH'));
-  }
 
   const ws = candidates.find(looksLikeOurWorkspace);
   if (process.env.DEV_SYNC_DEBUG) {
     console.log('[debug] candidates:', JSON.stringify(candidates));
     console.log('[debug] ws:', ws || '(未找到)');
   }
-  if (!ws) return { copied: 0, dirs: 0 };
+  if (!ws) return { copied: 0, dirs: 0, retired: 0 };
 
   const dstRoot = join(ws, 'Bot', 'modules');
-  let copied = 0;
-  let dirs = 0;
   let retired = 0;
-  for (const name of readdirSync(srcRoot)) {
-    const srcDir = join(srcRoot, name);
-    try {
-      if (!statSync(srcDir).isDirectory()) continue;
-    } catch { continue; }
-    const dstDir = join(dstRoot, name);
-    try {
-      mkdirSync(dstDir, { recursive: true });
-      // 复制模块目录下**所有**文件。
-      //
-      // 原来硬编码 ['index.mjs','module.prop'] —— 模块一旦加了 gen.mjs / 子目录，
-      // 这些文件永远同步不过去，模块在 Bot/modules 下就是半成品，
-      // 表现是「代码明明改了但功能没有」（踩过）。
-      const walkFiles = (dir, prefix, out) => {
-        for (const name of readdirSync(dir)) {
-          const full = join(dir, name);
-          let st;
-          try { st = statSync(full); } catch { continue; }
-          const rel = prefix ? prefix + '/' + name : name;
-          if (st.isDirectory()) walkFiles(full, rel, out);
-          else out.push(rel);
-        }
-        return out;
-      };
-      for (const f of walkFiles(srcDir, '', [])) {
-        const s = join(srcDir, f);
-        const d = join(dstDir, f);
-        try {
-          if (existsSync(d)) {
-            try { if (readFileSync(s).equals(readFileSync(d))) continue; } catch { /* 照抄 */ }
-          }
-          mkdirSync(dirname(d), { recursive: true });
-          copyFileSync(s, d);
-          copied += 1;
-        } catch { /* 单个文件失败继续 */ }
-      }
-      dirs += 1;
-    } catch { /* 单个模块失败不影响其它 */ }
-  }
-  // 退役清理：合并包上线后，旧的散装内置模块目录还在 Bot/modules 里，
-  // 会被当成独立模块重复加载。把「仓库已不再内置、本地是 builtin」的目录移到 _retired/。
   try {
-    const shipped = new Set();
+    const builtin = new Set();
     for (const name of readdirSync(srcRoot)) {
-      if (existsSync(join(srcRoot, name, 'module.prop'))) shipped.add(name);
+      if (existsSync(join(srcRoot, name, 'module.prop'))) builtin.add(name);
     }
-    mkdirSync(join(dstRoot, '_retired'), { recursive: true });
-    for (const name of readdirSync(dstRoot)) {
-      if (name.startsWith('_') || name.startsWith('.')) continue;
-      if (shipped.has(name)) continue;
-      const propFile = join(dstRoot, name, 'module.prop');
-      if (!existsSync(propFile)) continue;
-      let builtin = false;
-      try { builtin = /^builtin=true$/m.test(readFileSync(propFile, 'utf8')); } catch { continue; }
-      if (!builtin) continue;
+    for (const name of builtin) {
+      const dstDir = join(dstRoot, name);
+      if (!existsSync(dstDir)) continue;
       try {
-        renameSync(join(dstRoot, name), join(dstRoot, '_retired', name + '-' + Date.now()));
+        mkdirSync(join(dstRoot, '_retired'), { recursive: true });
+        renameSync(dstDir, join(dstRoot, '_retired', name + '-' + Date.now()));
         retired += 1;
       } catch { /* 退役失败不影响同步 */ }
     }
   } catch { /* 清理失败不影响同步 */ }
-  return { copied, dirs, retired };
+  return { copied: 0, dirs: 0, retired };
 }
 
 const wantStatus = process.argv.includes('--status');
@@ -309,12 +244,12 @@ if (wantStatus) {
 const first = syncOnce();
 console.log(`dev-sync: 同步 ${first.copied} 个文件（${first.skipped} 个未变）→ ${first.target}`);
 
-// 内置模块还要落到 Bot/modules（插件实际加载的是那份）
-const botMods = syncBotModules([first.target]);
-if (botMods.dirs > 0) {
-  console.log(`dev-sync: 内置模块同步 ${botMods.copied} 个文件到 Bot/modules（${botMods.dirs} 个模块）`);
+// 4.0：内置模块固化在插件目录；Bot/modules 里的旧副本移到 _retired/（不删除）
+const botMods = syncBotModules();
+if (botMods.retired > 0) {
+  console.log(`dev-sync: 已把 ${botMods.retired} 个内置模块副本移到 Bot/modules/_retired/（4.0 起内置模块从插件目录加载）`);
 } else {
-  console.log('dev-sync: 没找到 workspace 的 Bot 目录，跳过 Bot/modules 同步');
+  console.log('dev-sync: Bot/modules 无内置副本（4.0 内置模块在插件目录加载）');
 }
 console.log('重启 DSH 生效。');
 

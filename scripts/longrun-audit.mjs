@@ -55,7 +55,7 @@ const ws = mkdtempSync(join(os.tmpdir(), 'bnn-long-'));
   };
 
   const manager = createMountManager({
-    modulesRoot: mods.root, dataRoot: base.dataRoot, logger: quiet,
+    modulesRoot: mods.root, builtinRoot: mods.builtinRoot || '', dataRoot: base.dataRoot, logger: quiet,
     owners: [], getBase: () => base, getBot: () => fakeBot, getTools: () => fakeTools, getScheduler: () => fakeScheduler,
   });
 

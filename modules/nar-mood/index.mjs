@@ -36,6 +36,11 @@ export default {
   version: '1.0.0',
 
   register(ctx) {
+    // 内置功能开关（features.nar-mood）：关掉后整个情绪引擎不注册
+    if (typeof ctx.featureEnabled === 'function' && !ctx.featureEnabled('nar-mood')) {
+      ctx.logger?.info?.('功能已关闭，跳过 nar-mood');
+      return;
+    }
     const base = ctx.base || {};
     const deps = base.deps || null;
     // 基础层能力注入（引擎文件只依赖 node 内置模块与 ./caps.mjs）

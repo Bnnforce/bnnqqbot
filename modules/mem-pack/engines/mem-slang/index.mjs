@@ -19,7 +19,7 @@
  * @module mem-slang
  */
 import { setCaps } from './lib/caps.mjs';
-import { readSlang, readCandidates, approveSlang } from './lib/slang.mjs';
+import { readSlang, readCandidates, approveSlang, removeSlangWord } from './lib/slang.mjs';
 import { makeReadSlangTool } from './lib/read-slang.mjs';
 
 /** 回复正文上限，超出截断（黑话本可能很长） */
@@ -84,9 +84,9 @@ function commandBody(p, names) {
   return body.trim();
 }
 
-/** 错误对象 → 可读文案。 */
-function errText(e) {
-  return ctx?.base?.friendlyError ? ctx.base.friendlyError(e) : (e instanceof Error ? e.message : String(e));
+/** 错误对象 → 可读文案（base 由调用方传入；不要引用不存在的顶层 ctx）。 */
+function errText(e, base) {
+  return base && typeof base.friendlyError === 'function' ? base.friendlyError(e) : (e instanceof Error ? e.message : String(e));
 }
 
 export default {
@@ -107,7 +107,7 @@ export default {
       kinds: base && base.kinds, personaMath: base && base.personaMath, valid: base && base.valid,
     });
     /** 黑话业务函数（本地引擎：readSlang / readCandidates / approveSlang） */
-    const slangDomain = base ? { readSlang, readCandidates, approveSlang } : null;
+    const slangDomain = base ? { readSlang, readCandidates, approveSlang, removeSlangWord } : null;
     const slangTools = [makeReadSlangTool({ ...base.deps, logger: ctx.logger })];
     /** 基础层 deps（{paths, registry, config}），slang 函数都要它 */
     const deps = base && base.deps ? base.deps : null;
@@ -153,9 +153,34 @@ export default {
         }
         return '群内黑话（' + r.words.length + ' 个）：\n' + body + candTail;
       } catch (e) {
-        return '黑话本读取失败：' + errText(e);
+        return '黑话本读取失败：' + errText(e, base);
       }
     }
+
+    /* ── 命令：/黑话删 <词>（仅主人） ── */
+    ctx.command({
+      name: ['黑话删', 'slang-del'],
+      ownerOnly: true,
+      description: '从本群黑话本删除一个词（仅主人）：/黑话删 <词>',
+      usage: '/黑话删 <词>',
+      run: async (p) => {
+        const { groupId, senderId } = readCommandContext(p);
+        if (!groupId) return '黑话本只能在群里删。';
+        const perm = checkOwner(senderId);
+        if (!perm.allowed) return perm.reason;
+        const body = commandBody(p, ['黑话删', 'slang-del']);
+        const word = String(body || '').trim().split(/\s+/)[0] || '';
+        if (!word) return '用法：/黑话删 <词>';
+        if (!base || !slangDomain || !deps) return '黑话本写入失败：' + NO_BASE;
+        try {
+          const r = slangDomain.removeSlangWord(deps, groupId, word);
+          if (!r.ok) return '删除黑话失败：' + (r.error || '未知原因');
+          return '已从本群黑话本删除：' + r.word + '（剩余 ' + r.total + ' 个）';
+        } catch (e) {
+          return '删除黑话失败：' + errText(e, base);
+        }
+      },
+    });
 
     /* ── 命令：/黑话 ── */
     ctx.command({
@@ -201,7 +226,7 @@ export default {
           if (!r.ok) return '加入黑话失败：' + (r.error || '未知原因');
           return '已加入黑话：' + r.word + ' = ' + definition + '（本群共 ' + r.total + ' 个）';
         } catch (e) {
-          return '加入黑话失败：' + errText(e);
+          return '加入黑话失败：' + errText(e, base);
         }
       },
     });
@@ -241,7 +266,7 @@ export default {
             ...(r.note ? { note: r.note } : {}),
           };
         } catch (e) {
-          return { ok: false, error: errText(e) };
+          return { ok: false, error: errText(e, base) };
         }
       },
     });

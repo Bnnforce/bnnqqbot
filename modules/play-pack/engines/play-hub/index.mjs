@@ -25,6 +25,7 @@ const GAMES = [
   { text: '/红包', desc: '发拼手气红包，/抢 抢红包' },
   { text: '/宝箱', desc: '每天开一次，随机领积分' },
   { text: '/赠送', desc: '把积分送给群友（/赠送 昵称 分数）' },
+  { text: '/猜数字', desc: '猜 1-100，7 次机会，猜中发积分' },
   { text: '/排行榜', desc: '本群积分排名' },
   { text: '/积分', desc: '看自己的余额' },
   { text: '/来张图', desc: '随机一张图' },
@@ -119,6 +120,30 @@ export default {
     });
 
     ctx.command({
+      name: ['流水', 'points-log', 'pointslog'],
+      description: '看自己的积分流水（最近 N 条，默认 8，最多 20）',
+      async run(c) {
+        const uid = String(c?.senderId ?? '');
+        if (!uid) return '拿不到你的身份。';
+        const raw = Number(String(c?.args || '').trim());
+        const n = Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), 20) : 8;
+        const acct = L.read(uid);
+        const balance = Number(acct.balance) || 0;
+        const list = Array.isArray(acct.ledger) ? acct.ledger.slice(-n).reverse() : [];
+        if (list.length === 0) return '还没有积分流水（余额 ' + balance + ' 分）。';
+        const lines = list.map((item, i) => {
+          const e = item && typeof item === 'object' ? item : {};
+          const delta = Number(e.delta) || 0;
+          const d = new Date(String(e.at || ''));
+          const time = Number.isFinite(d.getTime()) ? String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+          const reason = String(e.reason || e.type || '').slice(0, 40);
+          return (i + 1) + '. ' + (time ? time + ' ' : '') + (delta > 0 ? '+' : '') + delta + ' 分' + (reason ? ' · ' + reason : '');
+        });
+        return ['**🧾 积分流水**（最近 ' + list.length + ' 条 · 余额 ' + balance + ' 分）', ''].concat(lines).join('\n');
+      },
+    });
+
+    ctx.command({
       name: ['排行榜', 'rank'],
       description: '本群积分排行',
       async run(c) {
@@ -177,8 +202,13 @@ export default {
         // 走官方素材接口上传，拿到 qqbot-media:// 引用后**内嵌进 markdown 卡片**，
         // 卡片底部再挂「再来一张」按钮 —— 比单独发一条图片消息更连贯。
         // （官方 server-inter/message/material-management.md）
-        const api = ctx.base.qqApi;
-        if (!api || typeof api.uploadMarkdownImage !== 'function') {
+        // QQ 官方素材接口只对 QQ 有意义；其他平台（OneBot/Telegram/Satori）走自己的 api，
+        // 否则会把图上传到 QQ 素材库再在别的平台发，白花配额（QQ 没连上还会误判失败）。
+        const pf = String(c?.platform || c?.replyTarget?.platform || 'qq');
+        let api = null;
+        try { api = typeof ctx.base.apiForPlatform === 'function' ? ctx.base.apiForPlatform(pf) : null; } catch { api = null; }
+        if (api && typeof api.uploadMarkdownImage !== 'function') api = null;
+        if (!api) {
           // 没有素材接口就退回原来的独立图片消息
           const fallback = await ctx.base.play.sendImage(c, path);
           return fallback && fallback.ok ? { kind: 'noop' } : '图片发送失败：' + ((fallback && fallback.error) || '未知原因');

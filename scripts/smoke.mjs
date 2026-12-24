@@ -76,7 +76,7 @@ check('配置合法值可保存', Boolean(cfgOk && cfgOk.ok === true), 'replyFor
 // 模块详情 + 启停：运行时装配安装器后，内置模块详情能列文件、启停能落状态
 try {
   const { createInstaller } = await import(R + 'lib/modules/install.js');
-  base.installer = createInstaller({ modulesRoot: mods.root, archiveRoot: join(base.dataRoot, 'archive', 'modules'), logger: quiet, getMount: () => base.mount });
+  base.installer = createInstaller({ modulesRoot: mods.root, builtinRoot: mods.builtinRoot || '', archiveRoot: join(base.dataRoot, 'archive', 'modules'), logger: quiet, getMount: () => base.mount });
   const det = await call('模块详情', M.modulesDetail, { id: 'mem-pack' });
   check('模块详情端点', Boolean(det && Array.isArray(det.files) && det.files.length > 0), det ? (det.files.length + ' 文件 / ' + det.bytes + 'B') : 'no value');
   const off = await raw(M.modulesToggle, { id: 'nar-mood', enabled: false });

@@ -14,7 +14,7 @@
  */
 import { markTestProcess } from './lib/tmp-lifecycle.mjs';
 markTestProcess();
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const ROOT = process.env.BNN_REPO_ROOT || process.cwd();
@@ -31,14 +31,23 @@ const { createAdapterRegistry } = await import(join(ROOT, 'lib/platform/registry
 
 console.log('== 热重载审计（dev-only）==');
 const ws = mkdtempSync(join(tmpdir(), 'bnn-reload-audit-'));
+// 失败注入要改坏一个模块文件：不能改插件自带的内置模块源码（会污染仓库），
+// 所以在测试工作区放一个临时用户模块，启用了再加载，注入只改它。
+{
+  const probeDir = join(ws, 'Bot', 'modules', 'reload-probe');
+  mkdirSync(probeDir, { recursive: true });
+  writeFileSync(join(probeDir, 'module.prop'), 'id=reload-probe\nname=重载探针\nversion=1.0.0\napiVersion=1\n');
+  writeFileSync(join(probeDir, 'index.mjs'), 'export default { id: "reload-probe", register(ctx) { ctx.command({ name: ["reload-probe-cmd"], description: "probe", run: () => "ok" }); } };\n');
+  writeFileSync(join(ws, 'Bot', 'modules', '_state.json'), JSON.stringify({ version: 1, disabled: [], enabled: ['reload-probe'] }));
+}
 const mods = await initModules({ workspace: ws, logger: quiet, defaultEnabled: false });
 const base = mods.base;
 base.mount = createMountManager({
-  modulesRoot: mods.root, dataRoot: base.dataRoot, logger: quiet, owners: [], defaultEnabled: false,
+  modulesRoot: mods.root, builtinRoot: mods.builtinRoot || '', dataRoot: base.dataRoot, logger: quiet, owners: [], defaultEnabled: false,
   getBase: () => base, getBot: () => null, getScheduler: () => base.scheduler,
   getTools: () => ({ register: () => () => {} }), getToolDisposers: () => new Map(),
 });
-check('初始模块加载', mods.loaded.length === 6 && mods.errors.length === 0, mods.loaded.length + ' 模块 / ' + mods.commands.length + ' 命令 / ' + mods.tools.length + ' 工具 / ' + mods.tasks.length + ' 任务');
+check('初始模块加载', mods.loaded.length === 7 && mods.errors.length === 0, mods.loaded.length + ' 模块 / ' + mods.commands.length + ' 命令 / ' + mods.tools.length + ' 工具 / ' + mods.tasks.length + ' 任务');
 
 // ① dev-only 开关
 delete process.env.BNN_DEV_RELOAD;
@@ -64,7 +73,7 @@ check('L1 generation +1', reloadState().generation === 1, 'gen=' + reloadState()
 check('L1 旧代命令可跑(draining)', typeof oldCmd.run === 'function', '旧闭包仍可调用 ' + String(Array.isArray(oldCmd.name) ? oldCmd.name[0] : oldCmd.name));
 
 // ③ 失败注入：改坏一个模块 → 预检失败、旧表保留、计数不变
-const victim = mods.loaded.find((m) => m.id === 'example-ping') || mods.loaded[0];
+const victim = mods.loaded.find((m) => m.id === 'reload-probe') || mods.loaded[0];
 const entry = join(victim.dir || victim.path, 'index.mjs');
 const orig = readFileSync(entry, 'utf8');
 writeFileSync(entry, 'export default { register(ctx) { this is broken');

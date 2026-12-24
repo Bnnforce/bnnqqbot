@@ -1,0 +1,7 @@
+id=play-guess
+name=猜数字
+version=1.0.0
+apiVersion=1
+description=群猜数字小游戏：/猜数字 开局，/猜 数字 猜 1-100，7 次机会，猜中按剩余次数发积分
+author=Bnnforce
+builtin=true

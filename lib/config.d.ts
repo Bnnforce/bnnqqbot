@@ -93,7 +93,7 @@ export interface ImQQBotConfig {
     maxQueue: number;
     /** 消息处理方式：排队（当前任务结束后处理新消息）／插话（补充到当前任务） */
     messageHandlingMode: MessageHandlingMode;
-    /** 处理超时(ms)，超时中断当前 turn；<=0 表示不超时 */
+    /** 处理超时(ms)，超时中断当前 turn（最小 10 秒）；要完全不超时用 messageHandlingMode=interrupt */
     processingTimeoutMs: number;
     /** 待答问题超时(ms)，超时自动拒绝并提示（ask_user_question） */
     askTimeoutMs: number;

@@ -4,6 +4,9 @@
  * 群记忆的读写/权限工具依赖基础层能力（kinds / valid / policy / actor / registry）。
  * 模块不能 import 宿主 lib，这里由 index.mjs 注入 ctx.base 后按需取用。
  *
+ * 2026-12 合并后：优先走 base.kinds.knowledge（统一知识记忆库）；
+ * 旧测试/宿主没注入 knowledge 时回退到 base.kinds.memory。
+ *
  * @module mem-memory/lib/caps
  */
 
@@ -19,9 +22,20 @@ function need(name) {
   return CAPS[name];
 }
 
-export const readMemory = (deps, gid, maxChars) => need('kinds').memory.readMemory(deps, gid, maxChars);
-export const appendMemory = (deps, gid, line) => need('kinds').memory.appendMemory(deps, gid, line);
-export const toMemoryLine = (raw) => need('kinds').memory.toMemoryLine(raw);
+function memKind() {
+  const k = need('kinds');
+  return (k && k.knowledge) || k.memory;
+}
+
+export const readMemory = (deps, gid, maxChars) => memKind().readMemory(deps, gid, maxChars);
+export const appendMemory = (deps, gid, line) => {
+  const k = need('kinds');
+  return k.knowledge ? k.knowledge.appendMemory(deps, gid, line, { source: 'memory' }) : k.memory.appendMemory(deps, gid, line);
+};
+export const toMemoryLine = (raw) => {
+  const k = need('kinds');
+  return k.knowledge ? k.knowledge.toMemoryLine(raw) : k.memory.toMemoryLine(raw);
+};
 export const assertId = (...args) => need('valid').assertId(...args);
 export const assertText = (...args) => need('valid').assertText(...args);
 export const getEntry = (...args) => need('registry').getEntry(...args);

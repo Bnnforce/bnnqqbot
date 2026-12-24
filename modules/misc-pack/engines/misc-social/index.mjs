@@ -76,8 +76,15 @@ export default {
         if (parts.length < 3) return '格式：/投票 问题 | 选项1 | 选项2 …（至少 2 个选项）';
         const q = parts[0]; const options = parts.slice(1, 8);
         const gk = gkOf(p);
-        const id = 'p' + Date.now().toString(36);
-        const poll = { id, q, options, votes: {}, at: nowMs(), closed: false, owner: String(p.senderId || '') };
+        // 进行中的投票不能被别人另起一个覆盖（发起人或主人可覆盖；结束后任何人都能开新投票）
+        const curPoll = load()[gk]?.poll;
+        if (curPoll && !curPoll.closed) {
+          const sid = String(p.senderId || '');
+          const allowed = (() => { try { return sid === String(curPoll.owner || '') || ctx.isOwner(sid) || ctx.canManage(sid); } catch { return sid === String(curPoll.owner || ''); } })();
+          if (!allowed) return '本群已有投票进行中（' + curPoll.q + '，' + String(curPoll.ownerName || '群友') + ' 发起）；/投票结束 后再发起新的。';
+        }
+        const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const poll = { id, q, options, votes: {}, at: nowMs(), closed: false, owner: String(p.senderId || ''), ownerName: String(p.senderName || '').slice(0, 20) };
         await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.poll = poll; return next; });
         const body = ['**投票**：' + q, ''].concat(options.map((o, i) => (i + 1) + '. ' + o)).join('\n');
         const sent = await ctx.base.play.sendCard(p, {
@@ -118,7 +125,7 @@ export default {
       const counts = tally(poll);
       return ['🗳️ **投票结果**：' + poll.q, ''].concat(poll.options.map((o, i) => (i + 1) + '. ' + o + ' — **' + counts[i] + '** 票')).concat(['', poll.closed ? '已结束' : '进行中（/投票结束 关闭）']).join('\n');
     }
-    function pollClose(p) {
+    async function pollClose(p) {
       const gk = gkOf(p); const poll = load()[gk]?.poll;
       if (!poll) return '本群还没有投票。';
       if (poll.closed) return pollResult(p);
@@ -126,7 +133,7 @@ export default {
       if (!isOwner && String(p.senderId || '') !== String(poll.owner || '')) return '只有发起的投票人或主人能结束投票。';
       const counts = tally(poll);
       const best = counts.indexOf(Math.max(...counts));
-      mutate((next) => { const p2 = next[gk]?.poll; if (p2) { p2.closed = true; p2.closedAt = nowMs(); } return next; });
+      await mutate((next) => { const p2 = next[gk]?.poll; if (p2) { p2.closed = true; p2.closedAt = nowMs(); } return next; });
       return ['🗳️ **投票结束**：' + poll.q, ''].concat(poll.options.map((o, i) => (i + 1) + '. ' + o + ' — **' + counts[i] + '** 票')).concat(['', '最高票：**' + poll.options[best] + '**']).join('\n');
     }
 
@@ -150,16 +157,28 @@ export default {
           await mutate((next) => { const s = next[gk]?.signup; if (!s || !s.members || !(uid in s.members)) return undefined; delete s.members[uid]; removed = true; return next; });
           return removed ? '已取消报名。' : '你还没有报名。';
         }
+        if (raw === '结束' || raw === '关闭' || raw === 'close') {
+          const s = load()[gk]?.signup; if (!s) return '本群当前没有报名活动。';
+          const allowed = (() => { try { return uid === String(s.owner || '') || ctx.isOwner(uid) || ctx.canManage(uid); } catch { return uid === String(s.owner || ''); } })();
+          if (!allowed) return '只有发起人或主人能结束报名。';
+          await mutate((next) => { if (next[gk] && next[gk].signup) delete next[gk].signup; return next; });
+          return '已结束报名：' + s.title;
+        }
         if (raw === '加入' || raw === 'join' || raw === 'yes') {
           const s = load()[gk]?.signup; if (!s) return '本群当前没有报名活动。';
           return joinSignup(p, s, uid, name);
         }
-        // 发起新活动
+        // 发起新活动：进行中的报名不能被别人另起一个覆盖（结束或发起人/主人覆盖）
+        const curSignup = load()[gk]?.signup;
+        if (curSignup) {
+          const allowed = (() => { try { return uid === String(curSignup.owner || '') || ctx.isOwner(uid) || ctx.canManage(uid); } catch { return uid === String(curSignup.owner || ''); } })();
+          if (!allowed) return '本群已有报名活动（' + curSignup.title + '，' + String(curSignup.ownerName || '群友') + ' 发起）；发起人或主人用 /报名 结束 后再发起新的。';
+        }
         const m = /^(.+?)(?:\s+(\d+))?$/.exec(raw);
         const title = m ? m[1].trim().slice(0, 40) : raw.slice(0, 40);
         if (!title) return '格式：/报名 活动名 [名额]';
         const cap = Math.max(0, Math.min(500, Number(m && m[2]) || 0));
-        await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.signup = { id: 's' + Date.now().toString(36), title, cap, members: {}, owner: uid, at: nowMs() }; return next; });
+        await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.signup = { id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title, cap, members: {}, owner: uid, ownerName: name, at: nowMs() }; return next; });
         const s = load()[gk].signup;
         return joinSignup(p, s, uid, name);
       },
@@ -185,20 +204,30 @@ export default {
     /* ── 提醒 ── */
     ctx.command({
       name: ['提醒', 'remind'],
-      description: '定时提醒：/提醒 10分钟后 喝水；/提醒 18:30 开会；/提醒 列表；/提醒 删除 序号（自己的提醒）；/提醒 清空',
+      description: '定时提醒：/提醒 10分钟后 喝水；/提醒 18:30 开会；/提醒 每天 08:00 早安；/提醒 列表；/提醒 删除 序号（自己的提醒）；/提醒 清空',
       async run(p) {
         const err = needGroup(p); if (err) return err;
         const gk = gkOf(p); const raw = String(p.args || '').trim();
         if (raw === '列表' || raw === 'list' || raw === '') {
           const list = (load()[gk]?.reminders || []).filter((r) => !r.done);
           if (!list.length) return '本群没有待触发的提醒。';
-          const lines = list.map((r, i) => (i + 1) + '. ' + new Date(r.at).toLocaleString('zh-CN', { hour12: false }) + ' — ' + r.text);
+          const lines = list.map((r, i) => (i + 1) + '. ' + (r.repeat === 'daily' ? '每天 ' : '') + new Date(r.at).toLocaleString('zh-CN', { hour12: false }) + ' — ' + r.text);
           return ['⏰ **群提醒**', ''].concat(lines).concat(['', '/提醒 删除 序号（删自己设的） · /提醒 清空 可删除全部']).join('\n');
         }
         if (raw === '清空' || raw === 'clear') {
+          const sid = String(p.senderId || '');
+          // 清空全部仅主人；普通成员只能清自己设的（避免任何人一键抹掉全群提醒）
+          const isOwner = (() => { try { return ctx.base.isOwner(sid, String(p.platform || '')) === true; } catch { return false; } })();
           let n = 0;
-          await mutate((next) => { const g = next[gk]; if (!g || !Array.isArray(g.reminders)) return undefined; n = g.reminders.length; g.reminders = []; return next; });
-          return '已清空 ' + n + ' 条提醒。';
+          await mutate((next) => {
+            const g = next[gk];
+            if (!g || !Array.isArray(g.reminders)) return undefined;
+            if (isOwner) { n = g.reminders.length; g.reminders = []; }
+            else { const keep = g.reminders.filter((r) => String(r.by || '') !== sid); n = g.reminders.length - keep.length; g.reminders = keep; }
+            return next;
+          });
+          if (isOwner) return '已清空 ' + n + ' 条提醒。';
+          return n > 0 ? ('已清空你设的 ' + n + ' 条提醒（全部清空需主人）。') : '你没有设过提醒。';
         }
         // /提醒 删除 <列表序号>：只能删自己设的（主人可删任何人的）
         const delM = /^(?:删除|删|取消|del)\s+(\d+)$/i.exec(raw);
@@ -219,13 +248,24 @@ export default {
           });
           return '🗑️ 已删除提醒：' + target.text;
         }
+        // /提醒 每天 08:00 早安：每日重复（触发后自动排到下一天，不标记完成）
+        const dailyM = /^(?:每天|每日|daily)\s+(\S+)\s+([\s\S]+)$/.exec(raw);
+        if (dailyM) {
+          const at = parseRemindTime(dailyM[1], nowMs());
+          const text = dailyM[2].trim().slice(0, 100);
+          if (!at) return '每日提醒的时间格式不认识，例如：/提醒 每天 08:00 早安';
+          if (!text) return '提醒内容不能为空。';
+          const item = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at, text, by: String(p.senderId || ''), platform: String(p.platform || p.replyTarget?.platform || ''), repeat: 'daily', done: false, atCreated: nowMs() };
+          await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.reminders = (Array.isArray(g.reminders) ? g.reminders : []).concat([item]).slice(-100); return next; });
+          return '⏰ 已设每日提醒：每天 ' + dailyM[1].replace('：', ':') + ' — ' + text;
+        }
         const sp = raw.indexOf(' ');
-        if (sp <= 0) return '格式：/提醒 10分钟后 喝水  或  /提醒 18:30 开会';
+        if (sp <= 0) return '格式：/提醒 10分钟后 喝水  或  /提醒 18:30 开会  或  /提醒 每天 08:00 早安';
         const whenText = raw.slice(0, sp); const text = raw.slice(sp + 1).trim().slice(0, 100);
         const at = parseRemindTime(whenText, nowMs());
-        if (!at) return '时间格式不认识：支持「10分钟后」「2小时后」「18:30」「明天 09:00」。';
+        if (!at) return '时间格式不认识：支持「10分钟后」「2小时后」「18:30」「明天 09:00」「每天 08:00」。';
         if (!text) return '提醒内容不能为空。';
-        const item = { id: 'r' + Date.now().toString(36), at, text, by: String(p.senderId || ''), platform: String(p.platform || p.replyTarget?.platform || ''), done: false, atCreated: nowMs() };
+        const item = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at, text, by: String(p.senderId || ''), platform: String(p.platform || p.replyTarget?.platform || ''), done: false, atCreated: nowMs() };
         await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.reminders = (Array.isArray(g.reminders) ? g.reminders : []).concat([item]).slice(-100); return next; });
         return '⏰ 已设提醒：' + new Date(at).toLocaleString('zh-CN', { hour12: false }) + ' — ' + text;
       },
@@ -252,7 +292,22 @@ export default {
                 if (adapter && typeof adapter.send === 'function') { await adapter.send({ scope: 'group', targetId: gk }, [{ type: 'text', text: '⏰ 提醒：' + r.text }]); sent = true; }
               } catch { sent = false; }
             }
-            await mutate((next) => { const cur = next[gk]?.reminders; if (!Array.isArray(cur)) return undefined; const hit = cur.find((x) => x.id === r.id); if (hit) { hit.done = true; hit.doneAt = nowMs(); hit.sent = sent; } return next; });
+            await mutate((next) => {
+              const cur = next[gk]?.reminders; if (!Array.isArray(cur)) return undefined;
+              const hit = cur.find((x) => x.id === r.id);
+              if (hit) {
+                hit.sent = sent; hit.lastFiredAt = nowMs();
+                if (hit.repeat === 'daily') {
+                  // 每日提醒：触发后排到下一天（跳过停机期间错过的多次），保持未完成
+                  let nextAt = Number(hit.at) || now;
+                  do { nextAt += DAY; } while (nextAt <= now);
+                  hit.at = nextAt; hit.done = false;
+                } else {
+                  hit.done = true; hit.doneAt = nowMs();
+                }
+              }
+              return next;
+            });
             fired += 1;
           }
         }
@@ -341,13 +396,15 @@ export default {
         if (!target) return '格式：/警告 @成员 [原因] 或 /警告 昵称/openid [原因]';
         const label = String(members[target]?.name || '').trim() || String(target).slice(-8);
         let count = 0; let muted = false;
-        await mutate((next) => { const g = next[gk] || (next[gk] = {}); const w = g.warnings || (g.warnings = {}); count = (Number(w[target]?.count) || 0) + 1; w[target] = { count, at: nowMs(), reason }; return next; });
+        await mutate((next) => { const g = next[gk] || (next[gk] = {}); const w = g.warnings || (g.warnings = {}); count = (Number(w[target]?.count) || 0) + 1; w[target] = { count, at: nowMs(), reason, name: label }; return next; });
         if (count >= 3) {
           try {
             // 平台门面：QQ 官方 → muteMembers；OneBot → set_group_ban
             let api = null;
-            try { api = typeof ctx.base.apiForPlatform === 'function' ? ctx.base.apiForPlatform(String(p.platform || '')) : null; } catch { api = null; }
-            if (!api || typeof api.muteMembers !== 'function') api = ctx.base.qqApi;
+            const pfWarn = String(p.platform || p.replyTarget?.platform || 'qq');
+            try { api = typeof ctx.base.apiForPlatform === 'function' ? ctx.base.apiForPlatform(pfWarn) : null; } catch { api = null; }
+            // 只有 QQ 上下文才允许退回官方 qqApi：否则在 OneBot 群里警告会把「同名群 id」禁言到 QQ
+            if ((!api || typeof api.muteMembers !== 'function') && pfWarn === 'qq') api = ctx.base.qqApi;
             if (api && typeof api.muteMembers === 'function') {
               const r = await api.muteMembers({ groupOpenid: gk, members: [{ openid: target, op: 'add', expireAt: nowMs() + 10 * 60_000 }] });
               muted = Boolean(r && r.ok !== false && !r.error);
@@ -355,6 +412,35 @@ export default {
           } catch { muted = false; }
         }
         return '⚠️ 已警告 ' + label + '（第 ' + count + ' 次' + (reason ? '：' + reason : '') + '）' + (count >= 3 ? (muted ? '，已禁言 10 分钟。' : '，已达 3 次；禁言请管理员手动执行。') : '；累计 3 次自动禁言。');
+      },
+    });
+
+    /* ── 警告记录 ── */
+    ctx.command({
+      name: ['警告记录', 'warnings', '警告列表'],
+      ownerOnly: true,
+      description: '查看本群警告记录（仅主人）：/警告记录；/警告记录 清空',
+      async run(p) {
+        const err = needGroup(p); if (err) return err;
+        const gk = gkOf(p);
+        const raw = String(p.args || '').trim();
+        if (raw === '清空' || raw === 'clear') {
+          await mutate((next) => { if (next[gk] && next[gk].warnings) delete next[gk].warnings; return next; });
+          return '🧹 已清空本群警告记录。';
+        }
+        const w = load()[gk]?.warnings || {};
+        const entries = Object.entries(w)
+          .filter(([, v]) => v && (Number(v.count) || 0) > 0)
+          .sort((a, b) => (Number(b[1].count) || 0) - (Number(a[1].count) || 0))
+          .slice(0, 20);
+        if (entries.length === 0) return '本群还没有警告记录。';
+        const lines = entries.map(([id, v], i) => {
+          const name = String(v.name || '').trim() || String(id).slice(-8);
+          const reason = String(v.reason || '').slice(0, 40);
+          const when = Number(v.at) > 0 ? new Date(Number(v.at)).toLocaleString('zh-CN', { hour12: false }) : '';
+          return (i + 1) + '. ' + name + ' — ' + (Number(v.count) || 0) + ' 次' + (reason ? '，最近：' + reason : '') + (when ? '（' + when + '）' : '');
+        });
+        return ['**⚠️ 警告记录**（共 ' + Object.keys(w).length + ' 人，最多显示 20）', ''].concat(lines).join('\n');
       },
     });
 
@@ -379,6 +465,9 @@ export default {
         if (raw === '开奖' || raw === 'draw') {
           const r = load()[gk]?.raffle; if (!r) return '本群当前没有抽奖。';
           if (r.drawn) return '已经开过奖了。';
+          const sid = String(p.senderId || '');
+          const allowed = (() => { try { return sid === String(r.owner || '') || ctx.isOwner(sid) || ctx.canManage(sid); } catch { return sid === String(r.owner || ''); } })();
+          if (!allowed) return '只有发起人或主人能开奖。';
           const entries = Array.isArray(r.entries) ? r.entries : [];
           const n = Math.max(1, Math.min(Number(r.count) || 1, entries.length || 1));
           const pool = entries.slice();
@@ -391,7 +480,13 @@ export default {
         const prize = String(parts[0] || '').slice(0, 60);
         const count = Math.max(1, Math.min(20, Number(parts[1]) || 1));
         if (!prize) return '格式：/抽奖 奖品 [人数]；或者 /抽奖 参与 /开奖 /结果';
-        await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.raffle = { prize, count, entries: [], drawn: false, at: nowMs(), owner: String(p.senderId || '') }; return next; });
+        const curRaffle = load()[gk]?.raffle;
+        if (curRaffle && !curRaffle.drawn) {
+          const sid = String(p.senderId || '');
+          const allowed = (() => { try { return sid === String(curRaffle.owner || '') || ctx.isOwner(sid) || ctx.canManage(sid); } catch { return sid === String(curRaffle.owner || ''); } })();
+          if (!allowed) return '本群已有抽奖进行中（' + String(curRaffle.prize || '') + '，' + String(curRaffle.ownerName || '群友') + ' 发起）；等开奖后再发起新的。';
+        }
+        await mutate((next) => { const g = next[gk] || (next[gk] = {}); g.raffle = { prize, count, entries: [], drawn: false, at: nowMs(), owner: String(p.senderId || ''), ownerName: String(p.senderName || '').slice(0, 20) }; return next; });
         return '🎁 已发起抽奖：**' + prize + '**（' + count + ' 份）\n/抽奖 参与 加入 · /抽奖 开奖 · /抽奖 结果';
       },
     });

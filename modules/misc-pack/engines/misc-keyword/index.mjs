@@ -99,20 +99,20 @@ export default {
           return ['**🔑 本群关键词回复**（' + keys.length + ' 个）', ''].concat(lines).join('\n');
         }
         if (/^(?:添加|add)\b/i.test(raw) || /^(?:添加|add)\s/.test(raw)) {
-          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || '')) === true; } catch { return false; } })();
+          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || ''), String(p?.platform || p?.replyTarget?.platform || '')) === true; } catch { return false; } })();
           if (!can) return '只有主人能添加关键词。';
           const r = await addKeyword(gk, raw);
           if (!r.ok) return '添加失败：' + r.error;
           return (r.replaced ? '✅ 已更新关键词：' : '✅ 已添加关键词：') + r.keyword + ' → ' + r.reply.slice(0, 80);
         }
         if (/^(?:删除|del|remove)\b/i.test(raw) || /^(?:删除|del|remove)\s/.test(raw)) {
-          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || '')) === true; } catch { return false; } })();
+          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || ''), String(p?.platform || p?.replyTarget?.platform || '')) === true; } catch { return false; } })();
           if (!can) return '只有主人能删除关键词。';
           const r = await delKeyword(gk, raw);
           return r.ok ? '🗑️ 已删除关键词：' + r.keyword : '删除失败：' + r.error;
         }
         if (raw === '清空' || raw === 'clear') {
-          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || '')) === true; } catch { return false; } })();
+          const can = (() => { try { return ctx.base.canManage(String(p?.senderId || ''), String(p?.platform || p?.replyTarget?.platform || '')) === true; } catch { return false; } })();
           if (!can) return '只有主人能清空关键词。';
           await mutate((next) => { delete next[gk]; return next; });
           return '🧹 已清空本群关键词。';
@@ -130,6 +130,8 @@ export default {
         const text = String(payload.text || '').trim();
         if (!gk || !text) return;
         if (/^[/／]/.test(text)) return;
+        // @ 机器人时交给 agent 回复，关键词不再抢答（避免一条消息双回复）
+        if (payload.wasMentioned === true) return;
         const table = load()[gk] || {};
         const hit = matchKeywordFast(table, text);
         if (!hit) return;

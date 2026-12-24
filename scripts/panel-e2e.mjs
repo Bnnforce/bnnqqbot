@@ -96,7 +96,9 @@ const readCalls = [
 ];
 let readOk = 0;
 const readBad = [];
-for (const [method, payload] of readCalls) {
+const v4Ready = st.body?.result?.value?.v4?.sharedKnowledge === true;
+if (!v4Ready) quiet('skip: 运行中的插件还没重启到 4.0（admin.status 无 v4 标记）；内置模块已从插件目录加载，旧引擎的 modules.detail 会找不到 Bot/modules 副本，重启后验证');
+for (const [method, payload] of (v4Ready ? readCalls : [])) {
   const r = await call(method, payload);
   if (r.status === 200 && r.body?.result?.ok === true) readOk += 1;
   else readBad.push(method + ' HTTP ' + r.status + ' ' + String(r.body?.result?.error?.code || r.body?.result?.error?.message || '').slice(0, 60));

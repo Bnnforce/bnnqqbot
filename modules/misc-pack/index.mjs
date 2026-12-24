@@ -22,6 +22,7 @@ import engine9 from './engines/misc-stats/index.mjs';
 import engine10 from './engines/misc-groupinfo/index.mjs';
 import engine11 from './engines/misc-admin/index.mjs';
 import engine12 from './engines/misc-badword/index.mjs';
+import engine13 from './engines/misc-history/index.mjs';
 
 export const meta = {
   id: 'misc-pack',
@@ -50,8 +51,14 @@ export default {
       ['misc-groupinfo', engine10],
       ['misc-admin', engine11],
       ['misc-badword', engine12],
+      ['misc-history', engine13],
     ];
     for (const [legacyId, engine] of engines) {
+      // 内置功能开关：features.<engineId> 关掉后不注册（命令/工具/事件全不出现）
+      if (typeof ctx.featureEnabled === 'function' && !ctx.featureEnabled(legacyId)) {
+        if (typeof ctx.logger?.info === 'function') ctx.logger.info('功能已关闭，跳过 ' + legacyId);
+        continue;
+      }
       // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，
       // 保证注册不炸（正式运行一定有 scope，数据按原 id 隔离）。
       const sub = typeof ctx.scope === 'function' ? ctx.scope(legacyId) : ctx;

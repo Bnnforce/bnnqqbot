@@ -187,6 +187,14 @@ export default {
         if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
           const key = safeKey(raw.slice(raw.indexOf(' ') + 1));
           if (!key) return '格式：/表情包 添加 <关键词>（同时带图或引用图片消息）';
+          // 已有表情包不能被其他人随手覆盖（新关键词谁都能加；覆盖要主人/管理员/原添加者）
+          const oldSticker = stickers[key];
+          if (oldSticker) {
+            const sidNow = String(c.senderId || '');
+            const pfSticker = String(c.platform || c.replyTarget?.platform || '');
+            const mayReplace = (() => { try { return ctx.isOwner(sidNow, pfSticker) === true || (typeof ctx.canManage === 'function' && ctx.canManage(sidNow, pfSticker) === true); } catch { return false; } })() || String(oldSticker.by || '') === sidNow;
+            if (!mayReplace) return '表情包「' + key + '」是别人加的，只有主人或添加者能覆盖（换个关键词，或让主人删掉）。';
+          }
           const image = await currentImage(c);
           if (!image) return '没找到图片：把图片和「/表情包 添加 ' + key + '」一起发，或引用一条图片消息。';
           let info;
@@ -197,7 +205,7 @@ export default {
           const ext = extname(image).toLowerCase();
           if (!STICKER_EXTS.includes(ext)) return '不支持的表情包格式（只收 png/jpg/gif/webp）：' + ext;
           try { mkdirSync(stickerDir(), { recursive: true }); } catch (e) { return '创建表情包目录失败：' + (e instanceof Error ? e.message : String(e)); }
-          const file = key + '-' + Date.now().toString(36) + ext;
+          const file = key + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + ext;
           try { copyFileSync(image, join(stickerDir(), file)); } catch (e) { return '保存表情包失败：' + (e instanceof Error ? e.message : String(e)); }
           let count = 0;
           await mutateStickers((cur) => { const old = cur[key]; if (old && old.file) { try { unlinkSync(join(stickerDir(), basename(String(old.file)))); } catch { /* ignore */ } } cur[key] = { file, at: Date.now(), by: String(c.senderId || '') }; const keys = Object.keys(cur); if (keys.length > MAX_STICKERS) for (const k of keys.slice(0, keys.length - MAX_STICKERS)) { try { unlinkSync(join(stickerDir(), basename(String(cur[k]?.file || '')))); } catch { /* ignore */ } delete cur[k]; } count = Object.keys(cur).length; return cur; });
@@ -208,7 +216,8 @@ export default {
           if (!key) return '格式：/表情包 删除 <关键词>';
           const hit = stickers[key];
           if (!hit) return '没有这个表情包：' + key;
-          const canManage = ctx.isOwner(String(c.senderId || '')) || (typeof ctx.canManage === 'function' && ctx.canManage(String(c.senderId || ''))) || String(hit.by || '') === String(c.senderId || '');
+          const pfStickerDel = String(c.platform || c.replyTarget?.platform || '');
+          const canManage = ctx.isOwner(String(c.senderId || ''), pfStickerDel) || (typeof ctx.canManage === 'function' && ctx.canManage(String(c.senderId || ''), pfStickerDel)) || String(hit.by || '') === String(c.senderId || '');
           if (!canManage) return '只有主人或添加者能删除表情包。';
           try { unlinkSync(join(stickerDir(), basename(String(hit.file)))); } catch { /* ignore */ }
           await mutateStickers((cur) => { delete cur[key]; return cur; });

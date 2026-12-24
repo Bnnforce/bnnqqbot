@@ -127,8 +127,8 @@ export default {
     });
     const toolDeps = { ...base.deps, logger: ctx.logger };
     const memoryTools = [makeReadMemoryTool(toolDeps), makeWriteMemoryTool(toolDeps)];
-    /** 群记忆数据接口（基础层 kinds.memory） */
-    const memoryKinds = base && base.kinds ? base.kinds.memory : null;
+    /** 群记忆数据接口：统一知识记忆库优先（2026-12 合并），旧 kinds.memory 兜底 */
+    const memoryKinds = base && base.kinds ? (base.kinds.knowledge || base.kinds.memory) : null;
     /** 基础层 deps（{paths, registry, config}），kinds 读写都要它 */
     const deps = base && base.deps ? base.deps : null;
 

@@ -20,6 +20,7 @@ import engine7 from './engines/play-calendar/index.mjs';
 import engine8 from './engines/play-redpacket/index.mjs';
 import engine9 from './engines/play-chest/index.mjs';
 import engine10 from './engines/play-give/index.mjs';
+import engine11 from './engines/play-guess/index.mjs';
 
 export const meta = {
   id: 'play-pack',
@@ -46,8 +47,14 @@ export default {
       ['play-redpacket', engine8],
       ['play-chest', engine9],
       ['play-give', engine10],
+      ['play-guess', engine11],
     ];
     for (const [legacyId, engine] of engines) {
+      // 内置功能开关：features.<engineId> 关掉后不注册（命令/工具/事件全不出现）
+      if (typeof ctx.featureEnabled === 'function' && !ctx.featureEnabled(legacyId)) {
+        if (typeof ctx.logger?.info === 'function') ctx.logger.info('功能已关闭，跳过 ' + legacyId);
+        continue;
+      }
       // ctx.scope 是模块系统 v1.1 起的子作用域 API；旧宿主/测试桩没有时退回父 ctx，
       // 保证注册不炸（正式运行一定有 scope，数据按原 id 隔离）。
       const sub = typeof ctx.scope === 'function' ? ctx.scope(legacyId) : ctx;

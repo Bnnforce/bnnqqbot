@@ -87,6 +87,20 @@ export default {
     const load = () => ctx.data.json('work.json', {});
     const mutate = (fn) => ctx.data.update('work.json', (cur) => fn(cur && typeof cur === 'object' ? { ...cur } : {}));
     const groupOf = (p) => (p?.scope === 'group' && gkOf(p) && gkOf(p) !== 'global') ? gkOf(p) : '';
+    /**
+     * 能不能改/删这一条（待办、日程）。
+     *
+     * 规则：自己加的可以；主人/管理员可以改任何人的。
+     * 旧数据没有 `byId`（只有昵称），按保守处理——只给主人/管理员，
+     * 否则任何人都能凭一条过期昵称删别人的条目。
+     */
+    const canEditItem = (item, p) => {
+      const uid = String(p?.senderId || '');
+      if (!uid) return false;
+      const pf = String(p?.platform || p?.replyTarget?.platform || '');
+      try { if (ctx.isOwner(uid, pf) || ctx.canManage(uid, pf)) return true; } catch { /* 门禁读不到就按非主人 */ }
+      return Boolean(item && String(item.byId || '') && String(item.byId) === uid);
+    };
 
     /* ── /待办 ── */
     ctx.command({
@@ -106,7 +120,7 @@ export default {
         if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
           const text = raw.slice(raw.indexOf(' ') + 1).trim().slice(0, 120);
           if (!text) return '格式：/待办 添加 内容';
-          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.todos = (Array.isArray(x.todos) ? x.todos : []).concat([{ id: 't' + Date.now().toString(36), text, by: name, at: Date.now(), done: false }]).slice(-MAX_TODOS); return next; });
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.todos = (Array.isArray(x.todos) ? x.todos : []).concat([{ id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, by: name, byId: uid, at: Date.now(), done: false }]).slice(-MAX_TODOS); return next; });
           return '✅ 已添加待办：' + text;
         }
         if (raw.startsWith('完成 ') || raw.startsWith('done ')) {
@@ -119,9 +133,12 @@ export default {
         if (raw.startsWith('删除 ') || raw.startsWith('del ')) {
           const n = Number(raw.split(/\s+/)[1]);
           if (!Number.isFinite(n) || n < 1) return '格式：/待办 删除 <序号>';
+          const target = Array.isArray(todos) ? todos[n - 1] : null;
+          if (!target) return '没有第 ' + n + ' 条待办。';
+          if (!canEditItem(target, p)) return '只能删自己加的待办（主人/管理员可删任何人的）。';
           let hit = null;
-          await mutate((next) => { const cur = next[gk]?.todos; if (!Array.isArray(cur) || !cur[n - 1]) return undefined; cur.splice(n - 1, 1); hit = true; return next; });
-          return hit ? '🗑️ 已删除第 ' + n + ' 条待办。' : '没有第 ' + n + ' 条待办。';
+          await mutate((next) => { const cur = next[gk]?.todos; if (!Array.isArray(cur) || !cur[n - 1] || String(cur[n - 1].id) !== String(target.id)) return undefined; cur.splice(n - 1, 1); hit = true; return next; });
+          return hit ? '🗑️ 已删除第 ' + n + ' 条待办。' : '待办已变化，重试一次。';
         }
         return '格式：/待办 查看 | /待办 添加 内容 | /待办 完成 <序号> | /待办 删除 <序号>';
       },
@@ -144,9 +161,12 @@ export default {
         if (raw.startsWith('取消 ') || raw.startsWith('del ') || raw.startsWith('cancel ')) {
           const n = Number(raw.split(/\s+/)[1]);
           if (!Number.isFinite(n) || n < 1) return '格式：/日程 取消 <序号>';
+          const target = items[n - 1];
+          if (!target) return '没有第 ' + n + ' 条日程。';
+          if (!canEditItem(target, p)) return '只能取消自己加的日程（主人/管理员可取消任何人的）。';
           let hit = null;
-          await mutate((next) => { const cur = (next[gk]?.schedules || []).filter((s) => !s.cancelled); if (!cur[n - 1]) return undefined; cur[n - 1].cancelled = true; hit = cur[n - 1]; return next; });
-          return hit ? ('🗑️ 已取消：' + hit.text) : '没有第 ' + n + ' 条日程。';
+          await mutate((next) => { const cur = (next[gk]?.schedules || []).filter((s) => !s.cancelled); const one = cur.find((s) => String(s.id) === String(target.id)); if (!one) return undefined; one.cancelled = true; hit = one; return next; });
+          return hit ? ('🗑️ 已取消：' + hit.text) : '日程已变化，重试一次。';
         }
         // 添加：支持「/日程 添加 明天 09:00 开会」与裸写法「/日程 明天 09:00 开会」
         if (raw.startsWith('添加 ') || raw.startsWith('add ')) {
@@ -154,13 +174,13 @@ export default {
           const r = parseScheduleText(rest);
           if (r.error) return r.error;
           const name = String(p.senderName || p.senderId || '').slice(0, 20);
-          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at: r.at, text: r.text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: r.at, text: r.text, by: name, byId: String(p.senderId || ''), created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
           return '📅 已添加日程：' + fmt(r.at) + ' — ' + r.text;
         }
         const bare = parseScheduleText(raw);
         if (!bare.error) {
           const name = String(p.senderName || p.senderId || '').slice(0, 20);
-          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36), at: bare.at, text: bare.text, by: name, created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
+          await mutate((next) => { const x = next[gk] || (next[gk] = {}); x.schedules = (Array.isArray(x.schedules) ? x.schedules : []).concat([{ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: bare.at, text: bare.text, by: name, byId: String(p.senderId || ''), created: Date.now(), cancelled: false, notified: false }]).slice(-MAX_SCHEDULES); return next; });
           return '📅 已添加日程：' + fmt(bare.at) + ' — ' + bare.text;
         }
         if (bare.kind === 'time') return bare.error;

@@ -58,17 +58,61 @@ async function api(method, path, body) {
   return { status: res.status, json, text };
 }
 
-/** 从 CHANGELOG 取该版本的说明正文。 */
-function changelogOf(version) {
+/** 语义化版本比较（只比 x.y.z，忽略预发布后缀）。 */
+function cmpVer(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const x = Number(pa[i]) || 0;
+    const y = Number(pb[i]) || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+/** 解析 CHANGELOG 的全部版本段落（按文件顺序，新版本在前）。 */
+function changelogSections() {
   try {
     const cl = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
-    const res = new RegExp('^#{2,3} ' + version.replace(/\./g, '\\.') + '[^\\n]*$', 'm');
-    const m = res.exec(cl);
-    if (!m) return 'Release ' + version;
-    const rest = cl.slice(m.index + m[0].length);
-    const next = rest.search(/^#{2,3} \d+\.\d+\.\d+/m);
-    return cl.slice(m.index, next === -1 ? cl.length : m.index + m[0].length + next).trim();
-  } catch { return 'Release ' + version; }
+    const heads = [];
+    const re = /^#{2,3}\s*(\d+\.\d+\.\d+)[^\n]*$/gm;
+    let m;
+    while ((m = re.exec(cl))) heads.push({ version: m[1], start: m.index });
+    return heads.map((h, i) => ({
+      version: h.version,
+      text: cl.slice(h.start, i + 1 < heads.length ? heads[i + 1].start : cl.length).trim(),
+    }));
+  } catch { return []; }
+}
+
+/**
+ * 取「上一已发布版本 → 本次版本」之间的全部更新（不含上一版本本身）。
+ *
+ * 发布说明不能只写最后一条改动：中间没单独发版的版本段落要一起带出去。
+ * 版本区间内的段落按 CHANGELOG 原顺序拼接；找不到任何段落时退回简版。
+ *
+ * @param {string} version 本次版本
+ * @param {string} [prev] 上一已发布版本（空 = 不限下界）
+ * @returns {string}
+ */
+function changelogOf(version, prev) {
+  const sections = changelogSections();
+  const picked = sections.filter((s) => cmpVer(s.version, version) <= 0 && (!prev || cmpVer(s.version, prev) > 0));
+  if (picked.length === 0) return 'Release ' + version;
+  return picked.map((s) => s.text).join('\n\n');
+}
+
+/** 查 GitHub 上比 version 小的最新已发布版本（查不到返回空串，退回单版本说明）。 */
+async function latestReleasedBefore(version) {
+  const r = await api('GET', '/releases?per_page=100');
+  if (r.status !== 200 || !Array.isArray(r.json)) return '';
+  let best = '';
+  for (const rel of r.json) {
+    const tag = String(rel?.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+$/.test(tag)) continue;
+    if (cmpVer(tag, version) < 0 && (!best || cmpVer(tag, best) > 0)) best = tag;
+  }
+  return best;
 }
 
 /** 上传 tgz 附件。 */
@@ -111,10 +155,14 @@ async function releaseVersion(version) {
     await uploadAsset(existing.json.id, version);
     return;
   }
+  // 发布说明 = 「上一已发布版本 → 本次版本」的全部更新（中间未单独发版的段落一起带出）
+  const prev = await latestReleasedBefore(version);
+  const body = changelogOf(version, prev);
+  console.log('  说明区间：' + (prev ? 'v' + prev + ' → ' : '（无上一版本）→ ') + 'v' + version + '（' + body.length + ' 字符）');
   const r = await api('POST', '/releases', {
     tag_name: tag,
     name: 'dsh-bnnqqbot ' + version,
-    body: changelogOf(version),
+    body,
     draft: false,
     prerelease: false,
   });
@@ -134,8 +182,19 @@ if (args.includes('--all')) {
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   for (const v of versions) await releaseVersion(v);
+} else if (args[0] === '--notes') {
+  // 只打印将写进 Release 的说明正文，供发版前核对（不创建、不上传）
+  const target = String(args[1] || '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(target)) {
+    console.log('用法: node scripts/release.mjs --notes <version>');
+  } else {
+    const prev = await latestReleasedBefore(target);
+    console.log('上一已发布版本：' + (prev ? 'v' + prev : '（无）'));
+    console.log('---- 说明正文 ----');
+    console.log(changelogOf(target, prev));
+  }
 } else if (args[0]) {
   await releaseVersion(args[0].replace(/^v/, ''));
 } else {
-  console.log('用法: node scripts/release.mjs <version> | --all');
+  console.log('用法: node scripts/release.mjs <version> | --all | --notes <version>');
 }

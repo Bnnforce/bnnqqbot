@@ -49,7 +49,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 特色能力（生活模拟、漫游、情绪、叙事、记忆、玩法）的引擎实现都在 `modules/<id>/lib/` 里，
 基础层只保留通用能力与能力门面（`base.lifeSim` / `base.mood` / `base.bilibili` 通过 `ctx.provide` 注册，模块未启用时为 null）。
 
-### modules —— 能力（6 个内置模块 / 37 个引擎）
+### modules —— 能力（6 个内置模块 / 39 个引擎）
 
 内置模块是**整合包**（整包启停）+ 合并在包内的引擎目录 `modules/<pack>/engines/<id>/`：
 
@@ -57,12 +57,12 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 |---|---|---|
 `mem-pack` | 记忆：群/人/黑话/生日/关系/唤醒/去年今天/人格/人生事件 | 9 |
 `nar-pack` | 叙事：群史/日记/生活模拟/回忆录 | 4 |
-`play-pack` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历/红包/宝箱/赠送 | 11 |
-`misc-pack` | 杂项：主动逛 B 站 / 周报 / 自检 / 群社交 / 待办日程 / 知识库 / 媒体 / 群活跃 / 关键词回复 / 群统计 / 群信息 / 成员资料 / 群管理（禁言/解禁/踢/撤回）/ 违禁词 | 13 |
+`play-pack` | 玩法：签到/抽签/猜拳/掷骰/抽卡/结缘/积分榜/日历/红包/宝箱/赠送/猜数字 | 12 |
+`misc-pack` | 杂项：主动逛 B 站 / 周报 / 自检 / 群社交 / 待办日程 / 知识库 / 媒体 / 群活跃 / 关键词回复 / 群统计 / 群信息 / 成员资料 / 群管理（禁言/解禁/踢/撤回）/ 违禁词 / 历史搜索 | 14 |
 `nar-mood` | 情绪引擎（独立模块） | — |
 `example-ping` | 示例模块 | — |
 
-共 37 个引擎 / 66 条命令 / 66 个工具。
+共 39 个引擎 / 72 条命令 / 69 个工具（含 memory_search / memory_write / memory_list）。
 
 每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on/provide/turnContext/onTurnEnd/defineConfig` 注册能力。
 模块内的引擎/工具实现放在 `modules/<id>/lib/`，经 `lib/caps.mjs` 注入 `ctx.base` 能力，**不 import 插件 lib/**。
@@ -75,7 +75,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 QQ 平台
   → bot 事件
   → middleware-setup：归一化成 commandCtx
-  → ① 命令表匹配（66 个命令）
+  → ① 命令表匹配（72 个命令）
       命中 → 模块 run(ctx)
   → ② 没命中 → 进 agent（LLM）
       人格层 + 规则层 + 工具指引 + 群聊背景

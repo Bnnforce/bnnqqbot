@@ -2,6 +2,6 @@ id=misc-pack
 name=杂项整合包
 version=1.0.0
 apiVersion=1
-description=B站漫游 / 自检 / 周报 / 群社交 / 待办日程 / 知识库 / 媒体 / 群活跃 / 关键词回复 / 群统计 / 群信息 / 成员资料 / 群管理 / 违禁词（原 misc-* 模块合并）
+description=B站漫游 / 自检 / 周报 / 群社交 / 待办日程 / 知识库 / 媒体 / 群活跃 / 关键词回复 / 群统计 / 群信息 / 成员资料 / 群管理 / 违禁词 / 历史搜索（原 misc-* 模块合并）
 author=Bnnforce
 builtin=true

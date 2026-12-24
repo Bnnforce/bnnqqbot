@@ -1,0 +1,7 @@
+id=misc-history
+name=历史搜索
+version=1.0.0
+apiVersion=1
+description=搜索本群最近 7 天的历史消息：/历史 [关键词]（只读）
+author=Bnnforce
+builtin=true

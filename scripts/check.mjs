@@ -45,8 +45,8 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const CHECK_PACKS = {
   'mem-pack': ['mem-memory', 'mem-people', 'mem-slang', 'mem-birthday', 'mem-relation', 'mem-events', 'mem-persona', 'mem-wake', 'mem-thisday'],
   'nar-pack': ['nar-chronicle', 'nar-diary', 'nar-memoir', 'nar-life'],
-  'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar', 'play-redpacket', 'play-chest', 'play-give'],
-  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly', 'misc-social', 'misc-work', 'misc-kb', 'misc-media', 'misc-activity', 'misc-keyword', 'misc-stats', 'misc-groupinfo', 'misc-admin', 'misc-badword'],
+  'play-pack': ['play-checkin', 'play-dice', 'play-fortune', 'play-lottery', 'play-rps', 'play-pairing', 'play-hub', 'play-calendar', 'play-redpacket', 'play-chest', 'play-give', 'play-guess'],
+  'misc-pack': ['misc-roam', 'misc-selfcheck', 'misc-weekly', 'misc-social', 'misc-work', 'misc-kb', 'misc-media', 'misc-activity', 'misc-keyword', 'misc-stats', 'misc-groupinfo', 'misc-admin', 'misc-badword', 'misc-history'],
 };
 /** 引擎 id → 仓库内相对路径（合并包后原模块在 modules/<pack>/engines/<id>） */
 const moduleRelPath = (id) => {
@@ -1559,7 +1559,28 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     });
     if (stolen !== false) problems24.push('抢了审批按钮（应返回 false）');
 
-    if (problems24.length === 0) pass('play-button', actions.length + ' 个回调动作，点击直出结果');
+    // 按钮执行仅主人命令：必须和斜杠命令同口径，不能绕过 ownerOnly
+    let secretRuns = 0;
+    base.registerCommands([{ name: ['秘密命令'], ownerOnly: true, run: async () => { secretRuns += 1; return '秘密执行了'; } }]);
+    const clickSecret = () => ch.handleInteraction({
+      id: 'E3', group_openid: 'G1', group_member_openid: uid,
+      data: { resolved: { button_data: JSON.stringify({ t: 'cmd', c: '/秘密命令' }) } },
+    });
+    sent.length = 0;
+    await clickSecret();
+    await new Promise((r) => setTimeout(r, 250));
+    if (secretRuns !== 0) problems24.push('非主人点按钮执行了 ownerOnly 命令（绕过命令门禁）');
+    if (!sent.some((s) => /只有主人/.test(String(s.md)))) problems24.push('按钮执行 ownerOnly 命令被拒时没给主人门禁提示');
+    const prevIsOwner = base.isOwner;
+    base.isOwner = () => true;
+    sent.length = 0;
+    await clickSecret();
+    await new Promise((r) => setTimeout(r, 250));
+    base.isOwner = prevIsOwner;
+    if (secretRuns !== 1) problems24.push('主人点按钮没执行 ownerOnly 命令');
+    if (!sent.some((s) => /秘密执行了/.test(String(s.md)))) problems24.push('主人按钮命令结果没发出来');
+
+    if (problems24.length === 0) pass('play-button', actions.length + ' 个回调动作，点击直出结果；ownerOnly 按钮命令有主人门禁');
     else fail('play-button', problems24.slice(0, 2).join(' | '));
   } catch (error) {
     fail('play-button', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 100));
@@ -2655,6 +2676,22 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     });
     if (bad !== false) problems46.push('不存在的命令没被拒');
 
+    // ③.5 /流水：读本人 ledger，倒序、条数限制、正负号与原因
+    const flowCmd = cmds.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('流水'));
+    if (!flowCmd) problems46.push('play-hub 没注册 /流水 命令');
+    else {
+      const fu = 'FEDCBA9876543210FEDCBA9876543210';
+      await base.ledger.award({ openid: fu, amount: 5, reason: '签到' });
+      await base.ledger.award({ openid: fu, amount: 3, reason: '抽签' });
+      await base.ledger.pay(fu, 2, '抽卡');
+      const flow2 = String(await flowCmd.run({ senderId: fu, groupId: 'G_CHK_BTN', scope: 'group', args: '2' }));
+      if (!/积分流水/.test(flow2) || !/\+3 分 · 抽签/.test(flow2) || !/-2 分 · 抽卡/.test(flow2) || /签到/.test(flow2)) problems46.push('流水最近 2 条不对：' + flow2.replace(/\n/g, ' ').slice(0, 140));
+      const flowAll = String(await flowCmd.run({ senderId: fu, groupId: 'G_CHK_BTN', scope: 'group', args: '99' }));
+      if (!/\+5 分 · 签到/.test(flowAll) || !/余额 6 分/.test(flowAll)) problems46.push('流水全部/余额不对：' + flowAll.replace(/\n/g, ' ').slice(0, 160));
+      const flowNone = String(await flowCmd.run({ senderId: '0123456789ABCDEF0123456789ABCDE0', groupId: 'G_CHK_BTN', scope: 'group', args: '' }));
+      if (!/还没有积分流水/.test(flowNone)) problems46.push('流水无记录提示不对：' + flowNone);
+    }
+
     // ④ play-hub 的按钮必须全部用 cmd: 形式
     const hubSrc = readFileSync(j(ROOT, 'modules/play-pack/engines/play-hub/index.mjs'), 'utf8');
     if (/cmd: '\//.test(hubSrc)) problems46.push('play-hub 还有 type 2 指令按钮');
@@ -2788,58 +2825,29 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const { existsSync: ex, readdirSync: rd, statSync: st, readFileSync: rf } = await import('node:fs');
     const problems49 = [];
 
-    // ① dev-sync 必须同步 Bot/modules（否则改了代码重启还是旧的）
+    // ① dev-sync 仍负责 Bot/modules（4.0：退役内置副本，只留用户模块）
     const dsSrc = rf(j(ROOT, 'scripts/dev-sync.mjs'), 'utf8');
-    if (!/syncBotModules/.test(dsSrc)) problems49.push('dev-sync 没同步 Bot/modules');
+    if (!/syncBotModules/.test(dsSrc)) problems49.push('dev-sync 没管 Bot/modules');
 
-    // ② 找出 workspace 的 Bot/modules，逐个比对内置模块
+    // ② 4.0：内置模块固化在插件目录（ROOT/modules），Bot/modules 只放用户模块
     let botMods = '';
-    // 优先从仓库位置反推工作区（<ws>/repos/<name> → <ws>）。
-    // 不能用 DSH_WORKSPACE：那个环境变量在沙盒里指向 ~/.dsh/workspaces，
-    // 里面有一份**旧的模块副本**，比错了目录会报一堆假的不一致（实测 5 个）。
     const wsCandidates = [resolve(ROOT, '..', '..')].filter(Boolean);
     for (const ws of wsCandidates) {
       if (ex(j(ws, 'Bot', 'modules'))) { botMods = j(ws, 'Bot', 'modules'); break; }
     }
     if (!botMods) {
       // 没有安装环境不算错（比如 CI）
-      pass('bot-modules-sync', 'dev-sync 会同步 Bot/modules（本机无安装目录）');
+      pass('bot-modules-sync', '内置模块固化在插件目录，Bot/modules 只放用户模块（本机无安装目录）');
     } else {
-      // 全量比对（含 lib/ 子目录）：阶段 5 起模块有引擎文件，只比 index.mjs 会漏
       const srcNames = rd(j(ROOT, 'modules')).filter((n) => {
         try { return st(j(ROOT, 'modules', n)).isDirectory(); } catch { return false; }
       });
-      const walkAll = (dir, prefix, out) => {
-        for (const n of rd(dir)) {
-          const full = j(dir, n);
-          let stt; try { stt = st(full); } catch { continue; }
-          const rel = prefix ? prefix + '/' + n : n;
-          if (stt.isDirectory()) walkAll(full, rel, out);
-          else out.push(rel);
-        }
-        return out;
-      };
-      let diff = 0;
-      let checkedFiles = 0;
-      const diffNames = [];
-      for (const n of srcNames) {
-        const files = walkAll(j(ROOT, 'modules', n), '', []);
-        for (const rel of files) {
-          if (!/\.(mjs|js|prop)$/.test(rel)) continue;
-          const a = j(ROOT, 'modules', n, rel);
-          const b = j(botMods, n, rel);
-          checkedFiles += 1;
-          if (!ex(b)) { diff += 1; diffNames.push(n + '/' + rel + '(缺)'); continue; }
-          try {
-            if (!rf(a).equals(rf(b))) { diff += 1; diffNames.push(n + '/' + rel); }
-          } catch { /* 读失败跳过 */ }
-        }
-      }
-      if (diff > 0) {
-        problems49.push(diff + ' 个模块文件与仓库不一致：' + diffNames.slice(0, 3).join(', '));
+      const leftovers = srcNames.filter((n) => ex(j(botMods, n)));
+      if (leftovers.length > 0) {
+        problems49.push('Bot/modules 仍有内置模块副本（4.0 应只在插件目录加载）：' + leftovers.slice(0, 4).join(', ') + '（跑 node scripts/dev-sync.mjs 会移到 _retired/）');
       }
       if (problems49.length === 0) {
-        pass('bot-modules-sync', srcNames.length + ' 个内置模块 / ' + checkedFiles + ' 个文件与 Bot/modules 一致');
+        pass('bot-modules-sync', '内置模块固化在插件目录（' + srcNames.length + ' 个），Bot/modules 无内置副本、只放用户模块');
       } else {
         fail('bot-modules-sync', problems49.slice(0, 2).join(' | '));
       }
@@ -3396,6 +3404,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/sendCard\(c, \{[\s\S]{0,200}再来一张/.test(hubSrc)) {
       problems58.push('来张图后面没跟带按钮的卡片');
     }
+    // ④ QQ 素材接口只能用于 QQ：其他平台走自己的 api（否则白传 QQ 素材库/误判失败）
+    if (/const api = ctx\.base\.qqApi;/.test(hubSrc)) problems58.push('来张图仍写死 ctx.base.qqApi（非 QQ 平台会白传素材）');
+    if (!/apiForPlatform\?\.?\(?|apiForPlatform\(pf\)/.test(hubSrc)) problems58.push('来张图没按平台取 api');
 
     try { rmSync(ws, { recursive: true, force: true }); } catch {}
 
@@ -5206,6 +5217,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (JSON.stringify(op.resolveOwnerIds({ configOwners: cfgO, memberOwners: memO, source: 'config' })) !== JSON.stringify(['C1', 'C2'])) problems91.push('config 来源不对');
     if (JSON.stringify(op.resolveOwnerIds({ configOwners: cfgO, memberOwners: memO, source: 'members' })) !== JSON.stringify(['M1', 'C1'])) problems91.push('members 来源不对');
     if (op.ownerSourceOf('C1', { configOwners: cfgO, memberOwners: memO }) !== 'both') problems91.push('来源 both 不对');
+    // ①b openid 大小写/空白不敏感（大小写不一致的主人不能被判成陌生人）
+    if (op.ownerSourceOf('c1', { configOwners: cfgO, memberOwners: memO }) !== 'both') problems91.push('openid 小写没被识别为同一主人');
+    if (op.ownerSourceOf(' C1 ', { configOwners: cfgO, memberOwners: memO }) !== 'both') problems91.push('openid 带空白没被识别');
+    const res91 = op.createOwnerResolver({ configOwners: () => ['ABC123'], memberOwners: () => [] });
+    if (res91.isOwner('abc123') !== true || res91.isOwner(' ABC123 ') !== true) problems91.push('解析器 isOwner 没折叠大小写/空白');
+    if (res91.isOwner('') !== false) problems91.push('空 openid 被判成主人');
+    if (JSON.stringify(res91.owners()) !== JSON.stringify(['ABC123'])) problems91.push('owners() 不该改原名');
     if (op.normalizeOwnerPolicy({ source: 'hack' }).source !== 'merge') problems91.push('非法来源没回默认');
 
     // ② base 统一判定：配置主人可识别、空名单 fail-closed、policy 同步
@@ -5219,6 +5237,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!Array.isArray(b.policy.owners) || !b.policy.owners.includes('CFG1')) problems91.push('policy.owners 没跟统一解析器同步');
     if (b.policy.check({ actor: 'CFG1', require: 'owner' }).allowed !== true) problems91.push('policy.check owner 放行失败');
     if (b.policy.check({ actor: 'X', require: 'owner' }).allowed !== false) problems91.push('policy.check 非主人没拒');
+    if (b.policy.check({ actor: 'cfg1', require: 'owner' }).allowed !== true) problems91.push('policy.check 没折叠 openid 大小写');
     const bEmpty = initBase({ workspace: ws, logger: quiet, config: { ownerIds: [] } });
     if (bEmpty.isOwner('ANYONE') !== false) problems91.push('空名单不是 fail-closed');
     rmt(ws, { recursive: true, force: true });
@@ -5836,6 +5855,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (key === 'maxQueue') return 20;
       if (key === 'historyLimit') return 10;
       if (key === 'processingTimeoutMs') return 1800000;
+      if (key === 'logging') return { keepDays: 7 };
+      if (key === 'knowledge') return { autoScan: true };
       if (key === 'askTimeoutMs') return 300000;
       return null;
     };
@@ -5897,6 +5918,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     for (const [key, value] of bads) {
       const r = await h('config.set', { [key]: value, expectedAppId: '1000000000' });
       if (r.ok !== false) problems116.push('非法值没被拒：' + key);
+    }
+    // ④b 说明文案不能承诺 schema 达不到的值（曾写「<=0 不超时」，但 min 是 10 秒，填 0 直接被拒）
+    {
+      const line116 = (cfgSrc.split('\n').find((l) => l.includes('processingTimeoutMs: Schema.number()')) || '');
+      if (line116 && /<=0\s*不超时/.test(line116)) problems116.push('processingTimeoutMs 说明写了 <=0 不超时，但 schema 最小 10 秒（填 0 会被拒）');
+      if (line116 && !/interrupt/.test(line116)) problems116.push('processingTimeoutMs 说明没指出「完全不超时」的正确做法（messageHandlingMode=interrupt）');
     }
 
     // ③b 面板表单必须覆盖每个 schema 键（2026-12-22 真机发现：多平台 7 个键只在 schema/服务端，前端 EDITABLE_KEYS 没接 → 面板看不到也改不了）
@@ -6304,7 +6331,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       // 描述里写了「仅主人」就必须有结构化 ownerOnly（否则执行层不会拦）
       if (/仅主人|只有主人/.test(desc) && c.ownerOnly !== true) problems125.push('/' + names[0] + ' 描述说仅主人但没有 ownerOnly 标记');
     }
-    const expectOwner = ['黑话加', '运行体检', '任务', '卡片测试', 'bili登录', '主动', '生日删', '人格切换'];
+    const expectOwner = ['黑话加', '黑话删', '运行体检', '任务', '卡片测试', 'bili登录', '主动', '生日删', '人格切换'];
     for (const n of expectOwner) if (!ownerCmds.includes(n)) problems125.push('缺少 ownerOnly 标记：/' + n);
 
     if (problems125.length === 0) pass('command-gates', cmds125.length + ' 个模块命令元数据规范、' + ownerCmds.length + ' 个仅主人命令执行层强制、/bot-help 可见');
@@ -6822,7 +6849,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(kinds + ' 类数据 kind').test(rd142)) problems142.push('README 数据 kind 数应为 ' + kinds);
     if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
     if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
-    if (!/7 组/.test(rd142)) problems142.push('README 配置分组数应为 7');
+    if (!/9 组/.test(rd142)) problems142.push('README 配置分组数应为 9');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
     if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
@@ -6838,7 +6865,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (rd142.includes(bad)) problems142.push('README 仍有旧数字：' + bad);
     }
 
-    if (problems142.length === 0) pass('readme-claims', 'README 数字与实现一致（kind ' + kinds + ' / 子页 ' + subtabCount + ' / 门禁 ' + gates + ' / 配置 6 / 自检 150+）');
+    if (problems142.length === 0) pass('readme-claims', 'README 数字与实现一致（kind ' + kinds + ' / 子页 ' + subtabCount + ' / 门禁 ' + gates + ' / 配置 6 / 分组 9 / 自检 150+）');
     else fail('readme-claims', problems142.slice(0, 3).join(' | '));
   } catch (error) {
     fail('readme-claims', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -6865,7 +6892,13 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!pj143.scripts || !/release-checklist/.test(pj143.scripts['release-checklist'] || '')) problems143.push('package.json 缺 release-checklist 脚本');
     const shipSrc143 = readFileSync(join(ROOT, 'scripts/ship.mjs'), 'utf8');
     if (!/release-checklist/.test(shipSrc143)) problems143.push('ship 没有先跑发布前核对');
-    if (problems143.length === 0) pass('release-doc', '发布核对文档存在（自动项全通过 + 手动项待确认）+ ship 发版前必跑');
+    // 发版说明必须是「上一已发布版本 → 本次版本」的全部更新（累积，不是只写最后一条）
+    const relSrc143 = readFileSync(join(ROOT, 'scripts/release.mjs'), 'utf8');
+    if (!/function changelogSections\(/.test(relSrc143) || !/latestReleasedBefore\(/.test(relSrc143)) problems143.push('release.mjs 没有累积发布说明（只取单版本，丢中间未发版的更新）');
+    if (!/changelogOf\(version,\s*prev\)/.test(relSrc143)) problems143.push('release.mjs 创建 Release 时没用上一版本区间说明');
+    const devGuide143 = readFileSync(join(ROOT, 'docs/开发指南.md'), 'utf8');
+    if (!/上一(?:个)?已发布版本/.test(devGuide143)) problems143.push('开发指南没有写发版说明累积规则');
+    if (problems143.length === 0) pass('release-doc', '发布核对文档存在（自动项全通过 + 手动项待确认）+ ship 发版前必跑 + Release 说明累积上一发布版本到本次的全部更新');
     else fail('release-doc', problems143.slice(0, 3).join(' | '));
   } catch (error) {
     fail('release-doc', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -7296,6 +7329,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/function BnnPathsSection\(/.test(cli150)) problems150.push('没有路径管理组件');
     if (!/paneWrapClass\(\"paths\"\)/.test(cli150)) problems150.push('路径页签没有渲染接线');
     if (!/goTo\("manage", "paths"\)/.test(cli150)) problems150.push('总览自检没有跳转路径页的补全入口');
+    // ⑤b 每个二级页签都要有渲染接线（曾漏：系统/运行与排查没有 pane → 点开是空白页）
+    const subtabSrc150 = (/const SUBTABS = \{([\s\S]*?)\n\t\t\t\};/.exec(cli150) || [])[1] || '';
+    const cfgIds150 = [...((/const CONFIG_CATEGORIES = \[([\s\S]*?)\n\t\t\];/.exec(cli150) || [])[1] || '').matchAll(/\["([a-z0-9]+)", "/g)].map((m) => m[1]);
+    const platIds150 = [...((/const PLATFORM_PAGES = \[([^\]]*)\]/.exec(cli150) || [])[1] || '').matchAll(/"([a-z0-9]+)"/g)].map((m) => m[1]);
+    for (const id of [...subtabSrc150.matchAll(/\["([a-z0-9]+)", "/g)].map((m) => m[1])) {
+      const wired = cli150.includes('paneWrapClass("' + id + '")') || new RegExp('tab === "' + id + '"').test(cli150) || cfgIds150.includes(id) || platIds150.includes(id);
+      if (!wired) problems150.push('页签没有渲染接线（会空白）：' + id);
+    }
 
     if (problems150.length === 0) pass('paths-manage', '路径清单带推导 + 缺失可补全（幂等/白名单/不越界）+ 路径推导（~/相对/规范化/Bot根）+ 客户端接线');
     else fail('paths-manage', problems150.slice(0, 3).join(' | '));
@@ -9390,6 +9431,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (/from '\.\.\/\.\.\/lib\//.test(src194)) problems194.push('模块 import 了宿主 lib');
     if (!/\.slice\(-100\)/.test(src194)) problems194.push('提醒列表没有上限（应 slice(-100)）');
     if (!/platform: String\(p\.platform/.test(src194) || !/platform: String\(r\.platform/.test(src194)) problems194.push('提醒没记录/透传 platform（多平台群会误发到 QQ）');
+    if (!/hit\.repeat === 'daily'/.test(src194) || !/nextAt \+= DAY/.test(src194)) problems194.push('每日提醒触发后没有排到下一天（会把周期提醒标完成）');
+    if (!/ctx\.base\.isOwner\(sid/.test(src194)) problems194.push('提醒清空没有主人判断（任何成员可一键清掉全群提醒）');
+    if (!/pfWarn === 'qq'\) api = ctx\.base\.qqApi/.test(src194)) problems194.push('警告禁言在非 QQ 平台仍会退回官方 qqApi（可能禁言到同名 QQ 群）');
     // ⑥ 提醒单条删除：只能删自己设的；删后列表不再显示
     {
       const remindCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('提醒'));
@@ -9404,6 +9448,28 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         if (!/已删除提醒：喝水/.test(del194)) problems194.push('提醒单条删除失败：' + del194.slice(0, 80));
         const after194 = String(await remindCmd194.run(mkP194('SENDER_A', '')));
         if (!/没有待触发的提醒/.test(after194)) problems194.push('提醒删除后列表仍存在：' + after194.slice(0, 80));
+        // 每日提醒：/提醒 每天 08:00 早安；列表带「每天」；可删除
+        const dailyAdd194 = String(await remindCmd194.run(mkP194('SENDER_A', '每天 08:00 早安')));
+        if (!/已设每日提醒：每天 08:00 — 早安/.test(dailyAdd194)) problems194.push('每日提醒创建不对：' + dailyAdd194.slice(0, 100));
+        const dailyList194 = String(await remindCmd194.run(mkP194('SENDER_A', '')));
+        if (!/每天/.test(dailyList194) || !/早安/.test(dailyList194)) problems194.push('每日提醒列表没标每天：' + dailyList194.slice(0, 100));
+        const dailyDel194 = String(await remindCmd194.run(mkP194('SENDER_A', '删除 1')));
+        if (!/已删除提醒：早安/.test(dailyDel194)) problems194.push('每日提醒删除不对：' + dailyDel194.slice(0, 100));
+        // /提醒 清空：普通成员只能清自己设的；主人才能清全部
+        await remindCmd194.run(mkP194('SENDER_A', '10分钟后 喝水'));
+        await remindCmd194.run(mkP194('SENDER_B', '10分钟后 看书'));
+        const clearB194 = String(await remindCmd194.run(mkP194('SENDER_B', '清空')));
+        if (!/已清空你设的 1 条提醒/.test(clearB194)) problems194.push('普通成员清空提示不对：' + clearB194.slice(0, 100));
+        const listAfterB194 = String(await remindCmd194.run(mkP194('SENDER_A', '')));
+        if (!/喝水/.test(listAfterB194) || /看书/.test(listAfterB194)) problems194.push('普通成员清空误删了别人的提醒：' + listAfterB194.replace(/\n/g, ' ').slice(0, 120));
+        const hadIsOwner194 = Object.prototype.hasOwnProperty.call(mods194.base, 'isOwner');
+        const prevIsOwner194 = mods194.base.isOwner;
+        mods194.base.isOwner = () => true;
+        const clearAll194 = String(await remindCmd194.run(mkP194('OWNER', '清空')));
+        if (hadIsOwner194) mods194.base.isOwner = prevIsOwner194; else delete mods194.base.isOwner;
+        if (!/已清空 1 条提醒/.test(clearAll194)) problems194.push('主人清空全部提示不对：' + clearAll194.slice(0, 100));
+        const listAfterOwner194 = String(await remindCmd194.run(mkP194('SENDER_A', '')));
+        if (!/没有待触发的提醒/.test(listAfterOwner194)) problems194.push('主人清空后还有残留：' + listAfterOwner194.slice(0, 100));
       }
     }
     if (!/\.slice\(-30\)/.test(src194)) problems194.push('群规没有上限（应 slice(-30)）');
@@ -9441,11 +9507,83 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
         if (muteCalls194.length !== 1 || muteCalls194[0].groupOpenid !== 'G_WARN_194' || muteCalls194[0].members[0].openid !== WU || muteCalls194[0].members[0].op !== 'add') problems194.push('警告自动禁言平台调用不对：' + JSON.stringify(muteCalls194));
         const w4 = String(await warnCmd194.run(mkWarn194('不存在 原因')));
         if (!/找不到/.test(w4)) problems194.push('警告找不到对象没提示：' + w4.slice(0, 100));
+        // /警告记录（仅主人）：列表显示昵称/次数/最近原因；清空
+        const warnList194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('警告记录'));
+        if (!warnList194 || typeof warnList194.run !== 'function') problems194.push('没找到警告记录命令处理器');
+        else {
+          if (warnList194.ownerOnly !== true) problems194.push('警告记录必须 ownerOnly');
+          const rec194 = String(await warnList194.run(mkWarn194('')));
+          if (!/警告记录/.test(rec194) || !/阿乙/.test(rec194) || !/3 次/.test(rec194) || !/最近：第三次/.test(rec194)) problems194.push('警告记录列表不对：' + rec194.replace(/\n/g, ' ').slice(0, 140));
+          const clr194 = String(await warnList194.run(mkWarn194('清空')));
+          if (!/已清空本群警告记录/.test(clr194)) problems194.push('警告记录清空提示不对：' + clr194.slice(0, 100));
+          const empty194 = String(await warnList194.run(mkWarn194('')));
+          if (!/还没有警告记录/.test(empty194)) problems194.push('警告记录清空后没清干净：' + empty194.slice(0, 100));
+        }
         mods194.base.apiForPlatform = prevApi194;
       }
     }
+    // ⑧ 抽奖：开奖仅发起人/主人；进行中的抽奖不能被别人覆盖
+    {
+      const rafCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('抽奖'));
+      if (!rafCmd194 || typeof rafCmd194.run !== 'function') problems194.push('没找到抽奖命令处理器');
+      else {
+        const RG = 'G_RAFFLE_194';
+        const mkRaf194 = (sid, name, args) => ({ scope: 'group', groupId: RG, peerId: RG, senderId: sid, senderName: name, args, platform: 'onebot11', message: {} });
+        const RA = '0123456789ABCDEF0123456789ABCDE0';
+        const RB = '0123456789ABCDEF0123456789ABCDE1';
+        const RC = '0123456789ABCDEF0123456789ABCDE2';
+        const rf1 = String(await rafCmd194.run(mkRaf194(RA, '甲', '奖品甲 1')));
+        if (!/已发起抽奖/.test(rf1) || !/奖品甲/.test(rf1)) problems194.push('抽奖发起失败：' + rf1.slice(0, 100));
+        const rf2 = String(await rafCmd194.run(mkRaf194(RB, '乙', '开奖')));
+        if (!/只有发起人或主人能开奖/.test(rf2)) problems194.push('非发起人能开奖：' + rf2.slice(0, 100));
+        const rf3 = String(await rafCmd194.run(mkRaf194(RB, '乙', '奖品乙 1')));
+        if (!/已有抽奖进行中/.test(rf3) || !/奖品甲/.test(rf3)) problems194.push('进行中的抽奖被覆盖：' + rf3.slice(0, 100));
+        const rf4 = String(await rafCmd194.run(mkRaf194(RB, '乙', '参与')));
+        if (!/已参与抽奖：奖品甲/.test(rf4)) problems194.push('抽奖参与失败：' + rf4.slice(0, 100));
+        const hadRafOwner = Object.prototype.hasOwnProperty.call(mods194.base, 'isOwner');
+        const prevRafOwner = mods194.base.isOwner;
+        mods194.base.isOwner = () => true;
+        const rf5 = String(await rafCmd194.run(mkRaf194(RC, '丙', '开奖')));
+        if (hadRafOwner) mods194.base.isOwner = prevRafOwner; else delete mods194.base.isOwner;
+        if (!/开奖/.test(rf5) || !rf5.includes(RB)) problems194.push('主人开奖失败：' + rf5.slice(0, 120));
+        const rf6 = String(await rafCmd194.run(mkRaf194(RB, '乙', '奖品丙 1')));
+        if (!/已发起抽奖/.test(rf6) || !/奖品丙/.test(rf6)) problems194.push('开奖后不能发起新抽奖：' + rf6.slice(0, 100));
+      }
+    }
+    // ⑨ 投票/报名：进行中不能被别人覆盖；结束限发起人或主人；结束后可重新发起
+    {
+      const pollCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('投票'));
+      const signupCmd194 = (mods194.commands || []).find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('报名'));
+      if (!pollCmd194 || typeof pollCmd194.run !== 'function' || !signupCmd194 || typeof signupCmd194.run !== 'function') problems194.push('没找到投票/报名命令处理器');
+      else {
+        const PG = 'G_POLLSIGN_194';
+        const A = '0123456789ABCDEF0123456789ABCDE0';
+        const B = '0123456789ABCDEF0123456789ABCDE1';
+        const mkPS194 = (sid, name, args) => ({ scope: 'group', groupId: PG, peerId: PG, senderId: sid, senderName: name, args, platform: 'onebot11', message: {}, replyTarget: null, bot: null });
+        await pollCmd194.run(mkPS194(A, '甲', '题甲 | 是 | 否'));
+        const pollBlocked = String(await pollCmd194.run(mkPS194(B, '乙', '题乙 | A | B')));
+        if (!/已有投票进行中/.test(pollBlocked) || !/题甲/.test(pollBlocked)) problems194.push('进行中的投票被覆盖：' + pollBlocked.slice(0, 100));
+        const pollCloseBlocked = String(await pollCmd194.run(mkPS194(B, '乙', '结束')));
+        if (!/只有发起的投票人或主人能结束投票/.test(pollCloseBlocked)) problems194.push('非发起人能结束投票：' + pollCloseBlocked.slice(0, 100));
+        const pollCloseOk = String(await pollCmd194.run(mkPS194(A, '甲', '结束')));
+        if (!/投票结束/.test(pollCloseOk)) problems194.push('发起人结束投票失败：' + pollCloseOk.slice(0, 100));
+        await pollCmd194.run(mkPS194(B, '乙', '题乙 | A | B'));
+        const pollResult194 = String(await pollCmd194.run(mkPS194(A, '甲', '结果')));
+        if (!/题乙/.test(pollResult194) || /题甲/.test(pollResult194)) problems194.push('结束时投票没真正关闭/结束后不能开新投票：' + pollResult194.replace(/\n/g, ' ').slice(0, 120));
+        const signupStart = String(await signupCmd194.run(mkPS194(A, '甲', '活动甲 2')));
+        if (!/已报名：活动甲/.test(signupStart)) problems194.push('报名发起失败：' + signupStart.slice(0, 100));
+        const signupBlocked = String(await signupCmd194.run(mkPS194(B, '乙', '活动乙 2')));
+        if (!/已有报名活动/.test(signupBlocked) || !/活动甲/.test(signupBlocked)) problems194.push('进行中的报名被覆盖：' + signupBlocked.slice(0, 100));
+        const signupEndBlocked = String(await signupCmd194.run(mkPS194(B, '乙', '结束')));
+        if (!/只有发起人或主人能结束报名/.test(signupEndBlocked)) problems194.push('非发起人能结束报名：' + signupEndBlocked.slice(0, 100));
+        const signupEndOk = String(await signupCmd194.run(mkPS194(A, '甲', '结束')));
+        if (!/已结束报名：活动甲/.test(signupEndOk)) problems194.push('发起人结束报名失败：' + signupEndOk.slice(0, 100));
+        const signupRestart = String(await signupCmd194.run(mkPS194(B, '乙', '活动乙 2')));
+        if (!/已报名：活动乙/.test(signupRestart)) problems194.push('结束报名后不能重新发起：' + signupRestart.slice(0, 100));
+      }
+    }
     rmSync(ws194, { recursive: true, force: true });
-    if (problems194.length === 0) pass('social-suite', 'misc-social 7 命令/read_social/提醒任务/提醒删除/警告/时间解析/数据隔离/有界 断言通过');
+    if (problems194.length === 0) pass('social-suite', 'misc-social 8 命令/read_social/提醒任务/提醒删除/警告/警告记录/时间解析/数据隔离/有界 断言通过');
     else fail('social-suite', problems194.slice(0, 3).join(' | '));
   } catch (error) {
     fail('social-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -9503,7 +9641,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!(mods195.tasks || []).some((t) => t.id === 'misc-work.due')) problems195.push('缺日程到期任务');
     const wSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-work/index.mjs'), 'utf8');
     const kSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-kb/index.mjs'), 'utf8');
-    if (!/ctx\.data\.update/.test(wSrc) || !/ctx\.data\.update/.test(kSrc)) problems195.push('数据没走 ctx.data.update');
+    if (!/ctx\.data\.update/.test(wSrc)) problems195.push('待办数据没走 ctx.data.update');
+    if (!/kinds\.knowledge/.test(kSrc) || /ctx\.data\.update/.test(kSrc)) problems195.push('知识库没走统一知识记忆库（kinds.knowledge），还在写 kb.json');
     if (!/MAX_TODOS|slice\(-MAX_TODOS\)/.test(wSrc)) problems195.push('待办没有上限');
     if (!/MAX_DOCS/.test(kSrc) || !/MAX_IMPORT_BYTES/.test(kSrc)) problems195.push('知识库缺有界常量');
     if (!/ctx\.base\.promptAgent/.test(wSrc)) problems195.push('日程提醒没走 promptAgent');
@@ -9511,8 +9650,98 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const guide = await import(join(ROOT, 'lib/prompt/tool-guide.js'));
     const gt = guide.buildToolGuide ? guide.buildToolGuide(mods195) : '';
     if (/\*\*未分类工具\*\*/.test(gt)) problems195.push('新增工具未归类（出现未分类工具）');
+    // ⑦ 待办/日程 的删除/取消归属校验：只能改自己加的（主人/管理员可改任何人的）
+    {
+      const { initBase: ib195 } = await import(join(ROOT, 'lib/base/index.js'));
+      const { createModuleData: md195 } = await import(join(ROOT, 'lib/data/module-data.js'));
+      const wsB195 = mkdtempSync(join(tmpdir(), 'bnn-work-195b-'));
+      const baseB195 = ib195({ workspace: wsB195, logger: quiet195 });
+      const cmdsB195 = [];
+      const shim195 = {
+        ...ctxShims(),
+        base: baseB195,
+        logger: quiet195,
+        data: md195({ dataRoot: baseB195.dataRoot, moduleId: 'misc-work' }),
+        command: (s) => cmdsB195.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      };
+      const workMod195 = await import(join(ROOT, 'modules/misc-pack/engines/misc-work/index.mjs'));
+      workMod195.default.register(shim195);
+      const todoCmd195 = cmdsB195.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('待办'));
+      const schCmd195 = cmdsB195.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('日程'));
+      if (!todoCmd195 || !schCmd195) problems195.push('没找到待办/日程命令处理器');
+      else {
+        const UID_A = '0123456789ABCDEF0123456789ABCDE0';
+        const UID_B = '0123456789ABCDEF0123456789ABCDE1';
+        const WG = 'G_WORK_195';
+        const mk195 = (sid, name, args) => ({ scope: 'group', groupId: WG, peerId: WG, senderId: sid, senderName: name, args, platform: 'onebot11', message: {} });
+        await todoCmd195.run(mk195(UID_A, '甲', '添加 买菜'));
+        await todoCmd195.run(mk195(UID_B, '乙', '添加 倒垃圾'));
+        const delOther195 = String(await todoCmd195.run(mk195(UID_B, '乙', '删除 1')));
+        if (!/只能删自己加的待办/.test(delOther195)) problems195.push('非创建人能删别人的待办：' + delOther195.slice(0, 100));
+        const delOwn195 = String(await todoCmd195.run(mk195(UID_A, '甲', '删除 1')));
+        if (!/已删除第 1 条待办/.test(delOwn195)) problems195.push('创建人删自己的待办失败：' + delOwn195.slice(0, 100));
+        const afterDel195 = String(await todoCmd195.run(mk195(UID_B, '乙', '')));
+        if (/买菜/.test(afterDel195) || !/倒垃圾/.test(afterDel195)) problems195.push('删待办删错了条目：' + afterDel195.replace(/\n/g, ' ').slice(0, 120));
+        await schCmd195.run(mk195(UID_A, '甲', '明天 09:00 开会'));
+        const cancelOther195 = String(await schCmd195.run(mk195(UID_B, '乙', '取消 1')));
+        if (!/只能取消自己加的日程/.test(cancelOther195)) problems195.push('非创建人能取消别人的日程：' + cancelOther195.slice(0, 100));
+        shim195.canManage = () => true;
+        const cancelByManager195 = String(await schCmd195.run(mk195(UID_B, '乙', '取消 1')));
+        if (!/已取消：开会/.test(cancelByManager195)) problems195.push('管理员/主人取消日程失败：' + cancelByManager195.slice(0, 100));
+        shim195.canManage = () => false;
+        const allWork195 = md195({ dataRoot: baseB195.dataRoot, moduleId: 'misc-work' }).json('work.json', {});
+        const rec195 = allWork195[WG] || {};
+        const sched195 = (rec195.schedules || [])[0] || {};
+        if (sched195.byId !== UID_A || sched195.cancelled !== true) problems195.push('日程没记录 byId 或取消没落盘：' + JSON.stringify(sched195).slice(0, 120));
+      }
+      try { rmSync(wsB195, { recursive: true, force: true }); } catch {}
+    }
+    // ⑧ 知识库权限：导入本机文件仅主人/管理员；删除限作者或主人/管理员
+    {
+      const { initBase: ib195c } = await import(join(ROOT, 'lib/base/index.js'));
+      const { createModuleData: md195c } = await import(join(ROOT, 'lib/data/module-data.js'));
+      const wsC195 = mkdtempSync(join(tmpdir(), 'bnn-work-195c-'));
+      const baseC195 = ib195c({ workspace: wsC195, logger: quiet195 });
+      const cmdsC195 = [];
+      const shimC195 = {
+        ...ctxShims(),
+        base: baseC195,
+        logger: quiet195,
+        data: md195c({ dataRoot: baseC195.dataRoot, moduleId: 'misc-kb' }),
+        command: (s) => cmdsC195.push(s), tool: () => {}, prompt: () => {}, task: () => {},
+      };
+      const kbMod195 = await import(join(ROOT, 'modules/misc-pack/engines/misc-kb/index.mjs'));
+      kbMod195.default.register(shimC195);
+      const kbCmd195 = cmdsC195.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('知识库'));
+      if (!kbCmd195) problems195.push('没找到知识库命令处理器');
+      else {
+        const KUID_A = '0123456789ABCDEF0123456789ABCDE0';
+        const KUID_B = '0123456789ABCDEF0123456789ABCDE1';
+        const KG = 'G_KB_195';
+        const mkKB195 = (sid, name, args) => ({ scope: 'group', groupId: KG, peerId: KG, senderId: sid, senderName: name, args, platform: 'onebot11', message: {} });
+        const impFile = join(wsC195, 'note.md');
+        writeFileSync(impFile, '# 群规\n禁止广告。');
+        const impDenied = String(await kbCmd195.run(mkKB195(KUID_A, '甲', '导入 ' + impFile)));
+        if (!/需要主人或管理员权限/.test(impDenied)) problems195.push('普通成员能导入本机文件（可读服务器路径）：' + impDenied.slice(0, 100));
+        shimC195.canManage = () => true;
+        const impOk = String(await kbCmd195.run(mkKB195(KUID_A, '甲', '导入 ' + impFile)));
+        if (!/已导入《note》/.test(impOk)) problems195.push('管理员导入本机文件失败：' + impOk.slice(0, 100));
+        shimC195.canManage = () => false;
+        const addKB195 = String(await kbCmd195.run(mkKB195(KUID_A, '甲', '添加 群资料 这是甲加的文档')));
+        if (!/已添加《群资料》/.test(addKB195)) problems195.push('知识库添加失败：' + addKB195.slice(0, 100));
+        const kbDocsNow195 = baseC195.kinds.knowledge.listNotes(baseC195.deps, KG).filter((n) => n.kind === 'knowledge');
+        if (kbDocsNow195.length !== 2 || new Set(kbDocsNow195.map((d) => d.id)).size !== 2) problems195.push('知识库文档缺 id 或同毫秒 id 相撞：' + JSON.stringify(kbDocsNow195.map((d) => d.id)));
+        const delKBOther = String(await kbCmd195.run(mkKB195(KUID_B, '乙', '删除 2')));
+        if (!/只能删自己添加的知识库文档/.test(delKBOther)) problems195.push('非作者能删别人的知识库文档：' + delKBOther.slice(0, 100));
+        const delKBOwn = String(await kbCmd195.run(mkKB195(KUID_A, '甲', '删除 2')));
+        if (!/已删除《群资料》/.test(delKBOwn)) problems195.push('作者删自己的知识库文档失败：' + delKBOwn.slice(0, 100));
+        const listKB195 = String(await kbCmd195.run(mkKB195(KUID_A, '甲', '列表')));
+        if (/群资料/.test(listKB195) || !/note/.test(listKB195)) problems195.push('删除知识库文档删错了：' + listKB195.replace(/\n/g, ' ').slice(0, 120));
+      }
+      try { rmSync(wsC195, { recursive: true, force: true }); } catch {}
+    }
     rmSync(ws195, { recursive: true, force: true });
-    if (problems195.length === 0) pass('work-suite', 'misc-work 待办/日程 + misc-kb 分块/BM25/导入上限 + 命令工具任务齐全 断言通过');
+    if (problems195.length === 0) pass('work-suite', 'misc-work 待办/日程（含删除/取消归属校验）+ misc-kb 分块/BM25/导入上限（含导入/删除权限）+ 命令工具任务齐全 断言通过');
     else fail('work-suite', problems195.slice(0, 3).join(' | '));
   } catch (error) {
     fail('work-suite', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -9619,9 +9848,24 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const fakeBase = { deps: deps197, dataRoot: ws197, play: playStub, media: mediaBase, config: deps197.config, isOwner: (id) => id === 'OWNER', canManage: () => false, logger: { info() {}, warn() {}, error() {}, debug() {} }, bus: { on: () => () => {}, emit: async () => ({}) } };
     const mctx = makeCtx({ meta: { id: 'misc-media', name: '媒体能力', version: '1.0.0' }, sink: sink197, logger: fakeBase.logger, dataRoot: ws197, base: fakeBase });
     mediaMod.default.register(mctx);
+    // 模块 ctx.isOwner/canManage 必须把平台参数传下去（多平台并行时主人判断按平台，不能串台）
+    {
+      const seenPlat197 = [];
+      const mctxPlat = makeCtx({ meta: { id: 'misc-media', name: '媒体能力', version: '1.0.0' }, sink: { commands: [], tools: [], tasks: [], caps: {}, events: [], prompts: [], configs: {}, toolNames: new Set(), taskIds: new Set() }, logger: fakeBase.logger, dataRoot: ws197, base: { ...fakeBase, isOwner: (id, pf) => { seenPlat197.push('o:' + pf); return true; }, canManage: (id, pf) => { seenPlat197.push('c:' + pf); return true; } } });
+      if (mctxPlat.isOwner('U', 'onebot11') !== true || mctxPlat.canManage('U', 'telegram') !== true || !seenPlat197.includes('o:onebot11') || !seenPlat197.includes('c:telegram')) problems197.push('模块 ctx.isOwner/canManage 没把平台参数传下去（多平台主人判断会串台）：' + seenPlat197.join(','));
+    }
     const st2 = sink197.commands.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('表情包'));
     const add2 = await st2.run({ args: '添加 开心', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: { downloadedFiles: [{ filename: 'a.png', contentType: 'image/png', localPath: imgPath }] }, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
     if (!/已保存表情包/.test(String(add2))) problems197.push('注册态表情包添加失败：' + String(add2).slice(0, 60));
+    // 覆盖权限：别人加的表情包不能被随手覆盖（新关键词仍谁都能加；主人/添加者可覆盖）
+    const imgState197 = { downloadedFiles: [{ filename: 'a.png', contentType: 'image/png', localPath: imgPath }] };
+    const ov197 = (sid, args) => ({ args, scope: 'group', groupId: 'G1', peerId: 'G1', senderId: sid, state: imgState197, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
+    const addOther = await st2.run(ov197('U2', '添加 开心'));
+    if (!/只有主人或添加者能覆盖/.test(String(addOther))) problems197.push('非添加者能覆盖别人的表情包：' + String(addOther).slice(0, 80));
+    const addNewKey = await st2.run(ov197('U2', '添加 新词'));
+    if (!/已保存表情包/.test(String(addNewKey))) problems197.push('普通成员不能添加新关键词表情包：' + String(addNewKey).slice(0, 80));
+    const addOwnerOv = await st2.run(ov197('OWNER', '添加 开心'));
+    if (!/已保存表情包/.test(String(addOwnerOv))) problems197.push('主人覆盖表情包失败：' + String(addOwnerOv).slice(0, 80));
     const send2 = await st2.run({ args: '开心', scope: 'group', groupId: 'G1', peerId: 'G1', senderId: 'U1', state: {}, bot: {}, replyTarget: { scope: 'group', targetId: 'G1' } });
     if (!String(sentImg).includes('stickers') || !/.png$/.test(String(sentImg))) problems197.push('表情包发送没调 sendImage：' + sentImg);
     // ⑤ 平台媒体段：OneBot 媒体段 / Telegram 拆分 / 空 token 拒；runtime shim 转发媒体给适配器
@@ -10514,6 +10758,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const kwSrc211 = readFileSync(j211(ROOT, 'modules/misc-pack/engines/misc-keyword/index.mjs'), 'utf8');
     if (!/let cache = null/.test(kwSrc211) || !/if \(cache === null\)/.test(kwSrc211) || !/ctx\.data\.json\('keywords\.json'/.test(kwSrc211)) problems211.push('关键词热路径没走内存缓存（每条消息都会读盘）');
     if (!/normalizeKeywordTable\(table\)/.test(kwSrc211) || !/matchKeywordFast\(table, text\)/.test(kwSrc211)) problems211.push('关键词热路径没在加载时归一化并走 O(1) 查表（每条消息都会扫全表）');
+    if (!/payload\.wasMentioned === true/.test(kwSrc211)) problems211.push('关键词没在 @机器人 时跳过（会和 agent 双回复）');
+    if (!/canManage\(String\(p\?\.senderId \|\| ''\), String\(p\?\.platform/.test(kwSrc211)) problems211.push('关键词增删清空的主人判断没带平台（多平台并行时可能认错主人）');
     const cmd211 = cmds211[0];
     if (!cmd211) throw new Error('没有注册关键词命令');
     const G = 'G_KW';
@@ -10544,6 +10790,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     await cmd211.run({ ...p211, args: '添加 好呀 | 你好呀' });
     await fire({ scope: 'group', groupId: G, senderId: 'U3', text: '你好呀', msgId: 'm7' });
     if (sent211.length !== 1) problems211.push('回声文本触发循环');
+    // @机器人 的消息不触发关键词（交给 agent，避免双回复）
+    await cmd211.run({ ...p211, groupId: 'G_KW2', args: '添加 测试 | 测试回复' });
+    await fire({ scope: 'group', groupId: 'G_KW2', senderId: 'U1', text: '测试', msgId: 'm10', wasMentioned: true });
+    if (sent211.length !== 1) problems211.push('@机器人的消息误触发关键词（会和 agent 双回复）');
+    await fire({ scope: 'group', groupId: 'G_KW2', senderId: 'U1', text: '测试', msgId: 'm11' });
+    if (sent211.length !== 2 || sent211[1].targetId !== 'G_KW2' || sent211[1].text !== '测试回复') problems211.push('未 @ 的普通消息没触发关键词：' + JSON.stringify(sent211.slice(-1)));
     const delRes = await cmd211.run({ ...p211, args: '删除 你好' });
     if (!/已删除/.test(String(delRes))) problems211.push('删除命令返回不对：' + String(delRes));
     try { rm211(ws211, { recursive: true, force: true }); } catch {}
@@ -11049,10 +11301,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const emitBlock218 = emitAt218 >= 0 ? mw218.slice(emitAt218, emitAt218 + 900) : '';
     if (!/platform: 'qq'/.test(emitBlock218)) problems218.push('QQ message 事件没有 platform 字段');
     if (!/fromBot: authorIsBot\(msg\)/.test(emitBlock218)) problems218.push('QQ message 事件没有 fromBot 标记（机器人回声会被累计/误触发）');
+    if (!/wasMentioned:\s*\(Array\.isArray\(msg\.mentions\)/.test(emitBlock218)) problems218.push('QQ message 事件没有 wasMentioned 标记（@机器人时关键词会抢答）');
     const rt218 = readFileSync(j218(ROOT, 'lib/platform/runtime.js'), 'utf8');
     const rtEmitAt = rt218.indexOf("bio.bus.emit('message'");
     const rtBlock = rtEmitAt >= 0 ? rt218.slice(rtEmitAt, rtEmitAt + 900) : '';
     if (!/fromBot:\s*bnn\.isBot === true/.test(rtBlock)) problems218.push('平台 message 事件没有 fromBot 标记');
+    if (!/wasMentioned:\s*norm\.wasMentioned === true/.test(rtBlock)) problems218.push('平台 message 事件没有 wasMentioned 标记');
     if (!/platform,\s*scope/.test(rtBlock)) problems218.push('平台 message 事件没有 platform 字段');
     const mr218 = readFileSync(j218(ROOT, 'modules/mem-pack/engines/mem-relation/index.mjs'), 'utf8');
     if (!/payload\?\.fromBot === true/.test(mr218)) problems218.push('互动累计没跳过机器人消息');
@@ -11064,6 +11318,623 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('inbound-bot-flag', problems218.slice(0, 3).join(' | '));
   } catch (error) {
     fail('inbound-bot-flag', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 219. 历史消息搜索：/历史 [关键词]（最近 7 天，从新到旧最多 10 条；无关键词看最近 10 条） ── */
+{
+  try {
+    const { join: j219 } = await import('node:path');
+    const { mkdtempSync: mk219, rmSync: rm219, mkdirSync: mkd219, writeFileSync: wf219 } = await import('node:fs');
+    const os219 = await import('node:os');
+    const problems219 = [];
+    const ws219 = mk219(j219(os219.tmpdir(), 'bnn-history-'));
+    const quiet219 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib219 } = await import(j219(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData219 } = await import(j219(ROOT, 'lib/data/module-data.js'));
+    const hsLib = await import(j219(ROOT, 'modules/misc-pack/engines/misc-history/lib/search.mjs'));
+    const t1 = Date.parse('2026-12-23T09:05:00+08:00');
+    if (hsLib.formatHistoryTime(t1) !== '12-23 09:05') problems219.push('时间格式化不对：' + hsLib.formatHistoryTime(t1));
+    const fsRows = hsLib.filterHistoryRows([{ x: 'Hello World' }, { x: '天气不错' }], 'hello');
+    if (fsRows.length !== 1 || fsRows[0].x !== 'Hello World') problems219.push('关键词过滤不区分大小写失败');
+    if (hsLib.filterHistoryRows([{ x: 'a' }, { x: 'b' }], '').length !== 2) problems219.push('空关键词应返回全部');
+    const longText = 'x'.repeat(130);
+    const formatted = hsLib.formatHistoryRow({ t: t1, n: '阿甲', x: longText }, '2026-12-23');
+    if (!formatted.startsWith('12-23 09:05 阿甲：') || !formatted.endsWith('…') || formatted.length > 125) problems219.push('历史行格式化/截断不对：' + formatted.slice(0, 60));
+
+    const base219 = ib219({ workspace: ws219, logger: quiet219 });
+    const G = 'G_HIST';
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const histDir = j219(base219.dataRoot, 'content', 'history', 'group_' + G);
+    mkd219(histDir, { recursive: true });
+    wf219(j219(histDir, '2026-12-23.jsonl'), [JSON.stringify({ id: 'h1', s: U1, n: '阿甲', t: t1, k: 'text', x: '今天聊了天气' })].join('\n') + '\n');
+    wf219(j219(histDir, '2026-12-22.jsonl'), [
+      JSON.stringify({ id: 'h2', s: U2, n: '阿乙', t: t1 - 86400000, k: 'text', x: '昨天说 Hi' }),
+      JSON.stringify({ id: 'h3', s: U2, n: '阿乙', t: t1 - 86400000, k: 'text', x: '历史规则' }),
+    ].join('\n') + '\n');
+    const cmds219 = [];
+    const mod219 = await import(j219(ROOT, 'modules/misc-pack/engines/misc-history/index.mjs'));
+    mod219.default.register({
+      base: base219, logger: quiet219, ...ctxShims(),
+      data: mkData219({ dataRoot: base219.dataRoot, moduleId: 'misc-history' }),
+      command: (s) => cmds219.push(s), tool: () => {}, prompt: () => {}, task: () => {}, on: () => ({ dispose() {} }),
+    });
+    if (cmds219.length !== 1) problems219.push('历史命令应注册 1 个，实际 ' + cmds219.length);
+    const cmd219 = cmds219[0];
+    if (!cmd219) throw new Error('没有注册历史命令');
+    const p219 = { groupId: G, scope: 'group', senderId: U1, args: '', message: {} };
+    const private219 = String(await cmd219.run({ scope: 'c2c', args: '' }));
+    if (!/只能在群里搜/.test(private219)) problems219.push('私聊没提示只能在群里搜');
+    const all219 = String(await cmd219.run(p219));
+    if (!/今天聊了天气/.test(all219) || !/历史规则/.test(all219)) problems219.push('无关键词应显示最近 10 条（可跨天）：' + all219.replace(/\n/g, ' ').slice(0, 160));
+    const kw219 = String(await cmd219.run({ ...p219, args: '历史' }));
+    if (!/历史规则/.test(kw219) || !/阿乙/.test(kw219) || !/关键词：历史/.test(kw219) || /今天聊了天气/.test(kw219)) problems219.push('关键词搜索结果不对：' + kw219.replace(/\n/g, ' ').slice(0, 180));
+    const hi219 = String(await cmd219.run({ ...p219, args: 'hi' }));
+    if (!/昨天说 Hi/.test(hi219)) problems219.push('英文关键词忽略大小写失败：' + hi219.replace(/\n/g, ' ').slice(0, 120));
+    const none219 = String(await cmd219.run({ ...p219, args: '不存在的词' }));
+    if (!/没有找到/.test(none219)) problems219.push('搜不到时没提示：' + none219);
+    try { rm219(ws219, { recursive: true, force: true }); } catch {}
+    if (problems219.length === 0) pass('history-search', '/历史 [关键词]：纯函数格式化/过滤、最近一天默认、跨天关键词搜索、大小写、私聊提示 断言通过');
+    else fail('history-search', problems219.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('history-search', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 220. 猜数字：1-100、7 次机会、发起人专属、每群一局、10 分钟过期、猜中按剩余次数发积分 ── */
+{
+  try {
+    const { join: j220 } = await import('node:path');
+    const { mkdtempSync: mk220, rmSync: rm220 } = await import('node:fs');
+    const os220 = await import('node:os');
+    const problems220 = [];
+    const ws220 = mk220(j220(os220.tmpdir(), 'bnn-guess-'));
+    const quiet220 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib220 } = await import(j220(ROOT, 'lib/base/index.js'));
+    const { createModuleData: mkData220 } = await import(j220(ROOT, 'lib/data/module-data.js'));
+    const gl = await import(j220(ROOT, 'modules/play-pack/engines/play-guess/lib/guess.mjs'));
+    if (gl.pickSecret(() => 0) !== 1 || gl.pickSecret(() => 0.99999) !== 100) problems220.push('pickSecret 边界不对');
+    if (gl.judgeGuess(50, '50').kind !== 'win' || gl.judgeGuess(50, '51').kind !== 'tooHigh' || gl.judgeGuess(50, '49').kind !== 'tooLow') problems220.push('judgeGuess 判定不对');
+    if (gl.judgeGuess(50, '0').kind !== 'invalid' || gl.judgeGuess(50, '1.5').kind !== 'invalid' || gl.judgeGuess(50, '101').kind !== 'invalid') problems220.push('judgeGuess 非法输入应 invalid');
+    if (gl.rewardFor(6) !== 12 || gl.rewardFor(0) !== 2 || gl.rewardFor(100) !== 100) problems220.push('rewardFor 不对：' + [gl.rewardFor(6), gl.rewardFor(0), gl.rewardFor(100)].join(','));
+
+    const base220 = ib220({ workspace: ws220, logger: quiet220 });
+    const U1 = '0123456789ABCDEF0123456789ABCDEF';
+    const U2 = 'FEDCBA9876543210FEDCBA9876543210';
+    const G = 'G_GUESS';
+    const data220 = mkData220({ dataRoot: base220.dataRoot, moduleId: 'play-guess' });
+    const cmds220 = [];
+    const mod220 = await import(j220(ROOT, 'modules/play-pack/engines/play-guess/index.mjs'));
+    mod220.default.register({
+      base: base220, logger: quiet220, ...ctxShims(),
+      data: data220,
+      command: (s) => cmds220.push(s), tool: () => {}, prompt: () => {}, task: () => {}, on: () => ({ dispose() {} }),
+    });
+    if (cmds220.length !== 2) problems220.push('猜数字/猜 应注册 2 个命令，实际 ' + cmds220.length);
+    const startCmd = cmds220.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('猜数字'));
+    const guessCmd = cmds220.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('猜'));
+    if (!startCmd || !guessCmd) throw new Error('没注册猜数字命令');
+    const mkP220 = (uid, name, args) => ({ groupId: G, scope: 'group', senderId: uid, senderName: name, args, message: {} });
+    const readGame = () => { try { return data220.json('guesses.json', {})[G] || null; } catch { return null; } };
+
+    const s1 = String(await startCmd.run(mkP220(U1, '甲', '')));
+    if (!/猜数字开始/.test(s1) || !/7 次机会/.test(s1)) problems220.push('开局提示不对：' + s1.slice(0, 100));
+    const game1 = readGame();
+    if (!game1 || !(game1.secret >= 1 && game1.secret <= 100) || game1.left !== 7 || game1.by !== U1) problems220.push('开局数据不对：' + JSON.stringify(game1));
+    const s2 = String(await startCmd.run(mkP220(U2, '乙', '')));
+    if (!/正在进行/.test(s2)) problems220.push('已有局时别人还能开：' + s2.slice(0, 100));
+    const gOther = String(await guessCmd.run(mkP220(U2, '乙', '50')));
+    if (!/这局是 甲 发起的/.test(gOther)) problems220.push('非发起人能猜：' + gOther.slice(0, 100));
+    const gBad = String(await guessCmd.run(mkP220(U1, '甲', '0')));
+    if (!/1-100 的整数/.test(gBad) || readGame().left !== 7) problems220.push('非法猜测处理不对：' + gBad);
+    const secret1 = game1.secret;
+    const wrong1 = secret1 === 100 ? 99 : secret1 + 1;
+    const gWrong = String(await guessCmd.run(mkP220(U1, '甲', String(wrong1))));
+    if (!(secret1 === 100 ? /太小了/ : /太大了/).test(gWrong) || !/还剩 6 次/.test(gWrong)) problems220.push('错误猜测方向/剩余次数不对：' + gWrong);
+    if (readGame().left !== 6) problems220.push('错误猜测后剩余次数没减：' + JSON.stringify(readGame()));
+    const beforeBalance = base220.ledger.balance(U1);
+    const gWin = String(await guessCmd.run(mkP220(U1, '甲', String(secret1))));
+    if (!/猜中了/.test(gWin) || !/\+10 分/.test(gWin)) problems220.push('猜中/奖励不对：' + gWin);
+    if (readGame() !== null) problems220.push('猜中后残局没清掉');
+    if (base220.ledger.balance(U1) !== beforeBalance + 10) problems220.push('猜中奖励没入账：' + base220.ledger.balance(U1));
+
+    // 取消：别人不能取消，发起人可以
+    await startCmd.run(mkP220(U1, '甲', ''));
+    const cancelOther = String(await startCmd.run(mkP220(U2, '乙', '取消')));
+    if (!/没有你开着/.test(cancelOther) || !readGame()) problems220.push('非发起人取消被允许：' + cancelOther);
+    const cancelOwn = String(await startCmd.run(mkP220(U1, '甲', '取消')));
+    if (!/已结束这局/.test(cancelOwn) || readGame() !== null) problems220.push('发起人取消失败：' + cancelOwn);
+
+    // 次数用完：7 次错猜后公布答案并清理
+    await startCmd.run(mkP220(U1, '甲', ''));
+    const secret2 = readGame().secret;
+    const wrong2 = String(secret2 === 1 ? 100 : 1);
+    let last220 = '';
+    for (let i = 0; i < 7; i += 1) last220 = String(await guessCmd.run(mkP220(U1, '甲', wrong2)));
+    if (!/次数用完了/.test(last220) || !last220.includes('答案是 ' + secret2)) problems220.push('次数用完提示不对：' + last220);
+    if (readGame() !== null) problems220.push('次数用完残局没清掉');
+    try { rm220(ws220, { recursive: true, force: true }); } catch {}
+    if (problems220.length === 0) pass('guess-game', '猜数字：边界/判定/奖励、发起人专属、每群一局、取消、次数用完公布答案 断言通过');
+    else fail('guess-game', problems220.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('guess-game', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 221. 黑话本管理：/黑话删（仅主人）+ 纯函数增/改/删/读往返 ── */
+{
+  try {
+    const { join: j221 } = await import('node:path');
+    const { mkdtempSync: mk221, rmSync: rm221 } = await import('node:fs');
+    const os221 = await import('node:os');
+    const problems221 = [];
+    const ws221 = mk221(j221(os221.tmpdir(), 'bnn-slang-'));
+    const quiet221 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { initBase: ib221 } = await import(j221(ROOT, 'lib/base/index.js'));
+    const base221 = ib221({ workspace: ws221, logger: quiet221 });
+    const deps221 = base221.deps;
+    const s221 = await import(j221(ROOT, 'modules/mem-pack/engines/mem-slang/lib/slang.mjs'));
+    const GID = '0123456789ABCDEF0123456789ABCDEF';
+    const a1 = s221.approveSlang(deps221, GID, '显眼包', '爱出风头的人');
+    if (!a1.ok || a1.total !== 1) problems221.push('黑话新增失败：' + JSON.stringify(a1));
+    const a2 = s221.approveSlang(deps221, GID, '显眼包', '很显眼的人');
+    if (!a2.ok || a2.total !== 1) problems221.push('黑话重复添加应更新而不是新增：' + JSON.stringify(a2));
+    const rd1 = s221.readSlang(deps221, GID);
+    if (!rd1.found || rd1.words.length !== 1 || rd1.words[0].word !== '显眼包' || !/很显眼的人/.test(rd1.words[0].definition)) problems221.push('黑话读取/更新释义不对：' + JSON.stringify(rd1));
+    const rmOk = s221.removeSlangWord(deps221, GID, '显眼包');
+    if (!rmOk.ok || rmOk.total !== 0) problems221.push('黑话删除失败：' + JSON.stringify(rmOk));
+    const rd2 = s221.readSlang(deps221, GID);
+    if (rd2.found || rd2.words.length !== 0) problems221.push('黑话删除后还能读到：' + JSON.stringify(rd2));
+    const rmAgain = s221.removeSlangWord(deps221, GID, '显眼包');
+    if (rmAgain.ok || !/没有这个词/.test(String(rmAgain.error || ''))) problems221.push('删不存在的黑话没提示：' + JSON.stringify(rmAgain));
+    const slangSrc221 = readFileSync(j221(ROOT, 'modules/mem-pack/engines/mem-slang/index.mjs'), 'utf8');
+    if (!/name: \['黑话删', 'slang-del'\]/.test(slangSrc221) || !/ownerOnly: true/.test(slangSrc221)) problems221.push('黑话删命令/ownerOnly 标记缺失');
+    if (/function errText\(e\) \{[\s\S]*?ctx\?\.base/.test(slangSrc221)) problems221.push('errText 仍引用不存在的顶层 ctx（异常时会再抛 ReferenceError）');
+    try { rm221(ws221, { recursive: true, force: true }); } catch {}
+    if (problems221.length === 0) pass('slang-del', '黑话本新增/更新释义/删除/重复删除提示与 /黑话删 命令往返 断言通过');
+    else fail('slang-del', problems221.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('slang-del', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 222. 入站完整链路：私聊文本 / 私聊未知命令 / 群未@ / 群@ 四条必经路径 ── */
+{
+  try {
+    const problems222 = [];
+    const { setupMiddlewares: setup222 } = await import(join(ROOT, 'lib/gateway/middleware-setup.js'));
+    const mws222 = [];
+    const bot222 = {
+      appId: '10000001',
+      use(fn) { mws222.push(fn); },
+      on() {},
+      slashCommands: null,
+      sendTyping: async () => ({}),
+      sendText: async () => ({ ok: true }),
+      sendImage: async () => ({ ok: true }),
+      sendCard: async () => ({ ok: true }),
+      sendMedia: async () => ({ ok: true }),
+      sendVoice: async () => ({ ok: true }),
+      sendFile: async () => ({ ok: true }),
+    };
+    const access222 = { c2cMode: 'open', c2cAllow: [], groupMode: 'open', groupAllow: [], commandMode: 'open' };
+    const cfg222 = { appId: bot222.appId, cwd: ROOT, debug: false, replyGate: 'mention', followupEnabled: false, followupWindowMin: 5, followupMaxTurns: 2, followupClosingHints: [], historyLimit: 50, recentMedia: {}, media: {}, access: access222, messageHandlingMode: 'queue', maxQueue: 20, processingTimeoutMs: 300000 };
+    const mgr222 = { accountAccess: { currentAccess: () => access222, commandAccessError: () => '', isActivePairCode: () => false, beginClaimFromMessage: () => ({ message: 'x' }) }, questionChannel: null, getSessionRecord: () => null, sessions: new Map(), getOrCreate: async () => ({}) };
+    const log222 = { info() {}, warn() {}, error() {}, debug() {} };
+    setup222(bot222, cfg222, mgr222, log222);
+    if (mws222.length < 20) problems222.push('中间件数量异常：' + mws222.length);
+    const run222 = async (msg) => {
+      let stopped = false;
+      let reason = '';
+      const ac = new AbortController();
+      const ctx = { bot: bot222, message: msg, replyTarget: msg.replyTarget, state: {}, log: log222,
+        stop(r) { stopped = true; reason = String(r || ''); },
+        get stopped() { return stopped; },
+        get stopReason() { return reason; },
+        get signal() { return ac.signal; },
+        abort() { ac.abort(); stopped = true; reason = 'abort'; } };
+      let index = -1;
+      let err = '';
+      const dispatch = async (i) => {
+        if (i <= index) throw new Error('next() called twice');
+        index = i;
+        if (ctx.stopped) return;
+        const fn = mws222[i];
+        if (!fn) return;
+        await fn(ctx, () => dispatch(i + 1));
+      };
+      try { await dispatch(0); } catch (e) { err = (e instanceof Error ? e.message : String(e)).slice(0, 120); }
+      return { stopped, reason, err };
+    };
+    const c2cMsg222 = (content) => ({ kind: 'c2c', content, messageId: 'm222-' + Math.random().toString(16).slice(2), timestamp: new Date().toISOString(), author: { id: 'U222', name: '测试' }, attachments: [], mentions: [], replyTarget: { scope: 'c2c', targetId: 'U222', msgId: 'm222' } });
+    const groupMsg222 = (content, mentions) => ({ kind: 'group', groupOpenid: 'G222', content, messageId: 'g222-' + Math.random().toString(16).slice(2), timestamp: new Date().toISOString(), author: { id: 'U222', name: '测试' }, attachments: [], mentions, replyTarget: { scope: 'group', targetId: 'G222', msgId: 'g222' } });
+    // ⓪b 入站监听器必须有分段留痕（SDK emit 会吞掉监听器异常，只写 logger）
+    const bsSrc222 = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (!/diag\('gateway\.emit'/.test(bsSrc222)) problems222.push('message 监听器入口没有 gateway.emit 留痕（异常会被 SDK emit 吞掉）');
+    if (!/diag\('gateway\.pre-inbound'/.test(bsSrc222)) problems222.push('handleInbound 之前没有 gateway.pre-inbound 留痕（分不清断在去重还是处理层）');
+    if (!/diag\('gateway\.cache-fail'/.test(bsSrc222)) problems222.push('cacheMsgId 没有异常留痕');
+    // ⓪ 错误兜底必须只回固定文案（SDK 默认会把 err.message 原样回给用户，泄露实现细节）
+    const mwSrc222 = readFileSync(join(ROOT, 'lib/gateway/middleware-setup.js'), 'utf8');
+    if (!/errorHandler\(\{ format:/.test(mwSrc222)) problems222.push('errorHandler 没有自定义 format（错误原文会漏给用户）');
+    // ① 私聊纯文本必须走完整条链（历史问题：私聊发消息没反应）
+    const r222a = await run222(c2cMsg222('你好呀，这条私聊能收到吗'));
+    if (r222a.err) problems222.push('私聊文本在链里抛错：' + r222a.err);
+    if (r222a.stopped) problems222.push('私聊文本被中间件拦下：' + r222a.reason);
+    // ② 私聊未知斜杠命令：必须回提示，不能静默
+    const r222b = await run222(c2cMsg222('/不存在的命令xyz'));
+    if (r222b.err) problems222.push('私聊未知命令抛错：' + r222b.err);
+    if (r222b.reason !== 'unknown-command') problems222.push('私聊未知命令没走未知命令分支：' + (r222b.reason || '未停止'));
+    // ③ 群消息没 @：必须被门控拦下且原因可解释
+    const r222c = await run222(groupMsg222('随便聊聊', []));
+    if (!r222c.stopped || r222c.reason !== 'mention-gate:no_mention') problems222.push('群消息未@没被拦下：' + (r222c.reason || '未停止'));
+    // ④ 群消息 @ 了机器人：必须放行
+    const r222d = await run222(groupMsg222('看这个', [{ is_you: true }]));
+    if (r222d.err) problems222.push('群@消息抛错：' + r222d.err);
+    if (r222d.stopped) problems222.push('群@消息被拦下：' + r222d.reason);
+    if (problems222.length === 0) pass('inbound-chain', '入站链路：私聊文本直达 / 私聊未知命令有提示 / 群未@被门控 / 群@放行（' + mws222.length + ' 条中间件）');
+    else fail('inbound-chain', problems222.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('inbound-chain', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 223. 统一知识记忆库：md+frontmatter、索引重建、BM25、记忆追加、旧数据迁移、kb 引擎接入 ── */
+{
+  try {
+    const problems223 = [];
+    const { initBase: ib223 } = await import(join(ROOT, 'lib/base/index.js'));
+    const { parseNote: pn223, serializeNote: sn223 } = await import(join(ROOT, 'lib/base/kinds/knowledge.js'));
+    const ws223 = mkdtempSync(join(tmpdir(), 'bnn-kn-223-'));
+    const quiet223 = { info() {}, warn() {}, error() {}, debug() {} };
+    const base223 = ib223({ workspace: ws223, logger: quiet223 });
+    const kb223 = base223.kinds.knowledge;
+    const G223 = 'G_KN_223';
+    // ① frontmatter 往返
+    const rt223 = pn223(sn223({ id: 'n1', group: G223, kind: 'knowledge', title: '群规: 两行\n标题', tags: ['a', 'b'], byId: 'U1', at: '2026-01-01T00:00:00.000Z' }, '正文\n\n第二段'));
+    if (rt223.meta.id !== 'n1' || !/群规/.test(rt223.meta.title) || rt223.meta.tags.join(',') !== 'a,b') problems223.push('frontmatter 往返不对：' + JSON.stringify(rt223.meta));
+    if (rt223.body.trim() !== '正文\n\n第二段') problems223.push('正文往返不对：' + JSON.stringify(rt223.body));
+    // ② 写入 → 文件是 md+frontmatter → 索引可见
+    const w1 = await kb223.upsertNote(base223.deps, G223, { kind: 'knowledge', title: '群规', body: '禁止广告，禁止刷屏，违者禁言。', tags: ['规则'], byId: 'U1', source: 'test' });
+    const w2 = await kb223.upsertNote(base223.deps, G223, { kind: 'knowledge', title: '活动', body: '周五晚上八点群里开黑，报名找群主。', byId: 'U1' });
+    const mdFile = join(base223.dataRoot, 'content', 'knowledge', G223, w1.id + '.md');
+    if (!existsSync(mdFile)) problems223.push('笔记没落成 md 文件：' + mdFile);
+    else if (!/^---\n/.test(readFileSync(mdFile, 'utf8')) || !/kind: knowledge/.test(readFileSync(mdFile, 'utf8'))) problems223.push('md 文件缺 frontmatter');
+    const listed = kb223.listNotes(base223.deps, G223);
+    if (listed.length !== 2 || !listed.every((n) => n.id && n.title)) problems223.push('索引列表不对：' + JSON.stringify(listed.map((n) => n.id)));
+    // ③ 删索引后自动重扫重建
+    try { rmSync(join(base223.dataRoot, 'content', 'knowledge', G223, '_index.jsonl')); } catch {}
+    if (kb223.listNotes(base223.deps, G223).length !== 2) problems223.push('索引缺失后没有重扫重建');
+    // ④ BM25：中文命中正确笔记
+    const h223 = kb223.searchNotes(base223.deps, G223, '广告', { topK: 3 });
+    if (!h223.length || h223[0].title !== '群规') problems223.push('检索「广告」没命中群规：' + JSON.stringify(h223.slice(0, 2)));
+    if (kb223.searchNotes(base223.deps, G223, '', { topK: 3 }).length !== 0) problems223.push('空查询应返回空');
+    if (kb223.searchNotes(base223.deps, G223, '报名 活动', { topK: 1 }).length !== 1) problems223.push('topK 没生效');
+    // ⑤ 记忆追加/读取：一行一条带日期，可与知识笔记共存
+    const m1 = await kb223.appendMemory(base223.deps, G223, '群主喜欢猫', { source: 'test' });
+    const m2 = await kb223.appendMemory(base223.deps, G223, '本周五聚餐');
+    if (!m1.ok || !m2.ok) problems223.push('记忆追加失败：' + JSON.stringify([m1, m2]));
+    const rd223 = kb223.readMemory(base223.deps, G223, 6000);
+    if (!rd223.found || !/群主喜欢猫/.test(rd223.text) || !/本周五聚餐/.test(rd223.text) || !/\d{4}-\d{2}-\d{2}/.test(rd223.text)) problems223.push('记忆读取不对：' + JSON.stringify(rd223.text).slice(0, 120));
+    const merged223 = kb223.searchNotes(base223.deps, G223, '聚餐', { topK: 3 });
+    if (!merged223.length || merged223[0].kind !== 'memory') problems223.push('记忆与知识库没在同一次检索里：' + JSON.stringify(merged223.map((h) => h.kind)));
+    // ⑥ 删笔记
+    const dl223 = await kb223.deleteNote(base223.deps, G223, w2.id);
+    if (!dl223.ok || kb223.listNotes(base223.deps, G223).some((n) => n.id === w2.id)) problems223.push('删除笔记失败');
+    // ⑦ 路径/ID 校验 + 群 key 归一
+    let bad223 = false; try { await kb223.upsertNote(base223.deps, '../evil', { title: 'x', body: 'x' }); } catch { bad223 = true; }
+    if (!bad223) problems223.push('非法群 id 没被拒（路径穿越）');
+    let badId223 = false; try { kb223.readNote(base223.deps, G223, '../evil'); } catch { badId223 = true; }
+    if (!badId223) problems223.push('非法笔记 id 没被拒');
+    if (kb223.groupKey('') !== 'global') problems223.push('空群应落到 global');
+    // ⑧ 旧数据迁移：memoryText + kbDocs 一次性导入且幂等
+    const G223B = 'G_KN_223B';
+    const mg1 = await kb223.importLegacy(base223.deps, G223B, { memoryText: '- 2026-01-01：旧记忆', kbDocs: [{ title: '旧文档', chunks: ['第一段', '第二段'], byId: 'U1' }] });
+    if (!mg1.memory || mg1.kb !== 1) problems223.push('迁移计数不对：' + JSON.stringify(mg1));
+    const mg2 = await kb223.importLegacy(base223.deps, G223B, { memoryText: '- 2026-01-01：旧记忆', kbDocs: [{ title: '旧文档', chunks: ['第一段', '第二段'], byId: 'U1' }] });
+    if (mg2.memory || mg2.kb !== 0 || mg2.skipped < 2) problems223.push('迁移不幂等：' + JSON.stringify(mg2));
+    const notes223b = kb223.listNotes(base223.deps, G223B);
+    if (!notes223b.some((n) => n.kind === 'memory') || !notes223b.some((n) => n.kind === 'knowledge' && n.title === '旧文档')) problems223.push('迁移后笔记种类不对：' + JSON.stringify(notes223b.map((n) => n.kind)));
+    // ⑨ misc-kb 引擎：旧 kb.json 首次访问自动迁移；/知识 别名可用
+    {
+      const { initBase: ib223c } = await import(join(ROOT, 'lib/base/index.js'));
+      const { createModuleData: md223 } = await import(join(ROOT, 'lib/data/module-data.js'));
+      const ws223c = mkdtempSync(join(tmpdir(), 'bnn-kn-223c-'));
+      const baseC = ib223c({ workspace: ws223c, logger: quiet223 });
+      const data223 = md223({ dataRoot: baseC.dataRoot, moduleId: 'misc-kb' });
+      const G223C = 'G_KN_223C';
+      await data223.update('kb.json', (cur) => ({ ...(cur || {}), [G223C]: { docs: [{ id: 'd1', title: '老知识', chunks: ['旧内容一', '旧内容二'], byId: 'U1', at: Date.now() }] } }));
+      const mod223 = await import(join(ROOT, 'modules/misc-pack/engines/misc-kb/index.mjs'));
+      const cmds223 = [];
+      const shim223 = { base: baseC, logger: quiet223, data: data223, command: (s) => cmds223.push(s), tool: () => {}, prompt: () => {}, task: () => {} };
+      mod223.default.register(shim223);
+      const kcG = cmds223.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('知识库'));
+      if (!kcG) problems223.push('缺少群知识库命令 /知识库');
+      else {
+        const out223 = String(await kcG.run({ scope: 'group', groupId: G223C, peerId: G223C, senderId: 'U1', args: '列表' }));
+        if (!/老知识/.test(out223)) problems223.push('旧 kb.json 没被首次访问自动迁移：' + out223.slice(0, 100));
+      }
+      // 共享库 /知识：默认写 global，群内 /问 也能搜到
+      const kcS = cmds223.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('知识'));
+      if (!kcS) problems223.push('缺少共享库命令 /知识');
+      else {
+        const outS = String(await kcS.run({ scope: 'group', groupId: G223C, peerId: G223C, senderId: 'U1', args: '添加 共享文档 共享内容关键词' }));
+        if (!/已添加|已更新/.test(outS)) problems223.push('/知识 添加共享失败：' + outS.slice(0, 80));
+        const noteS = kb223.listNotes(baseC.deps, 'global').find((n) => n.title === '共享文档');
+        if (!noteS) problems223.push('/知识 添加后共享库没有该文档（应落 global）');
+        const outQ = String(await kcS.run({ scope: 'group', groupId: G223C, peerId: G223C, senderId: 'U1', args: '搜索 共享内容关键词' }));
+        if (!/共享文档/.test(outQ)) problems223.push('/知识 搜索没搜到共享文档：' + outQ.slice(0, 80));
+        const ask = cmds223.find((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('问'));
+        if (ask) {
+          const outAsk = String(await ask.run({ scope: 'group', groupId: G223C, peerId: G223C, senderId: 'U1', args: '共享内容关键词' }));
+          if (!/共享文档/.test(outAsk)) problems223.push('/问 没搜到共享库：' + outAsk.slice(0, 80));
+        }
+      }
+    }
+    try { rmSync(ws223, { recursive: true, force: true }); } catch {}
+    if (problems223.length === 0) pass('knowledge-lib', '统一知识记忆库：md+frontmatter 往返/索引重建/BM25 中文命中/记忆与知识同检索/删改/路径校验/旧数据幂等迁移/kb 引擎自动迁移');
+    else fail('knowledge-lib', problems223.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('knowledge-lib', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 224. 4.0：内置模块固化（插件内加载、不能卸载）+ 功能开关（features.*） ── */
+{
+  try {
+    const problems224 = [];
+    const { mkdirSync: mk224 } = await import('node:fs');
+    const { initModules: init224 } = await import(join(ROOT, 'lib/modules/index.js'));
+    const { setFeatureEnabled: setF224, isFeatureEnabled: isF224, listFeatureToggles: listF224, readToggles: readF224 } = await import(join(ROOT, 'lib/modules/feature-toggles.js'));
+    const quiet224 = { info() {}, warn() {}, error() {}, debug() {} };
+    // ① 全新工作区：Bot/modules 空 → 内置功能仍从插件目录加载（不依赖 Bot/modules）
+    const ws224 = mkdtempSync(join(tmpdir(), 'bnn-v4-224-'));
+    const modsA = await init224({ workspace: ws224, logger: quiet224 });
+    const idsA = new Set((modsA.loaded || []).map((l) => String(l.id)));
+    for (const id of ['mem-pack', 'play-pack', 'misc-pack', 'nar-pack', 'nar-mood']) if (!idsA.has(id)) problems224.push('内置功能没加载：' + id);
+    if (existsSync(join(modsA.root, 'mem-pack'))) problems224.push('内置模块仍被复制到 Bot/modules（应固化在插件内）');
+    if (!modsA.builtinRoot || !existsSync(join(modsA.builtinRoot, 'mem-pack', 'module.prop'))) problems224.push('结果没暴露 builtinRoot');
+    const cmdsA = new Set(); for (const c of modsA.commands || []) for (const n of (Array.isArray(c.name) ? c.name : [c.name])) cmdsA.add(n);
+    const toolsA = new Set((modsA.tools || []).map((t) => t.name));
+    if (!cmdsA.has('签到') || !cmdsA.has('知识')) problems224.push('内置命令没注册全（签到/知识）：' + [...cmdsA].slice(0, 8));
+    if (!toolsA.has('read_mood') || !toolsA.has('memory_search')) problems224.push('内置工具没注册全（read_mood/memory_search）');
+    // ② 模块状态里把内置模块标成 disabled 也没用（固化：只能关功能，不能卸模块）
+    mk224(join(modsA.root), { recursive: true });
+    writeFileSync(join(modsA.root, '_state.json'), JSON.stringify({ version: 1, disabled: ['mem-pack', 'nar-mood'], enabled: [] }));
+    const modsB = await init224({ workspace: ws224, logger: quiet224 });
+    const idsB = new Set((modsB.loaded || []).map((l) => String(l.id)));
+    if (!idsB.has('mem-pack') || !idsB.has('nar-mood')) problems224.push('内置模块被 Bot/modules/_state.json 停用了（应固化不可停用）');
+    // ③ 功能开关：关掉 play-checkin → /签到 不注册；关掉 nar-mood → read_mood 不注册；其它照常
+    const base224 = modsB.base;
+    if (setF224(base224.dataRoot, 'play-checkin', false).ok !== true) problems224.push('关功能失败');
+    if (setF224(base224.dataRoot, 'nar-mood', false).ok !== true) problems224.push('关 nar-mood 失败');
+    if (isF224(base224.dataRoot, 'play-checkin') !== false || isF224(base224.dataRoot, 'nar-mood') !== false) problems224.push('isFeatureEnabled 没反映关闭状态');
+    if (isF224(base224.dataRoot, 'play-hub') !== true) problems224.push('未关闭的功能被误判为关');
+    if (isF224(base224.dataRoot, '../evil') !== false) problems224.push('非法功能 id 没被拒');
+    const toggles224 = listF224(base224.dataRoot, ['play-checkin', 'play-hub', 'nar-mood']);
+    if (!toggles224.ok || toggles224.toggles.find((t) => t.id === 'play-checkin')?.enabled !== false) problems224.push('listFeatureToggles 不对：' + JSON.stringify(toggles224).slice(0, 120));
+    const modsC = await init224({ workspace: ws224, logger: quiet224 });
+    const cmdsC = new Set(); for (const c of modsC.commands || []) for (const n of (Array.isArray(c.name) ? c.name : [c.name])) cmdsC.add(n);
+    const toolsC = new Set((modsC.tools || []).map((t) => t.name));
+    if (cmdsC.has('签到')) problems224.push('关掉 play-checkin 后 /签到 仍注册');
+    if (toolsC.has('read_mood')) problems224.push('关掉 nar-mood 后 read_mood 仍注册');
+    if (!cmdsC.has('积分') || !cmdsC.has('知识')) problems224.push('关功能影响了其它功能（积分/知识）');
+    // ④ 用户自装模块仍从 Bot/modules 加载；内置副本（builtin=true）被跳过不重复注册
+    const userMod = join(modsC.root, 'user-probe');
+    mk224(userMod, { recursive: true });
+    writeFileSync(join(userMod, 'module.prop'), 'id=user-probe\nname=用户模块\nversion=1.0.0\napiVersion=1\n');
+    writeFileSync(join(userMod, 'index.mjs'), 'export default { id: "user-probe", register(ctx) { ctx.command({ name: ["user-probe-cmd"], description: "x", run: () => "ok" }); } };\n');
+    const dupMod = join(modsC.root, 'mem-pack');
+    mk224(dupMod, { recursive: true });
+    writeFileSync(join(dupMod, 'module.prop'), 'id=mem-pack\nname=重复内置\nversion=9.9.9\napiVersion=1\nbuiltin=true\n');
+    writeFileSync(join(dupMod, 'index.mjs'), 'export default { register() { throw new Error("should not load duplicate"); } };\n');
+    writeFileSync(join(modsC.root, '_state.json'), JSON.stringify({ version: 1, disabled: ['mem-pack', 'nar-mood'], enabled: ['user-probe'] }));
+    const modsD = await init224({ workspace: ws224, logger: quiet224 });
+    const idsD = new Set((modsD.loaded || []).map((l) => String(l.id)));
+    if (!idsD.has('user-probe')) problems224.push('用户自装模块没从 Bot/modules 加载');
+    if (!idsD.has('mem-pack') || (modsD.errors || []).some((e) => /duplicate/.test(String(e.error || '')))) problems224.push('内置副本被重复加载了：' + JSON.stringify((modsD.errors || []).slice(0, 2)));
+    if (((modsD.commands || []).filter((c) => (Array.isArray(c.name) ? c.name : [c.name]).includes('知识'))).length !== 1) problems224.push('内置副本导致命令重复注册');
+    try { rmSync(ws224, { recursive: true, force: true }); } catch {}
+    if (problems224.length === 0) pass('builtin-fixed', '内置功能固化：插件内加载（不复制 Bot/modules、状态停不掉）、features 开关关掉后命令/工具不注册且不影响其它、用户模块照常加载、内置副本不重复');
+    else fail('builtin-fixed', problems224.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('builtin-fixed', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 225. 4.0 日志系统：结构化查询（级别/模块/关键词）+ 按天落盘 + 错误单独文件 + 保留天数清理 ── */
+{
+  try {
+    const problems225 = [];
+    const { configureLog: cfg225, log: log225, queryLogs: q225, clearLogs: clr225, logInfo: info225 } = await import(join(ROOT, 'lib/base/log.js'));
+    const { runWithTrace: rwt225 } = await import(join(ROOT, 'lib/base/trace.js'));
+    const ws225 = mkdtempSync(join(tmpdir(), 'bnn-log-225-'));
+    cfg225({ dataRoot: ws225, keepDays: 3, persist: false });
+    clr225();
+    // ① 结构化字段 + 级别过滤
+    rwt225({ traceId: 't225', platform: 'onebot11' }, () => {
+      log225('info', 'gateway', '私聊消息到达', { chars: 3 });
+      log225('warn', 'misc-kb', '索引重建', { notes: 2 });
+      log225('error', 'send-out', '发送失败', { code: 40034 });
+      log225('debug', 'gateway', '细节');
+    });
+    const all225 = q225({ limit: 50 });
+    if (all225.matched !== 4) problems225.push('内存日志条数不对：' + all225.matched);
+    const e225 = all225.entries.find((x) => x.module === 'gateway' && x.level === 'info');
+    if (!e225 || e225.traceId !== 't225' || e225.platform !== 'onebot11' || !e225.data || e225.data.chars !== 3) problems225.push('日志缺结构化字段：' + JSON.stringify(e225));
+    if (q225({ level: 'warn', limit: 50 }).entries.some((x) => x.level === 'info' || x.level === 'debug')) problems225.push('级别过滤不对（warn 下限仍出 info/debug）');
+    if (q225({ level: 'warn', limit: 50 }).matched !== 2) problems225.push('warn 下限应命中 warn+error 共 2 条');
+    if (q225({ module: 'misc', limit: 50 }).matched !== 1) problems225.push('模块过滤不对');
+    if (q225({ keyword: '40034', limit: 50 }).matched !== 1) problems225.push('关键词过滤（data 里的字段）不对');
+    if (q225({ limit: 2 }).entries.length !== 2) problems225.push('limit 不生效');
+    if (info225().ring !== 4) problems225.push('logInfo.ring 不对');
+    // ② 落盘：按天文件 + error 单独文件 + JSON 行（用子进程避开测试隔离）
+    const { spawnSync: sp225 } = await import('node:child_process');
+    const code225 = [
+      "import('" + join(ROOT, 'lib/base/log.js').replace(/\\/g, '/') + "').then((m) => {",
+      "  m.configureLog({ dataRoot: process.argv[1], keepDays: 3 });",
+      "  m.log('info', 'gateway', 'hello', { n: 1 });",
+      "  m.log('error', 'send-out', 'boom', { code: 500 });",
+      "});",
+    ].join('\n');
+    const sp = sp225(NODE_BIN, ['-e', code225, ws225], { encoding: 'utf8', env: { ...process.env, BNN_DIAG_TEST: '' }, timeout: 30000 });
+    if (sp.status !== 0) problems225.push('落盘子进程失败：' + String(sp.stderr || '').slice(0, 120));
+    const day225 = (() => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
+    const fMain225 = join(ws225, 'logs', 'bnn-' + day225 + '.log');
+    const fErr225 = join(ws225, 'logs', 'error-' + day225 + '.log');
+    if (!existsSync(fMain225)) problems225.push('没写按天日志文件：' + fMain225);
+    else {
+      const lines = readFileSync(fMain225, 'utf8').split('\n').filter(Boolean);
+      if (lines.length !== 2 || !lines.every((l) => { try { return typeof JSON.parse(l).level === 'string'; } catch { return false; } })) problems225.push('日志文件不是每行一个 JSON：' + lines.length);
+    }
+    if (!existsSync(fErr225)) problems225.push('error 没单独落文件');
+    else if (!/boom/.test(readFileSync(fErr225, 'utf8'))) problems225.push('error 文件内容不对');
+    // ③ 保留天数：过期文件被 pruneOld 删、未过期保留
+    const old225 = join(ws225, 'logs', 'bnn-2020-01-01.log');
+    writeFileSync(old225, 'old\n');
+    const { pruneOld: prune225 } = await import(join(ROOT, 'lib/base/log.js'));
+    cfg225({ dataRoot: ws225, keepDays: 3, persist: false });
+    prune225();
+    if (existsSync(old225)) problems225.push('过期日志没被清理');
+    if (!existsSync(fMain225)) problems225.push('未过期日志被误删');
+    // ④ 非法 keepDays 回默认 7；不落盘模式 persist=false 不写文件
+    cfg225({ dataRoot: '', keepDays: 999, persist: false });
+    if (info225().keepDays !== 7) problems225.push('非法 keepDays 没回默认 7');
+    try { rmSync(ws225, { recursive: true, force: true }); } catch {}
+    if (problems225.length === 0) pass('log-system', '结构化日志：级别/模块/关键词/limit 查询、traceId+platform 字段、按天文件+error 单独文件、JSON 行、保留天数清理、非法配置回默认');
+    else fail('log-system', problems225.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('log-system', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 227. 4.0 共享知识库：资料自动扫描（场景/事件库/人格/旧事实库/项目资料/图库索引）→ global；群检索可见；面板 RPC 增删扫 ── */
+{
+  try {
+    const problems227 = [];
+    const quiet227 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { mkdirSync: mk227, unlinkSync: un227 } = await import('node:fs');
+    const { initBase: ib227 } = await import(join(ROOT, 'lib/base/index.js'));
+    const ws227 = mkdtempSync(join(tmpdir(), 'bnn-kb-227-'));
+    const w227 = (rel, text) => { const p = join(ws227, rel); mk227(dirname(p), { recursive: true }); writeFileSync(p, text); return p; };
+    w227('Bot/场景/elysium/场景描述.md', '# 天空之城\n这是场景描述唯一关键词夜空。');
+    w227('Bot/场景/elysium/人物/主角.md', '# 主角\n角色设定。');
+    w227('Bot/事件库/morning.md', '# 早晨安排\n事件库内容。');
+    w227('Bot/人格/角色卡/小助手.md', '# 小助手\n人格卡内容。');
+    w227('Bot/图库/a.jpg', 'x');
+    w227('Bot/图库/b.png', 'yy');
+    w227('archive/bot-legacy/persona-legacy/事实库/角色/设定.md', '# 旧事实\n事实库唯一关键词星辰。');
+    w227('repos/dsh-qqbot-bnn/docs/项目资料.md', '# 项目资料\n文档唯一关键词星河。');
+    w227('repos/dsh-qqbot-bnn/README.md', '# 项目说明\nREADME 内容。');
+    const b227 = ib227({ workspace: ws227, logger: quiet227 });
+    const k227 = b227.kinds.knowledge;
+    const r1 = await b227.knowledgeScan();
+    if (!r1.ok) problems227.push('扫描失败：' + JSON.stringify(r1.errors));
+    for (const src of ['scene', 'event', 'persona', 'gallery', 'fact', 'doc']) if (!(r1.bySource[src] >= 1)) problems227.push('来源没扫到：' + src + ' → ' + JSON.stringify(r1.bySource));
+    const g227 = k227.listNotes(b227.deps, 'global');
+    if (g227.length < 8) problems227.push('共享库笔记数不足：' + g227.length);
+    if (!g227.some((n) => n.title === '天空之城' && /scan:scene/.test(n.source))) problems227.push('场景没进共享库（标题应取首个 # 标题）');
+    if (!g227.some((n) => /图库索引/.test(n.title) && /a\.jpg/.test(k227.readNote(b227.deps, 'global', n.id).body))) problems227.push('图库索引缺失或没列文件');
+    // 群检索能搜到共享库（带上 scope=global）
+    const hit227 = k227.searchNotes(b227.deps, 'G_227', '夜空', { topK: 3 });
+    if (!hit227.some((h) => h.scope === 'global' && h.title === '天空之城')) problems227.push('群检索没命中共享库：' + JSON.stringify(hit227.map((h) => [h.title, h.scope])));
+    // 增量：再扫一次全跳过
+    const r2 = await b227.knowledgeScan();
+    if (r2.added !== 0 || r2.updated !== 0 || r2.skipped < 8) problems227.push('增量扫描不对：' + JSON.stringify({ a: r2.added, u: r2.updated, s: r2.skipped }));
+    // 改文件 → 更新；删文件 → 清理；手动笔记不受影响
+    w227('Bot/事件库/morning.md', '# 早晨安排\n事件库内容改过了。');
+    const manual = w227('Bot/事件库/extra.md', '# 额外安排\n额外内容。');
+    const r3 = await b227.knowledgeScan();
+    if (r3.updated < 1 || r3.added < 1) problems227.push('改动/新增没触发更新：' + JSON.stringify({ u: r3.updated, a: r3.added }));
+    try { un227(manual); } catch { /* ignore */ }
+    await k227.upsertNote(b227.deps, 'global', { id: 'manual-227', kind: 'knowledge', title: '手动笔记', body: '手动内容' });
+    const r4 = await b227.knowledgeScan();
+    if (r4.removed < 1) problems227.push('删除的文件没从共享库清理');
+    if (!k227.listNotes(b227.deps, 'global').some((n) => n.id === 'manual-227')) problems227.push('扫描误删了手动笔记');
+    // 统计
+    const st227 = b227.knowledgeStats();
+    if (st227.total < 8 || !st227.groups.some((g) => g.shared) || !st227.bySource.doc || !st227.lastScanAt) problems227.push('统计不对：' + JSON.stringify({ t: st227.total, g: st227.groups.length, s: st227.bySource, at: st227.lastScanAt }));
+    // 面板 RPC：status / add / delete / scan
+    {
+      const { createAdminHandler } = await import(join(ROOT, 'lib/ui/service.js'));
+      const { BNN_METHODS: M227 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+      const h227 = createAdminHandler({ getBase: () => b227, getModules: () => null, getCtx: () => null, logger: quiet227 });
+      const rs = await h227(M227.knowledgeStatus, {});
+      const vs = rs && (rs.value || rs);
+      if (!rs || rs.ok !== true || !vs.stats || vs.stats.total < 8 || !Array.isArray(vs.items)) problems227.push('knowledge.status 返回不对：' + JSON.stringify(rs).slice(0, 80));
+      const ra = await h227(M227.knowledgeAdd, { title: '面板添加', text: '面板添加唯一关键词量子', scope: 'global' });
+      const va = ra && (ra.value || ra);
+      if (!ra || ra.ok !== true || !va.id) problems227.push('knowledge.add 失败：' + JSON.stringify(ra).slice(0, 90));
+      else {
+        const hits2 = k227.searchNotes(b227.deps, 'G_227', '量子', { topK: 3 });
+        if (!hits2.some((h) => h.scope === 'global' && h.title === '面板添加')) problems227.push('面板添加的笔记搜不到');
+        const rr = await h227(M227.knowledgeDelete, { id: va.id, scope: 'global' });
+        if (!rr || rr.ok !== true) problems227.push('knowledge.delete 失败：' + JSON.stringify(rr).slice(0, 80));
+        if (k227.listNotes(b227.deps, 'global').some((n) => n.id === va.id)) problems227.push('knowledge.delete 没删掉');
+      }
+      const rscan = await h227(M227.knowledgeScan, { force: false });
+      const vsc = rscan && (rscan.value || rscan);
+      if (!rscan || rscan.ok !== true || typeof vsc.skipped !== 'number') problems227.push('knowledge.scan 返回不对：' + JSON.stringify(rscan).slice(0, 80));
+      const rbad = await h227(M227.knowledgeAdd, { title: '', text: 'x' });
+      if (!rbad || rbad.ok !== false) problems227.push('空标题没被拒');
+    }
+    try { rmSync(ws227, { recursive: true, force: true }); } catch {}
+    if (problems227.length === 0) pass('shared-knowledge', '共享知识库：6 类资料自动扫描进 global（场景/事件库/人格/旧事实库/项目资料/图库索引）、增量跳过、改/删同步、手动笔记保留、群检索命中共享库、统计正确、面板 status/add/delete/scan 可用');
+    else fail('shared-knowledge', problems227.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('shared-knowledge', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+/* ── 228. 4.0 工具开关（tools.<name>）+ 工具清单文档 ── */
+{
+  try {
+    const problems228 = [];
+    const quiet228 = { info() {}, warn() {}, error() {}, debug() {} };
+    const { mkdirSync: mk228 } = await import('node:fs');
+    const { initModules: init228 } = await import(join(ROOT, 'lib/modules/index.js'));
+    const { setToolEnabled: setT228, isToolEnabled: isT228, readToolToggles: readT228, toolTogglesFile: f228 } = await import(join(ROOT, 'lib/modules/tool-toggles.js'));
+    const ws228 = mkdtempSync(join(tmpdir(), 'bnn-tools-228-'));
+    const modsA = await init228({ workspace: ws228, logger: quiet228, defaultEnabled: true });
+    const base228 = modsA.base;
+    // ① 默认全开：69 个工具
+    const allNames = new Set([...(modsA.baseTools || []).map((t) => t.name), ...(modsA.tools || []).map((t) => t.name)]);
+    if (allNames.size < 60) problems228.push('工具数异常：' + allNames.size);
+    if (!allNames.has('read_points') || !allNames.has('search_kb') || !allNames.has('play_checkin') || !allNames.has('memory_search')) problems228.push('工具没注册全');
+    // ② 关掉一个内置工具 + 一个模块工具：重启（重新 init）后不注册，其它照常
+    if (!setT228(base228.dataRoot, 'read_points', false).ok || !setT228(base228.dataRoot, 'search_kb', false).ok) problems228.push('关工具失败');
+    if (isT228(base228.dataRoot, 'read_points') !== false || isT228(base228.dataRoot, 'search_kb') !== false) problems228.push('isToolEnabled 没反映关闭');
+    if (isT228(base228.dataRoot, 'read_history') !== true) problems228.push('未关闭的工具被误判关闭');
+    if (setT228(base228.dataRoot, 'Bad Name!', false).ok !== false) problems228.push('非法工具名没被拒');
+    if (readT228(base228.dataRoot).disabled.includes('Bad Name!')) problems228.push('非法名写进了状态文件');
+    const modsB = await init228({ workspace: ws228, logger: quiet228, defaultEnabled: true });
+    const namesB = new Set([...(modsB.baseTools || []).map((t) => t.name), ...(modsB.tools || []).map((t) => t.name)]);
+    if (namesB.has('read_points')) problems228.push('关掉的内置工具 read_points 仍注册');
+    if (namesB.has('search_kb')) problems228.push('关掉的模块工具 search_kb 仍注册');
+    if (!namesB.has('read_history') || !namesB.has('play_checkin') || !namesB.has('memory_search')) problems228.push('关工具影响了其它工具');
+    // ③ RPC tools.list / tools.set
+    {
+      const { createAdminHandler } = await import(join(ROOT, 'lib/ui/service.js'));
+      const { BNN_METHODS: M228 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+      const h228 = createAdminHandler({ getBase: () => modsB.base, getModules: () => modsB, getCtx: () => null, logger: quiet228 });
+      const rl = await h228(M228.toolsList, {});
+      const vl = rl && (rl.value || rl);
+      const expectTotal228 = namesB.size + [...readT228(modsB.base.dataRoot).disabled].filter((n) => !namesB.has(n)).length;
+      if (!rl || rl.ok !== true || !Array.isArray(vl.items) || vl.total !== expectTotal228) problems228.push('tools.list 数量不对：' + JSON.stringify(rl).slice(0, 90));
+      else {
+        if (!vl.items.some((x) => x.name === 'read_points' && x.enabled === false)) problems228.push('tools.list 没把已关闭工具列出来（重启后无法重新开启）');
+        if (!vl.items.some((x) => x.name === 'memory_search' && x.family === '知识记忆' && x.enabled === true)) problems228.push('tools.list 缺分类/开关状态');
+      }
+      const rbad = await h228(M228.toolsSet, { name: 'no_such_tool', enabled: false });
+      if (!rbad || rbad.ok !== false) problems228.push('tools.set 未知工具没被拒');
+      const rok = await h228(M228.toolsSet, { name: 'read_points', enabled: true });
+      if (!rok || rok.ok !== true) problems228.push('tools.set 重新开启失败');
+      if (readT228(modsB.base.dataRoot).disabled.includes('read_points')) problems228.push('tools.set 重新开启没写回状态');
+      const fn = f228(modsB.base.dataRoot);
+      if (!fn.endsWith('/state/tools.json')) problems228.push('工具开关文件路径不对：' + fn);
+    }
+    // ④ 工具清单文档与运行结果一致
+    const catalog = readFileSync(join(ROOT, 'docs', '工具清单.md'), 'utf8');
+    const modsC = await init228({ workspace: mkdtempSync(join(tmpdir(), 'bnn-tools-228c-')), logger: quiet228, defaultEnabled: true });
+    const namesC = [...new Set([...(modsC.baseTools || []).map((t) => t.name), ...(modsC.tools || []).map((t) => t.name)])];
+    for (const n of namesC) if (!catalog.includes('`' + n + '`')) problems228.push('工具清单漏了：' + n);
+    if (!catalog.includes('共 ' + namesC.length + ' 个工具')) problems228.push('工具清单数量与运行不一致（应为 ' + namesC.length + '）');
+    try { rmSync(ws228, { recursive: true, force: true }); } catch {}
+    if (problems228.length === 0) pass('tool-toggles', '工具开关：默认全开；关闭后重启不注册（内置+模块工具）、其它照常；非法名拒绝；RPC tools.list/set 可用；docs/工具清单.md 与运行一致（' + namesC.length + ' 个）');
+    else fail('tool-toggles', problems228.slice(0, 4).join(' | '));
+  } catch (error) {
+    fail('tool-toggles', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
   }
 }
 /* ── 输出 ── */

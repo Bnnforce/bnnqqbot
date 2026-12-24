@@ -1,4 +1,23 @@
+### 4.0.0（2026-12-24）— 共享知识库 + 内置功能固化 + 结构化日志 + 工具开关 + 配置全 UI
+
+- **面板与配置**：配置分组 7 → 9（新增「知识记忆」「日志」，从「系统与维护」拆出），75 项配置全部可在面板保存；新增「系统 › 功能」「系统 › 工具」「内容 › 共享库」三个子页，运行日志页改为结构化日志（级别/模块/关键词/展开/导出），子页 16 → 19；引导文案、README、配置矩阵同步。
+- **工具整合与开关** —— 新增 `lib/modules/tool-toggles.js`（`{dataRoot}/state/tools.json` 的 `disabled` 列表，默认全开）与 `scripts/tools-catalog.mjs`（生成 `docs/工具清单.md`，69 个工具 / 31 个模块）；`ctx.tool` 与基础层工具注册都按 `tools.<name>` 过滤，关闭后重启不注册（模型看不到）；RPC `tools.list` / `tools.set`（已关闭但未注册的工具也列出来，可重新开启）；面板新增「系统 › 工具」页（搜索/分类/逐个开关）；新增 `tool-toggles` 断言块（227 项）。
+- **共享知识库 + 资料自动扫描** —— 知识记忆库升级为「共享库（global）+ 本群」双作用域：`/知识` 写共享库（所有群与 DSH 面板共用，工作/办公资料放这里），`/知识库` 写本群，`/问`、`memory_search`、`memory_list` 自动合并两者；新增 `scanKnowledgeSources` / `knowledgeStats` 与 `scripts/scan-knowledge.mjs`，启动时（`knowledge.autoScan`，默认开）自动扫描 场景/事件库/人格角色卡/archive 旧事实库/项目 docs+README/图库索引 进共享库（增量 mtime+size、文件删除同步清理、手动笔记保留）；生产工作区已执行首次扫描（389 篇）；面板新增「内容 › 共享库」（统计/分组/来源/添加/删除/扫描）与 RPC `knowledge.status|add|delete|scan`；`bot-modules-sync` 改为断言内置模块固化、dev-sync 把 Bot/modules 旧内置副本移到 `_retired/`；新增 `shared-knowledge` 断言块（226 项）。
+- **结构化日志系统** —— 新增 `lib/base/log.js`（级别/模块/traceId/环形缓冲/按天落盘 `logs/bnn-日期.log`、`warn/error` 另落 `logs/error-日期.log`、`logging.keepDays` 保留天数清理），`initBase` 自动接入；新增 RPC `logs.query` 与 `features.list` / `features.set`；面板「运行与排查」改为结构化日志页（级别/模块/关键词过滤、点行展开字段、导出 JSONL）；新增「系统 › 功能」页（内置功能开关，重启生效）；`log-system` 断言块（225 项）。
+- **内置模块固化 + 功能开关** —— `initModules` 直接从插件目录加载内置包（不再复制到 `Bot/modules`；内置模块状态不可停用、不可卸载），`Bot/modules` 只放用户模块且内置副本自动跳过；新增 `lib/modules/feature-toggles.js`（`{dataRoot}/state/features.json`，默认全开）与 `ctx.featureEnabled(id)`，四个 pack 按引擎、`nar-mood` 按模块过滤注册；热重载/挂载管理器同时扫描内置根与用户根；新增 `builtin-fixed` 断言块（224 项）。
+- **记忆与知识库合并为统一知识记忆库** —— 基础层新增 kind `knowledge`（`content/knowledge/<群>/<id>.md`，Markdown + YAML frontmatter；`_index.jsonl` 索引；CJK 二元 BM25；`importLegacy` 幂等迁移）；`misc-kb` 改为读写该库（旧 `kb.json` 首次访问自动迁移），命令新增 `/知识` 别名（`/知识库` 保留）与 `/知识 搜索`，新增工具 `memory_search` / `memory_write` / `memory_list`；`mem-memory` 的 `/记住` `/记忆` 改走统一库（旧 `memory` kind 兜底）；新增 `scripts/migrate-knowledge.mjs`（默认 dry-run，`--apply` 写入）与 `knowledge-lib` 断言块。
+
 ### 3.12.0（本地待发布）— 面板 B：5 域外壳 + schema 配置中心 + 配置补全 + UI 重写
+
+- 诊断：启动时记 `listener.registered`（SDK `bot.handlers.message` 的 Set 大小），确认 message 监听器真的挂上、不被热重载清掉。调试证据：整份诊断日志里 `inbound` 事件从未出现过（0 条），说明 `handleInbound` 一次都没执行——收发链路断在监听器这一侧，而不是中间件门控。
+- 诊断：入站监听器分段留痕（`gateway.emit` / `gateway.pre-inbound` / `gateway.cache-fail`）。实测某条私聊出现 `recv` + `chain.pass` 却没有 `inbound`，说明中间件全通过后监听器没跑或抛错——SDK 的 `emit` 只把监听器异常写 logger、不进诊断日志，这段留痕能直接定位断点。`inbound-chain` 增加断言锁定。
+- 修复：`processingTimeoutMs` 说明与实现不符 —— 文案写「<=0 不超时」，但 schema 最小 10 秒、填 0 会被拒。改成「最小 10 秒；要完全不超时把 messageHandlingMode 设为 interrupt」，README / config.d.ts 同步；`config-consumers` 增加断言防再写不可达文案。
+- 修复：主人身份比对改为大小写/空白不敏感（`normalizeOwnerId` / `sameOwnerId`）—— QQ openid 是大写十六进制，面板手填或旧配置里的小写/带空格主人以前会被静默判成陌生人（权限、★主人标记、按钮门禁全失效）；`ownerSourceOf`、`createOwnerResolver.isOwner`、`base.policy.check` 同步折叠大小写，返回给面板的名单仍保持原样。`owner-policy` 增加断言。
+- 修复：入站错误兜底不再把异常原文（如 `xxx is not a function`）回给 QQ 用户，只回固定提示；原始错误由 `chain.error` 进诊断日志。`inbound-chain` 增加断言锁定自定义 format。
+- 自检：新增 `inbound-chain` 断言块（222 项）—— 用真实 `setupMiddlewares` 跑四条必经路径：私聊文本直达、私聊未知命令有提示、群未@被门控（mention-gate:no_mention）、群@放行；以后入站链改坏会直接红。
+- 修复：系统 ›「运行与排查」页签空白 —— 页签 id 是 `runtime`，但面板只给 `logs` 接了渲染，点开是空页面；现在两个 id 共用诊断日志面板。`paths-manage` 增加「每个二级页签必须有渲染接线」断言（防再漏）。
+- 诊断：入站中间件链新增 `chain.error`（记录异常中间件后再抛，原来被 errorHandler 吞掉、diag 里看不到）与 `chain.pass`（走到链尾说明中间件全通过），用于定位「有 recv 没 inbound」的静默丢消息。
+- 发版规则与实现：每个大版本集中发一次（GitHub Release + npm + 推送）；`scripts/release.mjs` 的 Release 说明改为自动汇总「上一已发布版本 → 本次版本」之间的全部 CHANGELOG 更新（按 GitHub 上一条 Release 取区间，中间未单独发版的版本段落一并带出），新增 `--notes <版本>` 只读预览，发版前可核对说明正文；同步写进 README「发版」与开发指南第 8 节，`release-doc` 断言锁定该规则。
 
 - 面板 IA 重写为 5 个任务域：概览 / 接入 / 对话 / 内容 / 系统；桌面左侧栏、手机 5 项底栏、二级页签、`#bnn/<域>/<页>` 深链。
 - UI 按反馈重写：圆角统一为 4 级令牌（14/10/10/999，无裸 px）；配色全部走主题变量（去掉渐变与硬编码蓝紫、点击/选中/按下态都有明确文字与底色）；页面内容由 720px 放宽到 1080px 自适应，顶栏/侧栏/设置行可换行不截断；修复窄屏与宽屏溢出。
@@ -27,6 +46,23 @@
 - 修复：入站 message 事件补上 `platform` 与 `fromBot` 字段（QQ 事件带 `platform: 'qq'` + `fromBot: authorIsBot(msg)`；多平台事件按 `bnn.isBot` 或 `adapter.health().selfId` 判断）——互动累计/关键词回复/违禁词/提醒等处理方能正确跳过机器人自己的回声，多平台群转发/撤回也拿到准确平台。
 - 新能力：`/撤回 [消息id]`（`misc-admin`，`ownerOnly`）：引用要撤回的消息后发 `/撤回`（读取 QQ 官方 quote.entry.messageId），或直接 `/撤回 <消息id>`；支持群聊/私聊；平台失败给可读原因；无 id 给用法提示。
 - 新能力：群违禁词（`misc-badword`，`/违禁词 查看|添加 词|删除 词|清空`，增删清仅主人）：群消息包含违禁词时通过平台 API 自动撤回该条消息；跳过命令消息、主人消息、机器人自己的消息与私聊；每分钟每群最多撤回 10 条、每群最多 50 个词；撤回失败静默不刷屏；按群隔离且内存缓存。
+- 修复：模块上下文的 `ctx.isOwner` / `ctx.canManage` 现在把平台参数传下去（多平台并行时主人判断按平台走，不再串台）；关键词增删清空、待办/日程删除、知识库导入/删除、表情包覆盖/删除的主人判断都显式带上平台。`media-suite` 增加平台参数透传断言，`keyword-reply` 增加源码断言。
+- 安全修复：`/表情包 添加` 覆盖已有表情包时校验主人/管理员/原添加者（此前任何成员都能用同名关键词把别人的表情包换掉；新关键词仍然谁都能加，删除原有校验不变）；`media-suite` 增加覆盖被拒/新关键词/主人覆盖断言。文档：项目状态里的配置键数与引擎数同步为 73 键 / 39 引擎。
+- 修复：非 QQ 平台的平台路由——`/来张图` 不再写死 `ctx.base.qqApi`（原先在 OneBot/Telegram 上也会把图上传到 QQ 素材库，QQ 未连接时误判失败），改按 `apiForPlatform(平台)` 取、不支持 `uploadMarkdownImage` 就退回独立图片；`/警告` 的自动禁言只在 QQ 上下文才允许退回官方 qqApi（原来非 QQ 平台适配器不支持禁言时会拿同名群 id 去禁言 QQ 群）。`image-card`/`social-suite` 增加源码断言。
+- 修复：模块条目 id 撞车——知识库文档、待办、日程、投票、报名、提醒的 id 原来只用 `Date.now().toString(36)`，同毫秒连续创建会得到同一个 id，按 id 删改可能连带删掉别的条目（自检里已复现并修掉：加了 4 位随机后缀）；`/知识库 删除` 改按 id 过滤、`work-suite` 增加「文档 id 不重复」断言。
+- 安全修复：`/知识库 导入 <绝对路径>` 收紧为仅主人/管理员——此前任何群成员都能让机器人读本机任意 .md/.txt 文件并把内容放进群知识库；`/知识库 删除` 增加归属校验（作者或主人/管理员，按 id 精确匹配，旧数据无 byId 只给主人/管理员）；`work-suite` 增加导入被拒/管理员导入/删他人被拒/作者删除断言。
+- 安全修复：`/待办 删除` 与 `/日程 取消` 增加归属校验——只能改自己加的条目（主人/管理员 `isOwner`/`canManage` 可改任何人的；旧数据无 `byId` 时按保守处理，只给主人/管理员）；新增时记录 `byId`，删除/取消按 id 精确匹配避免序号错位删错；`work-suite` 增加归属/管理员/落盘断言。
+- 新能力：`/黑话删 <词>`（`mem-slang`，仅主人）：从本群黑话本删除一个词，返回剩余条数；删不存在的词给明确提示。顺带修 `errText` 引用不存在的顶层 `ctx`（黑话读写异常时会再抛 ReferenceError），改为由调用方传入 `base`。`slang-del` 断言覆盖新增/更新释义/删除/重复删除与命令标记。
+- 安全修复：`/投票`、`/报名` 权限——进行中的投票/报名不能被其他成员另起一个覆盖（发起人或主人可覆盖/结束；投票结束后任何人都能开新投票，报名由发起人/主人 `/报名 结束` 后再发起）；`/投票结束` 的写入改为 `await`（立即生效，不再和紧接着的新投票/结果查询竞态）；`social-suite` 增加投票/报名覆盖与结束权限断言。
+- 安全修复：`/抽奖` 权限——`/抽奖 开奖` 仅发起人或主人（`ctx.isOwner`/`ctx.canManage`）可执行；进行中的抽奖不能被其他人发起新抽奖覆盖（开奖后可以）；`social-suite` 增加非发起人开奖/覆盖被拒、主人开奖、开奖后重新发起断言。
+- 安全修复：`/提醒 清空` 增加归属校验——普通成员只能清空自己设的提醒，只有主人（`base.isOwner`，按平台）能清空全群；此前任何成员可一键抹掉全群提醒。`social-suite` 增加普通成员清空不影响他人、主人清空全部断言。
+- 新能力：`/警告记录`（`misc-social`，仅主人）：查看本群警告记录（昵称/次数/最近原因/时间，最多 20 人），`/警告记录 清空` 清空；警告写入补 `name` 字段，老数据回退 openid 后 8 位。
+- 新玩法：猜数字（`play-guess`）：`/猜数字` 开局（1-100，7 次机会，每群一局、发起人专属、10 分钟过期），`/猜 <数字>` 猜；猜中按剩余机会 ×2 发积分（每日奖励上限 30 分）；`/猜数字 取消` 结束；次数用完公布答案。
+- 新能力：`/流水 [N]`（`play-hub`）：查看自己的积分流水（默认 8 条、最多 20 条），显示时间、增减分、原因与当前余额；无记录给提示。
+- 新能力：历史消息搜索（`misc-history`，`/历史 [关键词]`，别名 `搜历史`/`history`）：只读扫描本群最近 7 天存档；不带关键词看最近 10 条，带关键词按包含匹配（不区分大小写）从新到旧最多 10 条；时间/昵称/正文截断 100 字；私聊提示只能在群里搜。
+- 修复：入站 message 事件补 `wasMentioned`（QQ 看 mentions 里 `is_you`，多平台看 `norm.wasMentioned`）；关键词自动回复在 @机器人 时跳过，交给 agent 回复，避免一条消息双回复；普通消息仍正常触发。
+- 安全加固：卡片按钮的 `cmd:` 命令执行补主人门禁——`ownerOnly` 模块命令（禁言/解禁/踢/撤回/违禁词等）与非主人点击按钮现在和斜杠命令同口径拒绝，不再能绕过 middleware 的命令门禁；`play-button` 断言补非主人/主人两种点击路径。
+- 易用性：`/提醒 每天 08:00 早安` 支持每日重复提醒——触发后自动排到下一天（跳过停机期间错过的多次），列表标「每天」，仍可单条删除/清空；已有 `/提醒 10分钟后`、`18:30`、`明天 09:00` 与多平台透传保持不变。
 - 易用性：`/提醒 删除 序号` 可单条删除提醒（只能删自己设的，主人可删任何人的），列表底部给出用法；`/提醒 列表` 仍只列未触发提醒。
 - 修复：群提醒（`/提醒`）记录并透传 `platform`，多平台群的定时提醒不再误发到默认 QQ。
 - 修复 `/排行榜` 名不副实：原实现读全局积分榜却宣称「本群」；现按群成员台账过滤，只统计本群成员，空台账明确提示，私聊才用全局榜；`read_leaderboard` 工具同口径（群聊按本群过滤、私聊看全局，total 同步为本群有记录人数）。关键词回复透传消息事件的 `platform`，多平台群不再误发到默认 QQ。
