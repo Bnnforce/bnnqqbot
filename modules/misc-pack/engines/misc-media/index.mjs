@@ -83,6 +83,7 @@ export default {
       fields: [
         { key: 'ttsMaxChars', type: 'number', label: '朗读字数上限', default: 300, min: 1, max: 2000, help: '单次 /朗读 的文本上限（超出请分段）' },
         { key: 'stickerMaxKB', type: 'number', label: '表情包单文件上限(KB)', default: 4096, min: 64, max: 20480, help: '保存表情包时的大小上限' },
+        { key: 'drawMaxPerDay', type: 'number', label: '每群每天画图次数上限', default: 10, min: 0, max: 100, help: '0 表示不限制；按群/私聊计数，次日重置' },
       ],
     });
     const cfgOf = () => { try { return ctx.config || {}; } catch { return {}; } };
@@ -235,6 +236,35 @@ export default {
       },
     });
 
+    /* ── /画图 ── */
+    ctx.command({
+      name: ['画图', 'draw'],
+      description: '生成图片：/画图 <画面描述>（需先在配置里启用图像生成）',
+      async run(c) {
+        const ig = ctx.base.imageGen;
+        if (!ig || typeof ig.generate !== 'function') return '图像生成能力未就绪（缺少 imageGen 门面）。';
+        const prompt = String(c.args ?? '').trim();
+        if (!prompt) return '格式：/画图 <画面描述>（如：/画图 一只戴墨镜的橘猫在夕阳下的海边）';
+        // 每日次数上限（按群/私聊计数；0 = 不限制）
+        const maxPerDay = Math.max(0, Number(cfgOf().drawMaxPerDay ?? 10));
+        const key = 'imagegen-' + String(c.groupId || c.peerId || 'direct');
+        if (maxPerDay > 0) {
+          const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+          const cur = ctx.data.json('imagegen-usage.json', {});
+          const box = cur && typeof cur === 'object' ? cur : {};
+          if (String(box[key]?.day || '') !== today) box[key] = { day: today, count: 0 };
+          if (Number(box[key].count || 0) >= maxPerDay) return '今天的画图次数用完了（每群每天 ' + maxPerDay + ' 次），明天再来。';
+          box[key].count = Number(box[key].count || 0) + 1;
+          try { ctx.data.writeJson('imagegen-usage.json', box); } catch { /* 计数失败不阻断生成 */ }
+        }
+        const r = await ig.generate({ prompt: prompt.slice(0, 2000) });
+        if (!r || r.ok !== true) return '画图失败：' + String((r && r.error) || '未知原因');
+        const sent = await ctx.card.sendMedia(c, r.path);
+        if (sent && sent.ok === true) return { kind: 'noop' };
+        return '图片发送失败：' + String((sent && sent.error) || '未知原因');
+      },
+    });
+
     /* ── 只读工具 ── */
     ctx.tool({
       name: 'ocr_image',
@@ -244,6 +274,16 @@ export default {
         if (!ctx.base.media?.ocrImage) return { ok: false, error: '媒体能力未就绪' };
         const r = await ctx.base.media.ocrImage(depsOf(), { image: String(args?.image ?? ''), prompt: String(args?.prompt ?? '') });
         return r && r.ok === true ? { ok: true, text: r.text, model: r.model, mimeType: r.mimeType, bytes: r.bytes } : { ok: false, error: String((r && r.error) || '识屏失败') };
+      },
+    });
+    ctx.tool({
+      name: 'image_gen',
+      description: '生成图片（OpenAI 兼容图像接口，需配置启用）。传画面描述，返回生成图片的本地路径；成功后可在回复里用 /画图 或发送图片。',
+      parameters: { type: 'object', properties: { prompt: { type: 'string', description: '画面描述（越具体越好，≤2000 字）' } }, required: ['prompt'] },
+      run: async (args) => {
+        if (!ctx.base.imageGen || typeof ctx.base.imageGen.generate !== 'function') return { ok: false, error: '图像生成未就绪' };
+        const r = await ctx.base.imageGen.generate({ prompt: String(args?.prompt ?? '').slice(0, 2000) });
+        return r && r.ok === true ? { ok: true, path: r.path, bytes: r.bytes, model: r.model } : { ok: false, error: String((r && r.error) || '画图失败') };
       },
     });
     ctx.tool({
@@ -258,7 +298,7 @@ export default {
 
     ctx.prompt({
       name: 'misc-media:hint',
-      text: '媒体能力：/朗读 <文本>（TTS 语音）、/识屏（识别图片文字）、/表情包 添加/发送/列表/删除。被问到图片里的文字时先用 ocr_image 识别，不要编造；语音合成未配置时照实说明原因。',
+      text: '媒体能力：/朗读 <文本>（TTS 语音）、/识屏（识别图片文字）、/画图 <描述>（图像生成，需配置）、/表情包 添加/发送/列表/删除。被问到图片里的文字时先用 ocr_image 识别，不要编造；语音合成未配置时照实说明原因。',
     });
   },
 };

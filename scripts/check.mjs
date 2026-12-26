@@ -5816,12 +5816,14 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const sampleValueOf = (key) => {
       if (key === 'access') return cur.access;
       if (key === 'vision') return { enabled: false };
+      if (key === 'imageGen') return { enabled: false, baseUrl: '', apiKey: '', model: '', size: '1024x1024', timeoutMs: 60000, maxPerDay: 10 };
       if (key === 'sendFile') return { extraRoots: [] };
       if (key === 'ownerPolicy') return { source: 'merge', markOwner: true };
-      if (key === 'ownersByPlatform') return { qq: [], onebot11: [], telegram: [], satori: [] };
+      if (key === 'ownersByPlatform') return { qq: [], onebot11: [], telegram: [], satori: [], discord: [], matrix: [] };
       if (key === 'platform') return 'qq';
+      if (key === 'discordBotToken' || key === 'matrixHomeserver' || key === 'matrixAccessToken' || key === 'matrixUserId') return '';
       if (key === 'platformsManaged') return true;
-      if (key === 'platforms') return { qq: { enabled: true, owners: [] }, onebot11: { enabled: false, wsUrl: '', token: '', selfId: '', owners: [] }, telegram: { enabled: false, botToken: '', owners: [] }, satori: { enabled: false, wsUrl: '', token: '', owners: [] } };
+      if (key === 'platforms') return { qq: { enabled: true, owners: [] }, onebot11: { enabled: false, wsUrl: '', token: '', selfId: '', owners: [] }, telegram: { enabled: false, botToken: '', owners: [] }, satori: { enabled: false, wsUrl: '', token: '', owners: [] }, discord: { enabled: false, botToken: '', owners: [] }, matrix: { enabled: false, homeserver: '', accessToken: '', userId: '', owners: [] } };
       if (key === 'media') return { enabled: true };
       if (key === 'backup') return { maxFiles: 5000, maxTotalMB: 64, maxFileMB: 8 };
       if (key === 'dedup') return { ttlMin: 10, maxEntries: 2000 };
@@ -6850,7 +6852,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/233 项/.test(rd142)) problems142.push('README 自检数应写成 233 项（当前实际）');
+    if (!/234 项/.test(rd142)) problems142.push('README 自检数应写成 234 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -10030,7 +10032,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cfg = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
     for (const k of ['satoriWsUrl', 'satoriToken']) if (!new RegExp('^    ' + k + ': Schema', 'm').test(cfg)) problems198.push('config 缺 ' + k);
     const rr = readFileSync(join(ROOT, 'lib/runtime/config-routes.js'), 'utf8');
-    if (!/'satoriWsUrl', 'satoriToken'/.test(rr) || !/'telegram', 'satori'\]/.test(rr)) problems198.push('config-routes 缺 satori');
+    if (!/'satoriWsUrl', 'satoriToken'/.test(rr) || !/'telegram', 'satori', 'discord', 'matrix'\]/.test(rr) || !/'discord', 'matrix', 'none'/.test(rr)) problems198.push('config-routes 缺 satori/discord/matrix');
     const readme198 = readFileSync(join(ROOT, 'README.md'), 'utf8');
     for (const k of ['satoriWsUrl', 'satoriToken']) if (!readme198.includes('| `' + k + '` |')) problems198.push('README 配置表缺 ' + k);
     if (problems198.length === 0) pass('platform-satori', 'Satori 帧/元素/事件/发送载荷/空 token 拒绝 + 配置键与路由投影 断言通过（零新依赖）');
@@ -10074,7 +10076,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!pc.managed || pc.platform !== 'multi' || pc.onebot.url !== 'ws://x' || pc.onebot.token !== 't') problems199.push('platformConfigOf 多平台投影不对');
     const st = RT.platformStatusOf({ platforms: {} }, { platformsManaged: true, platforms: { qq: { enabled: true }, onebot11: { enabled: true, wsUrl: 'ws://x', token: 't' }, telegram: { enabled: true, botToken: 'tb' }, satori: { enabled: false } } });
     const ids = st.items.map((x) => x.id).join(',');
-    if (ids !== 'qq,onebot11,telegram,satori') problems199.push('platformStatusOf 缺平台条目：' + ids);
+    if (ids !== 'qq,onebot11,telegram,satori,discord,matrix') problems199.push('platformStatusOf 缺平台条目：' + ids);
     const ob = st.items.find((x) => x.id === 'onebot11');
     if (!ob || ob.enabled !== true || ob.state !== 'starting') problems199.push('onebot11 状态不对：' + JSON.stringify(ob));
     // ⑥ 静态接线：base 多 manager + 平台感知 owner + group-key trace + index 并行启动 + bootstrap QQ 登记
@@ -12409,6 +12411,96 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     } finally { try { rm233(ws233, { recursive: true, force: true }); } catch { /* ignore */ } }
   } catch (error) {
     fail('allround', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 234. 全能二期：Discord/Matrix 适配器 / 多格式解析 / STT / 图像生成 / 平台配置 ── */
+{
+  try {
+    const problems234 = [];
+    // ① Discord 适配器（纯函数 + 空 token 拒绝）
+    const dc = await import(join(ROOT, 'lib/platform/adapters/discord.js'));
+    const dm = dc.discordMessageToMessage({ id: 'm1', channel_id: 'c1', guild_id: 'g1', content: '你好', author: { id: 'u1', username: '甲' }, mentions: [{ id: 'bot', bot: true }], attachments: [] });
+    if (!dm || dm.platform !== 'discord' || dm.scope !== 'group' || dm.peerId !== 'c1' || dm.senderId !== 'u1' || !dm.parts.includes('mention')) problems234.push('Discord 群消息归一化不对');
+    const dmPriv = dc.discordMessageToMessage({ id: 'm2', channel_id: 'c2', content: '私聊', author: { id: 'u2', username: '乙' } });
+    if (!dmPriv || dmPriv.scope !== 'private' || dmPriv.senderId !== 'u2') problems234.push('Discord 私聊归一化不对');
+    if (dc.discordMessageToMessage({ id: 'm3', channel_id: 'c3', content: 'bot', author: { id: 'b', bot: true } })) problems234.push('Discord 机器人消息没被忽略');
+    const dpl = dc.discordSendPayload({ targetId: 'c1', messageId: 'm1' }, 'hi');
+    if (dpl.content !== 'hi' || !dpl.message_reference || dpl.message_reference.message_id !== 'm1') problems234.push('Discord 发送载荷不对');
+    let dRej = false; try { await dc.createDiscordAdapter({ token: '' }).start({}); } catch { dRej = true; }
+    if (!dRej) problems234.push('Discord 空 token 没拒绝启动');
+    // ② Matrix 适配器
+    const mx = await import(join(ROOT, 'lib/platform/adapters/matrix.js'));
+    const mm = mx.matrixEventToMessage('!r1:example.org', { type: 'm.room.message', event_id: '$e1', sender: '@u1:example.org', origin_server_ts: 1700000000000, content: { msgtype: 'm.text', body: '你好', 'm.mentions': { user_ids: ['@bot:example.org'] } } });
+    if (!mm || mm.platform !== 'matrix' || mm.scope !== 'group' || mm.peerId !== '!r1:example.org' || mm.senderId !== '@u1:example.org' || !mm.parts.includes('mention') || mm.content !== '你好') problems234.push('Matrix 群消息归一化不对');
+    if (mx.matrixEventToMessage('!r1', { type: 'm.reaction', sender: '@u1:x' })) problems234.push('Matrix 非消息事件被当成消息');
+    const mcontent = mx.matrixSendContent('a<b');
+    if (mcontent.body !== 'a<b' || mcontent.msgtype !== 'm.text' || !mcontent.formatted_body.includes('a&lt;b')) problems234.push('Matrix 发送载荷不对');
+    let mRej = false; try { await mx.createMatrixAdapter({ homeserver: 'https://x', accessToken: '', userId: '@b:x' }).start({}); } catch { mRej = true; }
+    if (!mRej) problems234.push('Matrix 空 token 没拒绝启动');
+    // ③ 平台配置解析（6 平台）
+    const S = await import(join(ROOT, 'lib/platform/settings.js'));
+    const r6 = S.resolvePlatforms({ platformsManaged: true, platforms: { qq: { enabled: false }, onebot11: { enabled: false }, telegram: { enabled: false }, satori: { enabled: false }, discord: { enabled: true, botToken: 'dt', owners: ['D1'] }, matrix: { enabled: true, homeserver: 'https://m', accessToken: 'mt', userId: '@b:m', owners: ['M1'] } } });
+    if (!r6.discord.enabled || r6.discord.botToken !== 'dt' || !r6.matrix.enabled || r6.matrix.accessToken !== 'mt' || r6.matrix.userId !== '@b:m') problems234.push('6 平台配置解析不对');
+    if (S.enabledPlatformIds({ platformsManaged: true, platforms: { qq: { enabled: false }, discord: { enabled: true, botToken: 'x' }, matrix: { enabled: true, homeserver: 'https://m', accessToken: 't', userId: '@b:m' } } }).join(',') !== 'discord,matrix') problems234.push('enabledPlatformIds 顺序不对');
+    if (S.platformReady({ platformsManaged: true, platforms: { discord: { enabled: true, botToken: '' } } }, 'discord').ok !== false) problems234.push('Discord 空 token 应不就绪');
+    if (S.platformReady({ platformsManaged: true, platforms: { matrix: { enabled: true, homeserver: 'https://m', accessToken: 't', userId: '@b:m' } } }, 'matrix').ok !== true) problems234.push('Matrix 配置齐全应就绪');
+    const wire6 = S.platformWireConfig({ platformsManaged: true, platforms: { discord: { enabled: true, botToken: 'SECRET_D' }, matrix: { enabled: true, homeserver: 'https://m', accessToken: 'SECRET_M', userId: '@b:m' } } });
+    if (JSON.stringify(wire6).includes('SECRET')) problems234.push('平台脱敏泄露 discord/matrix 凭据');
+    if (wire6.discord.hasToken !== true || wire6.matrix.hasToken !== true) problems234.push('脱敏 hasToken 标记不对');
+    // ④ 多格式解析：DOCX/XLSX/PDF/HTML/TXT
+    const parse = await import(join(ROOT, 'lib/base/parse.js'));
+    const { createZip } = await import(join(ROOT, 'lib/modules/zip-write.js'));
+    const docxBuf = createZip([{ path: 'word/document.xml', data: '<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>你好，世界</w:t></w:r></w:p></w:body></w:document>' }]);
+    const docxR = parse.extractDocx(docxBuf);
+    if (!docxR.ok || !docxR.text.includes('你好，世界')) problems234.push('DOCX 解析不对');
+    const xlsxBuf = createZip([
+      { path: 'xl/sharedStrings.xml', data: '<sst><si><t>标题</t></si><si><t>内容</t></si></sst>' },
+      { path: 'xl/worksheets/sheet1.xml', data: '<worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row></sheetData></worksheet>' },
+    ]);
+    const xlsxR = parse.extractXlsx(xlsxBuf);
+    if (!xlsxR.ok || !xlsxR.text.includes('标题') || !xlsxR.text.includes('内容')) problems234.push('XLSX 解析不对');
+    const pdfStream = Buffer.from('BT (Hello PDF) Tj ET', 'latin1');
+    const pdfBuf = Buffer.concat([Buffer.from('%PDF-1.4\n1 0 obj<<>>stream\n', 'latin1'), pdfStream, Buffer.from('\nendstream\n', 'latin1')]);
+    const pdfR = parse.extractPdf(pdfBuf);
+    if (!pdfR.ok || !pdfR.text.includes('Hello PDF')) problems234.push('PDF 文本提取不对');
+    const htmlR = parse.extractDocumentText(Buffer.from('<p>你好</p><b>x</b>', 'utf8'), 'a.html');
+    if (!htmlR.ok || !htmlR.text.includes('你好') || !htmlR.text.includes('x')) problems234.push('HTML 解析不对：' + htmlR.text);
+    if (parse.extractDocumentText(Buffer.from('x'), 'a.exe').ok !== false) problems234.push('未知格式没被拒');
+    // ⑤ 图像生成：未启用拒绝 + 假 fetch 成功落盘
+    const ig = await import(join(ROOT, 'lib/base/imagegen.js'));
+    const igOff = await ig.generateImage({ dataRoot: join(ROOT, '.tmp'), config: {} }, { prompt: '猫' });
+    if (igOff.ok !== false) problems234.push('图像生成未启用没拒绝');
+    const pngB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]).toString('base64');
+    const fakeFetch = async () => ({ ok: true, status: 200, json: async () => ({ data: [{ b64_json: pngB64 }] }) });
+    const igOk = await ig.generateImage({ dataRoot: join(ROOT, '.tmp'), config: { imageGen: { enabled: true, baseUrl: 'https://img.example', apiKey: 'k', model: 'm', size: '512x512', timeoutMs: 5000, maxPerDay: 10 } } }, { prompt: '猫', fetchImpl: fakeFetch });
+    if (!igOk.ok || !igOk.path || !existsSync(igOk.path)) problems234.push('图像生成成功路径不对');
+    if (igOk.path) { try { rmSync(igOk.path, { force: true }); } catch { /* ignore */ } }
+    // ⑥ STT：WAV 识别 + 非 WAV 拒绝 + 宿主服务调用
+    const stt = await import(join(ROOT, 'lib/media/stt.js'));
+    if (stt.isWav(Buffer.from('not wav')) !== false) problems234.push('isWav 误判非 WAV');
+    const realWav = Buffer.alloc(64); realWav.write('RIFF', 0); realWav.write('WAVE', 8);
+    if (stt.isWav(realWav) !== true) problems234.push('isWav 误判 WAV');
+    const wavBuf = Buffer.alloc(64); wavBuf.write('RIFF', 0); wavBuf.write('WAVE', 8);
+    let sttCalled = false;
+    const fakeSvc = { resolve: (req) => ({ provider: { info: { id: 'fake-stt' } }, audio: req.audio }), transcribe: async () => { sttCalled = true; return { text: '你好语音' }; } };
+    const sttR = await stt.transcribeAudio({ get: (k) => k === 'speechToText' ? fakeSvc : null }, { audio: new Uint8Array(wavBuf) });
+    if (!sttR.ok || sttR.text !== '你好语音' || !sttCalled) problems234.push('STT 调用不对');
+    const sttNo = await stt.transcribeAudio({ get: () => null }, { audio: new Uint8Array(wavBuf) });
+    if (sttNo.ok !== false) problems234.push('STT 宿主服务缺失没拒绝');
+    // ⑦ 静态接线：新工具/新平台/新配置/STT 入站
+    const mmSrc = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-media/index.mjs'), 'utf8');
+    if (!/name: 'image_gen'/.test(mmSrc) || !/name: \['画图', 'draw'\]/.test(mmSrc)) problems234.push('图像生成命令/工具缺失');
+    const ibSrc = readFileSync(join(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/async function transcribeVoices/.test(ibSrc)) problems234.push('入站缺语音转写');
+    const cfgSrc = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    for (const k of ['imageGen', 'discordBotToken', 'matrixHomeserver']) if (!cfgSrc.includes(k + ':')) problems234.push('config 缺 ' + k);
+    const rt = await import(join(ROOT, 'lib/platform/runtime.js'));
+    for (const p of ['discord', 'matrix']) if (!rt.SUPPORTED_PLATFORMS.includes(p)) problems234.push('SUPPORTED_PLATFORMS 缺 ' + p);
+    if (problems234.length === 0) pass('allround2', 'Discord/Matrix 适配器 + 6 平台配置 + DOCX/XLSX/PDF 解析 + 图像生成 + STT 断言通过');
+    else fail('allround2', problems234.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('allround2', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 

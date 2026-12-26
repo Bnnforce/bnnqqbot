@@ -20,6 +20,8 @@
 > 基于 [腾讯官方 dsh-qqbot](https://github.com/tencent-connect/dsh-qqbot)（MIT）的**模块化分支**：
 > QQ 通道 + 模块系统。核心只提供基础设施，玩法与功能以模块扩展。
 
+English summary: [README.en.md](./README.en.md)
+
 ## 目录
 
 - [面板](#面板) · [安装](#安装) · [使用](#使用) · [配置项](#配置项面板可改) · [数据在哪](#数据在哪) · [隐私与数据](#隐私与数据)
@@ -33,14 +35,14 @@
 
 ## 面板
 
-DSH 设置 → **Bnn 机器人** 是一个单页控制台，按任务分 **4 个域**（主页 / 连接 / 模块 / 设置）：桌面左侧栏、手机底部 4 项；每个域下是页面（共 20 个子页），页面采用手机系统设置式的两级导航：
+DSH 设置 → **Bnn 机器人** 是一个单页控制台，按任务分 **4 个域**（主页 / 连接 / 模块 / 设置）：桌面左侧栏、手机底部 4 项；每个域下是页面（共 22 个子页），页面采用手机系统设置式的两级导航：
 
 | 一级域 | 子页 | 内容 |
 |---|---|---|
 | **主页** | 主页 | 机器人总体状态（连接平台 / 版本 / 运行时长 / 数据根 / 模块 / 自检），备份与诊断收进「更多与诊断」 |
-| **连接** | 平台总览 + QQ 官方 / OneBot11 / Telegram / Satori | 平台接入列表；进入某平台后二级页：概览 / 配置 / 日志 / 诊断（连接状态、凭据、能力矩阵、按平台主人、仅本平台日志）；OneBot11 内置接入引导、生成 Token、测试连接 |
+| **连接** | 平台总览 + QQ 官方 / OneBot11 / Telegram / Satori / Discord / Matrix | 平台接入列表；进入某平台后二级页：概览 / 配置 / 日志 / 诊断（连接状态、凭据、能力矩阵、按平台主人、仅本平台日志）；OneBot11 内置接入引导、生成 Token、测试连接 |
 | **模块** | 模块 | 自装模块卡片：版本 / 作者 / 描述 / 启停开关 / 打开 / 卸载；右下角安装 zip；支持搜索、排序 |
-| **设置** | 设置 / 人格 / 共享库 / 记忆 / 模型与成本 / 扩展 / 玩法 / 任务 / 功能 / 工具 / 规则 / 主人 / 路径 / 运行与排查 | 设置首页按手机系统设置分卡片：机器人设置（10 组配置分类，75 项配置全部可调）/ 内容与玩法 / 系统与维护 / 其他；点任意项进入二级详情。支持搜索、基础/进阶/危险三层标注、差异保存与撤销；「规则」页含 9 条代码门禁 |
+| **设置** | 设置 / 人格 / 共享库 / 记忆 / 模型与成本 / 扩展 / 玩法 / 任务 / 功能 / 工具 / 规则 / 主人 / 路径 / 运行与排查 | 设置首页按手机系统设置分卡片：机器人设置（10 组配置分类，80 项配置全部可调）/ 内容与玩法 / 系统与维护 / 其他；点任意项进入二级详情。支持搜索、基础/进阶/危险三层标注、差异保存与撤销；「规则」页含 9 条代码门禁 |
 
 > 平台页是按平台独立的一等功能：QQ 官方保留扫码/手动绑定；OneBot11 / Telegram / Satori 各自有地址、token、启停、健康状态与能力矩阵，可同时在线。公共配置与平台配置共用配置存储，但平台凭据不回显明文。
 
@@ -275,7 +277,8 @@ QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 hos
 | `cwd` | — | 工作目录（Bot 根由其推导） |
 | `provider` / `model` / `preset` | `qqbot` | 模型路由；`preset` 默认 `qqbot`（内置 QQ 机器人预设，见 [预设-qqbot](./docs/预设-qqbot.md)） |
 | `reasoningEffort` | （空） | 思考强度（reasoningEffort）：留空跟随模型默认；模型目录声明了可选值（如 low/medium/high）时面板直接列出 |
-| `vision` / `sendFile` | — | 视觉理解（默认开启：支持图片输入的模型直接读图；`vision.provider/model` 用于 /识屏） / 文件发送开关 |
+| `imageGen` | — | 图像生成（OpenAI 兼容 images API，默认关闭；见下） |
+| `vision` / `sendFile` | — | 视觉理解（默认开启：支持图片输入的模型直接读图；`vision.provider/model` 用于 /识屏）/ 图像生成（默认关闭，OpenAI 兼容 images API） / 文件发送开关 |
 | `media` / `backup` / `dedup` / `outbox` / `send` / `diag` / `logging` / `knowledge` / `recentMedia` / `newcomer` / `pairing` / `llm` / `qq` / `onebot` | — | 富媒体下载与清理、备份上限、入站去重、出站队列、发送节奏（速率 / 突发 / 分条间隔 / 频控重试）、结构化日志保留天数、启动时自动扫描资料进共享库 |
 | `toolsRead` | true | 注册只读工具（数据查询与官方 OpenAPI 只读能力） |
 | `toolsWrite` | true | 注册写工具（会改数据；含管理类官方接口） |
@@ -285,12 +288,16 @@ QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 hos
 | `ownerIds` | — | 主人 OpenID（权限判定依据） |
 | `platform` | qq | 旧版单平台选择（兼容保留）：qq / onebot11 / telegram / satori / none |
 | `platformsManaged` | false | 多平台对象已接管（面板保存平台设置后为 true；为 true 时允许同时在线） |
-| `platforms` | — | 多平台配置：qq / onebot11 / telegram / satori 各自 enabled、地址/token、owners |
+| `platforms` | — | 多平台配置：qq / onebot11 / telegram / satori / discord / matrix 各自 enabled、地址/token、owners |
 | `onebotWsUrl` | — | OneBot11 正向 WebSocket 地址（启用 onebot11 时必填） |
 | `onebotToken` | — | OneBot11 access_token（必填，空 token 拒绝启动） |
 | `telegramBotToken` | — | Telegram Bot Token（启用 telegram 时必填） |
 | `satoriWsUrl` | — | Satori 协议 WebSocket 地址（启用 satori 时必填） |
 | `satoriToken` | — | Satori access token（必填，空 token 拒绝启动） |
+| `discordBotToken` | — | Discord Bot Token（旧扁平键，兼容保留；推荐在 Discord 平台页填写） |
+| `matrixHomeserver` | — | Matrix homeserver 地址（旧扁平键，兼容保留） |
+| `matrixAccessToken` | — | Matrix access token（旧扁平键，兼容保留） |
+| `matrixUserId` | — | Matrix bot 用户 ID（旧扁平键，兼容保留） |
 | `ownersByPlatform` | [] | 按平台的主人名单（旧 ownerIds 视为 qq） |
 | `dataRoot` | — | 数据根目录覆盖（留空用 <Bot根>/用户数据） |
 | `modulesDefaultEnabled` | false | 新模块默认是否启用（安全默认关） |
@@ -378,7 +385,7 @@ rm -rf <工作区>/Bot/用户数据
 
 ```bash
 npm run build                    # 从 src/client 构建 lib/client.js（可读）与 lib/client.min.js（运行时压缩）
-node scripts/check.mjs           # 自检（233 项，数量以输出为准）
+node scripts/check.mjs           # 自检（234 项，数量以输出为准）
 node scripts/quality-report.mjs   # 全部质量套件 → docs/质量报告.md
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
@@ -528,8 +535,8 @@ my-module.zip
 | **数据层** | `lib/base/`：21 类数据 kind + 账本 + 事件总线 + 调度器 + 检测 |
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
-| **面板** | `src/client/`（分片 + `styles/*.css`）→ 构建出 `lib/client.js`（可读）与 `lib/client.min.js`（运行时入口）；统一 BnnBot 控制台，4 个一级域 / 20 个子页 |
-| **检测** | `scripts/check.mjs`：自检 233 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
+| **面板** | `src/client/`（分片 + `styles/*.css`）→ 构建出 `lib/client.js`（可读）与 `lib/client.min.js`（运行时入口）；统一 BnnBot 控制台，4 个一级域 / 22 个子页 |
+| **检测** | `scripts/check.mjs`：自检 234 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -551,7 +558,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 自检 233 项，必须全过
+node scripts/check.mjs      # 自检 234 项，必须全过
 node scripts/quality-report.mjs  # 全质量套件
 node scripts/pack.mjs       # 验证能打包
 node scripts/tmp-clean.mjs  # 临时垃圾扫描

@@ -62,7 +62,7 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 `nar-mood` | 情绪引擎（独立模块） | — |
 `example-ping` | 示例模块 | — |
 
-共 39 个引擎 / 72 条命令 / 69 个工具（含 memory_search / memory_write / memory_list）。
+共 39 个引擎 / 74 条命令 / 70 个工具（含 memory_search / memory_write / memory_list）。
 
 每个模块导出 `default.register(ctx)`，用 `ctx.command/tool/task/prompt/data/on/provide/turnContext/onTurnEnd/defineConfig` 注册能力。
 模块内的引擎/工具实现放在 `modules/<id>/lib/`，经 `lib/caps.mjs` 注入 `ctx.base` 能力，**不 import 插件 lib/**。

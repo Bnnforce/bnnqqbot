@@ -107,7 +107,7 @@ check('旧散装模块退役', existsSync(join(modsRoot, '_retired')) && !exists
 const { initModules } = await import('file://' + join(pkgRoot, 'lib/modules/index.js'));
 const mods = await initModules({ workspace: ws, logger: quiet });
 check('模块加载', mods.loaded.length === 6, mods.loaded.length + ' 个模块');
-check('命令数量', mods.commands.length === 73, mods.commands.length + ' 个命令');
+check('命令数量', mods.commands.length === 74, mods.commands.length + ' 个命令');
 check('工具数量', (mods.baseTools?.length ?? 0) + (mods.tools?.length ?? 0) >= 50,
   ((mods.baseTools?.length ?? 0) + (mods.tools?.length ?? 0)) + ' 个工具');
 check('定时任务', (mods.tasks?.length ?? 0) === 13, (mods.tasks?.length ?? 0) + ' 个任务');

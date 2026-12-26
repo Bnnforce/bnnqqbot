@@ -13,7 +13,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 export const MAX_DOCS = 200;
 export const MAX_CHUNKS_PER_DOC = 80;
 export const MAX_CHUNK_CHARS = 1200;
-export const MAX_IMPORT_BYTES = 512 * 1024;
+export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
 
 export function chunkText(text, size = 600, overlap = 80) {
   const s = String(text || '').replace(/\r\n/g, '\n').trim();
@@ -193,10 +193,16 @@ export default {
           if (!st.isFile()) return '不是文件：' + path;
           if (st.size > MAX_IMPORT_BYTES) return '文件太大（>' + Math.round(MAX_IMPORT_BYTES / 1024) + 'KB）：' + st.size + ' 字节';
         } catch (e) { return '读文件失败：' + (e instanceof Error ? e.message : String(e)); }
-        if (!/\.(md|txt)$/i.test(path)) return '只支持 .md / .txt 文件。';
         let text = '';
-        try { text = readFileSync(path, 'utf8'); } catch (e) { return '读文件失败：' + (e instanceof Error ? e.message : String(e)); }
-        const title = path.split(/[\\/]/).pop().replace(/\.(md|txt)$/i, '').slice(0, 60) || '未命名';
+        try {
+          if (/\.(md|txt)$/i.test(path)) text = readFileSync(path, 'utf8');
+          else if (ctx.base.document && typeof ctx.base.document.extractText === 'function') {
+            const ex = ctx.base.document.extractText(readFileSync(path), path);
+            if (!ex || ex.ok !== true) return '解析失败：' + String((ex && ex.error) || '不支持的格式');
+            text = String(ex.text || '');
+          } else return '只支持 .md / .txt 文件（文档解析能力未就绪）。';
+        } catch (e) { return '读文件失败：' + (e instanceof Error ? e.message : String(e)); }
+        const title = path.split(/[\\/]/).pop().replace(/\.[a-z0-9]+$/i, '').slice(0, 60) || '未命名';
         if (!chunkText(text).length) return '文件为空。';
         let saved;
         try { saved = await saveDoc(gk, { title, text, byId: p.senderId, source: path }); } catch (e) { return '保存失败：' + (e instanceof Error ? e.message : String(e)); }
@@ -218,7 +224,7 @@ export default {
 
     ctx.command({
       name: ['知识库', 'kb'],
-      description: '本群知识记忆库：/知识库 添加 <标题> <内容> · 导入 <绝对路径.md/.txt> · 列表 · 删除 <序号> · 搜索 <词>',
+      description: '本群知识记忆库：/知识库 添加 <标题> <内容> · 导入 <绝对路径，支持 md/txt/docx/xlsx/pdf/html/csv/json> · 列表 · 删除 <序号> · 搜索 <词>',
       async run(p) { return runKb(p, gkOf(p), false); },
     });
 

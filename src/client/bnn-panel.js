@@ -633,6 +633,46 @@
 						h("div", { className: "imqb-kv-main" }, h("span", { className: "imqb-kv-key" }, p.name + " v" + p.version), h("span", { className: "imqb-kv-value" }, p.description || p.id)),
 						h("span", { className: "imqb-kv-value" }, installedIds.has(p.id) ? h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", disabled: busy === "u:" + p.id, onClick: () => { void uninstallMarket(p.id); } }, "卸载") : h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "i:" + p.id || !p.zipUrl, onClick: () => { void installMarket(p.id); } }, p.zipUrl ? "安装" : "无下载地址")))))));
 		}
+		/** 备份列表与恢复（Bot/备份/*.zip；恢复走 zip-slip 防护解压到数据根；需重启引擎让缓存失效）。 */
+		function BnnBackupRestoreSection() {
+			const h = react.createElement;
+			const [items, setItems] = react.useState([]);
+			const [dir, setDir] = react.useState("");
+			const [err, setErr] = react.useState("");
+			const [msg, setMsg] = react.useState("");
+			const [busy, setBusy] = react.useState("");
+			const load = react.useCallback(async () => {
+				setErr("");
+				try {
+					const r = await rpcCall(BNN_ENDPOINT, BNN_METHODS.backupList);
+					setItems(r && Array.isArray(r.items) ? r.items : []);
+					setDir(r && r.dir ? String(r.dir) : "");
+				} catch (e) { setErr("读取失败：" + String((e && e.message) || e)); }
+			}, []);
+			react.useEffect(() => { void load(); }, [load]);
+			const restore = async (name) => {
+				if (busy) return;
+				const ok = globalThis.confirm ? globalThis.confirm("把备份 " + name + " 恢复到当前数据根？\n会覆盖同名文件（原文件请先导出备份）。恢复后需重启引擎。") : true;
+				if (!ok) return;
+				setBusy(name); setMsg(""); setErr("");
+				try {
+					const r = await rpcCall(BNN_ENDPOINT, BNN_METHODS.backupRestore, { name }, 60000);
+					setMsg("已恢复 " + name + "（" + String(r && r.files || 0) + " 个文件）" + (r && r.note ? "；" + r.note : ""));
+				} catch (e) { setErr("恢复失败：" + String((e && e.message) || e)); }
+				finally { setBusy(""); }
+			};
+			return h("div", { className: "imqb-stack" },
+				h("div", { className: "imqb-pane-head" },
+					h("h4", { className: "imqb-pane-title" }, "从备份恢复"),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => { void load(); } }, "刷新备份列表")),
+				h("p", { className: "imqb-note" }, "备份位于 " + (dir || "Bot/备份/") + "。恢复会把 zip 里的文件解压回数据根（zip-slip 防护），同名文件会被覆盖；恢复前建议先导出一份当前备份，恢复后重启 DSH。"),
+				msg ? h("p", { className: "imqb-note" }, msg) : null,
+				err ? h("p", { className: "imqb-note imqb-note--error" }, err) : null,
+				items.length === 0 ? h("p", { className: "imqb-note" }, "还没有备份（首页「导出备份」会生成 Bot/备份/*.zip）。") : h("div", { className: "imqb-kv" }, items.map((it) => h("div", { key: it.name, className: "imqb-kv-row" },
+					h("span", { className: "imqb-kv-key" }, it.name),
+					h("span", { className: "imqb-kv-value" }, String(Math.max(1, Math.round(Number(it.bytes || 0) / 1024))) + " KB" + (it.mtimeMs ? " · " + new Date(it.mtimeMs).toLocaleString() : "")),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: busy === it.name, onClick: () => { void restore(it.name); } }, busy === it.name ? "恢复中…" : "恢复")))));
+		}
 		function BnnPathsSection() {
 			const h = react.createElement;
 			const [data, setData] = react.useState(null);
@@ -692,6 +732,7 @@
 					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: loading || busy !== "" || missing.length === 0, onClick: () => { void ensure(missing.map((r) => r.id)); } }, busy === "all" ? "创建中…" : "一键补全缺失目录"),
 					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: loading, onClick: load }, loading ? "读取中…" : "刷新")),
 				h("p", { className: "imqb-note" }, "关键目录的真实路径与推导来源：工作区 → Bot 根 → 数据根 → 数据类别。缺失的可直接创建；只允许创建下表列出的目录，不会写到别处。"),
+				h(BnnBackupRestoreSection, null),
 				data && Array.isArray(data.inputs) && data.inputs.length > 0 ? h("div", { className: "imqb-stack" },
 					h("h4", { className: "imqb-pane-title" }, "配置输入（推导核对）"),
 					data.inputs.map((it) => h("div", { key: it.key, className: "imqb-kv-row" },
@@ -832,6 +873,7 @@
 			const [msg, setMsg] = react.useState("");
 			const [err, setErr] = react.useState("");
 			const [busy, setBusy] = react.useState("");
+			const [importing, setImporting] = react.useState(false);
 			const load = react.useCallback(() => {
 				setErr("");
 				rpcCall(BNN_ENDPOINT, BNN_METHODS.knowledgeStatus)
@@ -839,6 +881,24 @@
 					.catch((e) => setErr("读取失败：" + String((e && e.message) || e)));
 			}, []);
 			react.useEffect(() => { void load(); }, [load]);
+			const importFile = async (event) => {
+				const f = event && event.target && event.target.files ? event.target.files[0] : null;
+				try { if (event && event.target) event.target.value = ""; } catch { /* ignore */ }
+				if (!f || importing) return;
+				setImporting(true); setErr(""); setMsg("");
+				try {
+					const b64 = await new Promise((resolve, reject) => {
+						const rd = new FileReader();
+						rd.onload = () => { const t = String(rd.result || ""); const i = t.indexOf(","); resolve(i >= 0 ? t.slice(i + 1) : t); };
+						rd.onerror = () => reject(new Error("读取文件失败"));
+						rd.readAsDataURL(f);
+					});
+					const r = await rpcCall(BNN_ENDPOINT, BNN_METHODS.knowledgeImport, { title: f.name.replace(/\.[a-zA-Z0-9]+$/, "").slice(0, 80), base64: b64, filename: f.name, scope }, 60000);
+					setMsg("已导入 " + f.name + "（" + String(r && r.chars || 0) + " 字" + (r && r.format ? "，" + r.format : "") + "）");
+					await load();
+				} catch (e) { setErr("导入失败：" + String((e && e.message) || e)); }
+				finally { setImporting(false); }
+			};
 			const add = async () => {
 				if (!title.trim() || !text.trim()) { setErr("标题与正文都不能为空"); return; }
 				setBusy("add");
@@ -901,7 +961,10 @@
 						h("select", { className: "imqb-diag-select", value: scope, onChange: (e) => setScope(e.target.value) },
 							h("option", { value: "global" }, "共享库（所有群可见）"),
 							groupList.filter((g) => !g.shared).map((g) => h("option", { key: g.group, value: g.group }, "群 " + g.group))),
-						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "add", onClick: () => { void add(); } }, busy === "add" ? "保存中…" : "保存"))),
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "add", onClick: () => { void add(); } }, busy === "add" ? "保存中…" : "保存"),
+						h("label", { className: "imqb-cfg-field", style: { margin: 0 } },
+							h("span", { className: "imqb-cfg-label" }, "或导入文件（txt/md/csv/json/html/docx/xlsx/pdf，≤20MB）"),
+							h("input", { className: "imqb-cfg-input", type: "file", accept: ".txt,.md,.markdown,.csv,.json,.html,.htm,.docx,.xlsx,.pdf", disabled: importing, onChange: (e) => { void importFile(e); } })))),
 				h("div", { className: "imqb-stack" },
 					h("h4", { className: "imqb-pane-title" }, "已有条目（" + items.length + "）"),
 					h("input", { className: "imqb-diag-filter", type: "search", placeholder: "筛选：标题 / 来源 / 群 id", value: filter, onChange: (e) => setFilter(e.target.value) }),
@@ -1511,8 +1574,8 @@
 				const tone = /在线/.test(text) ? 'ok' : /连接中|未启动/.test(text) ? 'warn' : /未配置|离线/.test(text) ? 'fail' : 'off';
 				return { text, pill: 'imqb-statusPill imqb-statusPill--' + tone };
 			};
-			const labelOf = { qq: 'QQ 官方', onebot11: 'OneBot11', telegram: 'Telegram', satori: 'Satori' };
-			const descOf = { qq: '官方网关：扫码或填凭据，卡片与按钮能力最完整。', onebot11: 'OneBot11 正向 WebSocket：对接 NapCat / go-cqhttp 等。', telegram: 'Telegram Bot API：长轮询，支持群与私聊。', satori: 'Satori 协议：WS + HTTP RPC，可接多种聊天平台。' };
+			const labelOf = { qq: 'QQ 官方', onebot11: 'OneBot11', telegram: 'Telegram', satori: 'Satori', discord: 'Discord', matrix: 'Matrix' };
+			const descOf = { qq: '官方网关：扫码或填凭据，卡片与按钮能力最完整。', onebot11: 'OneBot11 正向 WebSocket：对接 NapCat / go-cqhttp 等。', telegram: 'Telegram Bot API：长轮询，支持群与私聊。', satori: 'Satori 协议：WS + HTTP RPC，可接多种聊天平台。', discord: 'Discord Bot：Gateway WebSocket + REST，频道与私信。', matrix: 'Matrix 协议：/_matrix/client/v3 sync 长轮询，房间与私信。' };
 			const platformAccess = items.length === 0
 				? h('p', { className: 'miuix-empty' }, '暂无平台状态数据')
 				: items.map((it) => {
@@ -1576,6 +1639,8 @@
 				setDraft({
 					enabled: p.enabled === true,
 					wsUrl: String(p.wsUrl || ''),
+					homeserver: String(p.homeserver || ''),
+					userId: String(p.userId || ''),
 					selfId: String(p.selfId || ''),
 					token: '',
 					botToken: '',
@@ -1584,6 +1649,9 @@
 					reconnectMs: String(p.reconnectMs ?? 3000),
 					timeoutMs: String(p.timeoutMs ?? 15000),
 					heartbeatTimeoutMs: String(p.heartbeatTimeoutMs ?? 60000),
+					reconnectMs: String(p.reconnectMs ?? 3000),
+					apiTimeoutMs: String(p.apiTimeoutMs ?? 15000),
+					syncTimeoutMs: String(p.syncTimeoutMs ?? 30000),
 				});
 			}, [data, id]);
 			const item = (() => {
@@ -1665,6 +1733,15 @@
 					} else if (id === 'satori') {
 						block.wsUrl = String(d.wsUrl || '').trim();
 						if (String(d.token || '').trim()) block.token = String(d.token).trim();
+					} else if (id === 'discord') {
+						if (String(d.botToken || '').trim()) block.botToken = String(d.botToken).trim();
+						block.reconnectMs = Number(d.reconnectMs) || 3000;
+						block.apiTimeoutMs = Number(d.apiTimeoutMs) || 15000;
+					} else if (id === 'matrix') {
+						block.homeserver = String(d.homeserver || '').trim();
+						block.userId = String(d.userId || '').trim();
+						if (String(d.accessToken || '').trim()) block.accessToken = String(d.accessToken).trim();
+						block.syncTimeoutMs = Number(d.syncTimeoutMs) || 0;
 					}
 					const body = await rpcCall(CONFIG_RPC_ENDPOINT, CONFIG_METHODS.configSet, {
 						platforms: { [id]: block },
@@ -1756,7 +1833,7 @@
 			if (!data) return h('section', { className: 'imqb-stack' }, h('p', { className: 'imqb-note' }, '读取平台状态…'));
 			const header = h('div', { className: 'imqb-platformHero' },
 				h('div', { className: 'imqb-platformHero-main' },
-					h('span', { className: 'imqb-platformIcon' }, h(BnnIcon, { name: id === 'qq' ? 'qq' : id === 'onebot11' ? 'onebot' : id === 'telegram' ? 'telegram' : 'satori', size: 20 })),
+					h('span', { className: 'imqb-platformIcon' }, h(BnnIcon, { name: id === 'qq' ? 'qq' : id === 'onebot11' ? 'onebot' : id === 'telegram' ? 'telegram' : id === 'discord' ? 'discord' : id === 'matrix' ? 'matrix' : 'satori', size: 20 })),
 					h('div', null,
 						h('div', { className: 'imqb-platformTitle' }, '连接状态', h('span', { className: pillClass }, stateText)),
 						h('p', { className: 'imqb-platformSub' }, id === 'qq' ? 'QQ 官方网关：扫码/凭据绑定，被动回复与按钮能力最完整。' : '独立适配器，可与其它平台同时在线；会话与群数据按平台隔离。'))),
@@ -1856,6 +1933,19 @@
 				id === 'satori' ? h(react.Fragment, null,
 					field('wsUrl', 'WebSocket 地址', 'ws://127.0.0.1:5140'),
 					field('token', 'access_token', pcfg.hasToken || secretFlags.satori ? '已保存（留空不变）' : '必填；空 token 拒绝启动', true)) : null,
+				id === 'discord' ? h(react.Fragment, null,
+					field('botToken', 'Bot Token', pcfg.hasToken || secretFlags.discord ? '已保存（留空不变）' : 'Discord Developer Portal 发放', true),
+					h('details', { className: 'imqb-obAdvanced' },
+						h('summary', null, '高级参数（多数人不用动）'),
+						numField('reconnectMs', '断线重连间隔（ms）', '500-60000，默认 3000。', '3000'),
+						numField('apiTimeoutMs', 'Discord REST 超时（ms）', '1000-120000，默认 15000。', '15000'))) : null,
+				id === 'matrix' ? h(react.Fragment, null,
+					field('homeserver', 'Homeserver 地址', 'https://matrix.org'),
+					field('userId', 'Bot 用户 ID', '@bot:example.org（必填）'),
+					field('accessToken', 'access_token', pcfg.hasToken || secretFlags.matrix ? '已保存（留空不变）' : '必填；空 token 拒绝启动', true),
+					h('details', { className: 'imqb-obAdvanced' },
+						h('summary', null, '高级参数（多数人不用动）'),
+						numField('syncTimeoutMs', 'sync 长轮询超时（ms）', '0-60000，默认 30000；0 表示立即返回。', '30000'))) : null,
 				id === 'qq' ? h('p', { className: 'imqb-cfg-hint' }, 'QQ 账号凭据请在下方绑定卡里扫码/手动绑定；这里只控制启用与主人名单。') : null,
 				h('div', { className: 'imqb-cfg-field' },
 					h('label', { className: 'imqb-cfg-label' }, '按平台主人（每行一个 ID）'),
@@ -2525,7 +2615,7 @@
 		function uiScrollKey(sectionId, tabId, platformTabId = "") {
 			// 一级页与二级页各用各的键：只有平台工作区（有内部三级页签）才追加 platformTab
 			const base = String(sectionId || "home") + "/" + String(tabId || "status");
-			const isPlatformPage = ["qq", "onebot11", "telegram", "satori"].includes(String(tabId || ""));
+			const isPlatformPage = ["qq", "onebot11", "telegram", "satori", "discord", "matrix"].includes(String(tabId || ""));
 			return isPlatformPage && platformTabId ? base + "/" + platformTabId : base;
 		}
 		let uiScrollPersistTimer = 0;
@@ -2951,8 +3041,8 @@
 			const SECTIONS = DOMAINS.map(([id, label]) => [id, label]);
 			/** 旧 section id → 新域（内部 goTo 兼容，不丢旧调用） */
 			const DOMAIN_ALIAS = { platform: "connect", feature: "settings", manage: "settings", overview: "home", dialog: "settings", content: "settings", system: "settings", home: "home" };
-			const PLATFORM_TAB_LABEL = { qq: "QQ 官方", onebot11: "OneBot11", telegram: "Telegram", satori: "Satori" };
-			const PLATFORM_PAGES = ["qq", "onebot11", "telegram", "satori"];
+			const PLATFORM_TAB_LABEL = { qq: "QQ 官方", onebot11: "OneBot11", telegram: "Telegram", satori: "Satori", discord: "Discord", matrix: "Matrix" };
+			const PLATFORM_PAGES = ["qq", "onebot11", "telegram", "satori", "discord", "matrix"];
 			const PLATFORM_SUBTABS = [
 				["overview", "概览"],
 				["config", "配置"],
@@ -2970,6 +3060,8 @@
 					["onebot11", "OneBot11"],
 					["telegram", "Telegram"],
 					["satori", "Satori"],
+					["discord", "Discord"],
+					["matrix", "Matrix"],
 				],
 				modules: [
 					["modules", "模块"],
@@ -3674,7 +3766,7 @@
 							h("div", { className: paneWrapClass("platform-hub"), style: { display: tab === "platform-hub" ? "" : "none" } },
 								tab === "platform-hub" ? h(BnnPlatformHub, { status: snapshot.status, onRefresh: () => { void snapshot.reload(); }, onOpen: (pid) => goTo("connect", pid) }) : null),
 							h("div", { className: paneWrapClass("status"), style: { display: tab === "status" ? "" : "none" } }, tab === "status" ? overviewPane : null),
-							...["qq", "onebot11", "telegram", "satori"].map((pid) => h("div", {
+							...["qq", "onebot11", "telegram", "satori", "discord", "matrix"].map((pid) => h("div", {
 								key: "platform-" + pid, className: paneWrapClass(pid), style: { display: tab === pid ? "" : "none" },
 							}, seen(pid) ? h(BnnPlatformSection, { id: pid, label: PLATFORM_TAB_LABEL[pid] || pid, subtab: platformTab, official: pid === "qq" ? official : null }) : null)),
 							h("div", { className: paneWrapClass("config"), style: { display: tab.startsWith("cfg-") ? "" : "none" } },

@@ -9,6 +9,10 @@
 			"telegramBotToken",
 			"satoriWsUrl",
 			"satoriToken",
+			"discordBotToken",
+			"matrixHomeserver",
+			"matrixAccessToken",
+			"matrixUserId",
 			"ownersByPlatform",
 			"requireMention",
 			"streaming",
@@ -23,6 +27,7 @@
 			"messageHandlingMode",
 			"cwd",
 			"vision",
+			"imageGen",
 			"sendFile",
 			"media",
 			"personaCompactAfter",
@@ -82,6 +87,16 @@
 			groupMode: "open",
 			groupAllow: [],
 			commandMode: "open"
+		};
+		/** 与 ConfigSchema 的 imageGen 默认值一致（默认关闭） */
+		const DEFAULT_IMAGEGEN = {
+			enabled: false,
+			baseUrl: "",
+			apiKey: "",
+			model: "",
+			size: "1024x1024",
+			timeoutMs: 60000,
+			maxPerDay: 10
 		};
 		/** 与 ConfigSchema 的 vision 默认值一致（默认开启、未选模型） */
 		const DEFAULT_VISION = {
@@ -176,6 +191,15 @@
 				...form,
 				cwd: form.cwd.trim()
 			};
+			if (form.imageGen !== void 0) normalized.imageGen = {
+				enabled: form.imageGen.enabled === true,
+				baseUrl: String(form.imageGen.baseUrl ?? "").trim(),
+				apiKey: String(form.imageGen.apiKey ?? "").trim(),
+				model: String(form.imageGen.model ?? "").trim(),
+				size: String(form.imageGen.size ?? DEFAULT_IMAGEGEN.size).trim() || DEFAULT_IMAGEGEN.size,
+				timeoutMs: Number(form.imageGen.timeoutMs ?? DEFAULT_IMAGEGEN.timeoutMs),
+				maxPerDay: Number(form.imageGen.maxPerDay ?? DEFAULT_IMAGEGEN.maxPerDay)
+			};
 			if (form.vision !== void 0) normalized.vision = {
 				enabled: form.vision.enabled === true,
 				provider: String(form.vision.provider ?? "").trim(),
@@ -262,7 +286,9 @@
 				qq: lines(Array.isArray(form.ownersByPlatform?.qq) ? form.ownersByPlatform.qq : []),
 				onebot11: lines(Array.isArray(form.ownersByPlatform?.onebot11) ? form.ownersByPlatform.onebot11 : []),
 				telegram: lines(Array.isArray(form.ownersByPlatform?.telegram) ? form.ownersByPlatform.telegram : []),
-				satori: lines(Array.isArray(form.ownersByPlatform?.satori) ? form.ownersByPlatform.satori : [])
+				satori: lines(Array.isArray(form.ownersByPlatform?.satori) ? form.ownersByPlatform.satori : []),
+				discord: lines(Array.isArray(form.ownersByPlatform?.discord) ? form.ownersByPlatform.discord : []),
+				matrix: lines(Array.isArray(form.ownersByPlatform?.matrix) ? form.ownersByPlatform.matrix : [])
 			};
 			if (form.access === void 0) return normalized;
 			return {
@@ -478,11 +504,11 @@
 					if (!OWNER_SOURCES.includes(String(ownerPolicy.source))) return false;
 					if (typeof ownerPolicy.markOwner !== "boolean") return false;
 				}
-				if (fields.platform !== void 0 && !["qq", "onebot11", "telegram", "satori", "none"].includes(String(fields.platform))) return false;
+				if (fields.platform !== void 0 && !["qq", "onebot11", "telegram", "satori", "discord", "matrix", "none"].includes(String(fields.platform))) return false;
 				if (fields.platformsManaged !== void 0 && typeof fields.platformsManaged !== "boolean") return false;
 				if (fields.platforms !== void 0) {
 					if (fields.platforms === null || typeof fields.platforms !== "object" || Array.isArray(fields.platforms)) return false;
-					for (const pid of ["qq", "onebot11", "telegram", "satori"]) {
+					for (const pid of ["qq", "onebot11", "telegram", "satori", "discord", "matrix"]) {
 						const block = fields.platforms[pid];
 						if (block === void 0) continue;
 						if (block === null || typeof block !== "object" || Array.isArray(block)) return false;
@@ -491,11 +517,11 @@
 						for (const k of ["wsUrl", "token", "selfId", "botToken"]) if (block[k] !== void 0 && typeof block[k] !== "string") return false;
 					}
 				}
-				for (const key of ["onebotWsUrl", "onebotToken", "telegramBotToken", "satoriWsUrl", "satoriToken"]) if (fields[key] !== void 0 && typeof fields[key] !== "string") return false;
+				for (const key of ["onebotWsUrl", "onebotToken", "telegramBotToken", "satoriWsUrl", "satoriToken", "discordBotToken", "matrixHomeserver", "matrixAccessToken", "matrixUserId"]) if (fields[key] !== void 0 && typeof fields[key] !== "string") return false;
 				const ownersByPlatform = fields.ownersByPlatform;
 				if (ownersByPlatform !== void 0) {
 					if (ownersByPlatform === null || typeof ownersByPlatform !== "object" || Array.isArray(ownersByPlatform)) return false;
-					for (const key of ["qq", "onebot11", "telegram", "satori"]) if (ownersByPlatform[key] !== void 0 && (!Array.isArray(ownersByPlatform[key]) || !ownersByPlatform[key].every((entry) => typeof entry === "string"))) return false;
+					for (const key of ["qq", "onebot11", "telegram", "satori", "discord", "matrix"]) if (ownersByPlatform[key] !== void 0 && (!Array.isArray(ownersByPlatform[key]) || !ownersByPlatform[key].every((entry) => typeof entry === "string"))) return false;
 				}
 				if (fields.access !== void 0) {
 					if (fields.access === null || typeof fields.access !== "object") return false;

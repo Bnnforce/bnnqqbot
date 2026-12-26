@@ -1,3 +1,13 @@
+### 4.4.0（2026-12-26）— 全能二期：6 平台 / 多格式知识库 / 语音转写 / 图像生成 / 模块模板 / 英文文档
+
+- **平台扩展**：新增 Discord（Gateway WebSocket + REST，心跳/重连/附件 multipart）与 Matrix（client v3 sync 长轮询 + 媒体上传 + redact）适配器，零新依赖；六平台（QQ / OneBot11 / Telegram / Satori / Discord / Matrix）可同时启用，面板「连接」各有一页（配置 + 权限 + 概览 + 日志/诊断）、配置脱敏（hasToken）、按平台 owners/会话隔离；配置键 `platforms.discord/matrix` + 旧扁平键兼容。
+- **知识库多格式解析**：新增 `lib/base/parse.js`（纯 JS、零依赖）：DOCX（解 zip 读 word/document.xml）、XLSX（sharedStrings + 工作表 → TSV）、PDF（FlateDecode/文本层 Tj/TJ 提取，加密/扫描件如实提示）、HTML → 文本；`knowledge.import` 支持 base64 文件上传（≤20MB），`/知识 导入` 与面板「共享库」增加文件导入入口；检索仍为 BM25 + 64 维哈希向量融合。
+- **语音转写入站**：新增 `lib/media/stt.js`，接入宿主 `speechToText` 服务（resolve/transcribe）；入站处理（含平台运行时共用）在组装正文前转写 WAV 语音，结果注入 processedAttachments；非 WAV / 无宿主服务时明确跳过并留诊断，不伪装成功；QQ 平台自带 ASR 文本时优先用平台结果。
+- **图像生成**：新增 `lib/base/imagegen.js`（OpenAI 兼容 `/images/generations`，b64/url 两种返回、≤8MB 落盘 dataRoot/content/imagegen）；配置组 `imageGen`（默认关闭，apiKey 只写不读、回显 hasKey）；`/画图 <描述>` 命令（每群每日次数上限）+ `image_gen` 工具；misc-media 配置增加 drawMaxPerDay。
+- **模块开发模板**：`scripts/new-module.mjs` 一键生成 module.prop + index.mjs（命令/工具/事件/任务/配置示例）；新增 `docs/模块开发模板.md` 与英文 `README.en.md`。
+- **面板**：共享库导入文件；路径页新增「从备份恢复」（列出 Bot/备份/*.zip、确认后 zip-slip 防护解压回数据根、恢复后提示重启）。
+- 配置键 75 → 80（imageGen + discord/matrix 旧扁平键）；工具 69 → 70（image_gen）；子页 20 → 22（连接域新增 Discord / Matrix 平台页）；断言 233 → 234（新增 allround2）。
+
 ### 4.3.0（2026-12-26）— 全能扩展：MCP / 成本看板 / 轻量插件市场 / 混合检索 / 备份恢复 / 面板二次优化
 
 - **MCP 扩展（平台侧）**：新增 `lib/mcp/index.js`——读取 `{dataRoot}/config/mcp-servers.json`，把 enabled 的 server 通过宿主 `ctx.mcpManager.register` 贡献为 `bnn-<name>`（stdio / streamable-http，命令/参数/URL 严格清洗）；宿主没有 mcpManager 时降级提示不报错；插件 fiber 卸载自动释放。新增 RPC `mcp.list / mcp.set / mcp.remove / mcp.probe / mcp.restart`，面板「设置 › 扩展」可增删改、探活、重启。
