@@ -1,3 +1,12 @@
+### 4.2.0（2026-12-26）— 手把手引导向导 + 视觉直接读图 + 私聊流式分段续发 + PC 保存栏收起修复
+
+- **手把手引导向导**（取代旧的使用引导）：5 步可操作向导——平台接入（可跳转 QQ/OneBot 绑定）、常用功能开关（直接调 features.list/set，切换后提示重载）、人格选择（persona.list/select 直接切默认人格 + 跳转编辑/导入）、路径缺失自检与一键补全（paths.overview/ensure，列出缺失项与路径）、完成清单。复用现有 RPC，不新增服务端接口；右上角「使用引导」与设置页入口保持。
+- **视觉理解直接读图**：移除 qqbot_describe_image 工具注册（及 DESCRIPTION/相关导出）；入站消息在 vision.enabled（默认开启）且宿主 attachments 可用时，把已下载图片（当前消息 + 引用消息，最多 4 张）经 attachments.saveImage 转成 image block 直接放进 UserMessage，由支持图片输入的模型原生读图；扩展名为 png/jpeg/gif/webp 按字节嗅探。视觉理解默认开启（vision.enabled 默认 true）；/识屏 仍走 vision.* 配置。
+- **私聊流式分段续发**：QQ 流式消息 content_raw 单条有上限，长回复整段 update 会被截成一半且不再续发。StreamingWriter 现在按 maxSegmentBytes（取 textChunkBytes 与 1800 字节的较小值）在句末切分，先 complete 当前流式消息再新开一条续发剩余内容；短回复仍单条。OutboundBuffer 传 maxSegmentBytes。
+- **PC 端保存栏收起修复**：滚动自动隐藏（bpx-chrome-hidden）不再作用于收起后的 bpx-collapsedPill，且底部收起/展开时清 chromeHidden，避免小胶囊被移出视口不可点；PC（≥881px）隐藏 Dock 收起把手，收起后的小胶囊固定在右下角（不向下迁移），仅保留小点状态 + 省略号图标。
+- 热路径：history.readHistoryRows 加 mtime+size 文件缓存（扫描项 4.1.1 延续）；addressee 缓存 TTL 30s；generateText 空 prompt 守卫（4.1.1）。
+- 断言：新增 stream-segment、vision-native；总数 232；文档 README 等同步；check 232/0、quality、client-render 通过。
+
 ### 4.1.1（2026-12-26）— 全量扫描：RPC 重复注册修复、死代码归档、热路径缓存、缓存清理
 
 - **修复 RPC 注册刷屏 / 通道不可用**（lib/rpc-carrier.js）：宿主 Connection 的共享 /api 只允许一个拦截器和一条 /bnnqqbot-rpc prefix 路由；之前 4 个端点各注册一次 → 除第一个外全部 "already has an interceptor" / "duplicate prefix route"，启动/重载时疯狂重试 8 次并刷 fatal 日志。现在按 connection 实例维护端点拦截器表与 channel 端点表：整个进程只注册一次（首个端点），后续端点登记进表；拦截器命中时按端点分派；channel 按端点名或 method 名分派（兼容客户端 fallback 传 method）；命中"已有拦截器"后标记 unavailable，不再重复重试/刷日志；卸载时只清自己的条目。新增断言 rpc-shared-host。

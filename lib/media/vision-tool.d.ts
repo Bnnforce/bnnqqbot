@@ -1,4 +1,3 @@
-import type { Context } from '@deepseek-ai/cordis';
 import type { VisionConfig } from '../config.ts';
 import type { Logger } from '../types.ts';
 declare module '@deepseek-ai/dsh-llm' {
@@ -8,8 +7,6 @@ declare module '@deepseek-ai/dsh-llm' {
         };
     }
 }
-/** 工具名（qqbot 前缀避免与外部 describe-image 包的同名工具冲突） */
-export declare const DESCRIBE_IMAGE_TOOL_NAME = "qqbot_describe_image";
 /**
  * 启动时检查 settings.yaml 里 vision 模型的 input 模态是否声明了 image。
  *
@@ -24,6 +21,4 @@ export declare const DESCRIBE_IMAGE_TOOL_NAME = "qqbot_describe_image";
  * 幂等：已声明 image 则不写（不触 mtime，不引发宿主重载）。
  */
 export declare function ensureVisionInputModal(vision: VisionConfig, logger: Logger): void;
-/** 注册 qqbot_describe_image 工具（服务缺失时优雅降级，不阻断插件启动） */
-export declare function registerDescribeImageTool(ctx: Context, vision: VisionConfig, logger: Logger): void;
 //# sourceMappingURL=vision-tool.d.ts.map

@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 4.2.0（2026-12-26）— 引导向导 / 视觉读图 / 流式分段 / PC 保存栏
+
+- [x] 手把手引导向导（平台/功能/人格/路径一键补全）。
+- [x] 移除 qqbot_describe_image，入站直接带 image block，vision 默认开启。
+- [x] 流式长回复按段 complete + 续发；PC 收起胶囊不再被隐藏。
+
 ## 4.1.1（2026-12-26）— 全量扫描
 
 - [x] RPC 重复注册修复（共享 /api 拦截器 + channel 表 + method 分派）+ rpc-shared-host 断言。

@@ -1359,10 +1359,13 @@
 }
 .bpx-console.bpx-chrome-hidden .bpx-bottom,
 .bpx-console.bpx-chrome-hidden .imqb-cfg-actionbar,
-.bpx-console.bpx-chrome-hidden .bpx-bottomCollapse,
-.bpx-console.bpx-chrome-hidden .bpx-collapsedPill {
+.bpx-console.bpx-chrome-hidden .bpx-bottomCollapse {
   transform: translateY(calc(100% + 24px));
   opacity: 0; pointer-events: none;
+}
+/* 收起后的小胶囊不参与滚动隐藏：必须保持可见可点 */
+.bpx-console.bpx-chrome-hidden .bpx-collapsedPill {
+  opacity: 1; pointer-events: auto;
 }
 
 /* 保存栏：压成真正的一小行，与 Dock 间距拉近 */
@@ -1557,4 +1560,19 @@
 @media (max-width: 380px) {
   .bpx-console .imqb-cfg-actionbar .imqb-cfg-undo { padding: 0 8px !important; }
   .bpx-console .imqb-cfg-actionbar .imqb-cfg-save { padding: 0 10px !important; font-size: 11px !important; }
+}
+
+/* ═══ v4.1.2 PC 端保存栏收起：缩成右下角小块、不向下迁移、可点击；PC 不显示 Dock 收起把手 ═══ */
+@media (min-width: 881px) {
+  .bpx-console .bpx-bottomCollapse { display: none !important; }
+  .bpx-console .bpx-collapsedPill {
+    left: auto !important; right: 18px !important;
+    bottom: calc(18px + env(safe-area-inset-bottom)) !important;
+    transform: none !important; animation: none !important;
+    height: 36px; padding: 0 10px !important; gap: 6px !important;
+    justify-content: center;
+  }
+  .bpx-console .bpx-collapsedPill .bpx-collapsedLabel { display: none !important; }
+  .bpx-console .bpx-collapsedPill .imqb-cfg-actionstate { font-size: 0 !important; gap: 0 !important; }
+  .bpx-console .bpx-collapsedPill .imqb-cfg-actionstate::before { width: 6px; height: 6px; }
 }

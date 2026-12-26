@@ -275,7 +275,7 @@ QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 hos
 | `cwd` | — | 工作目录（Bot 根由其推导） |
 | `provider` / `model` / `preset` | `qqbot` | 模型路由；`preset` 默认 `qqbot`（内置 QQ 机器人预设，见 [预设-qqbot](./docs/预设-qqbot.md)） |
 | `reasoningEffort` | （空） | 思考强度（reasoningEffort）：留空跟随模型默认；模型目录声明了可选值（如 low/medium/high）时面板直接列出 |
-| `vision` / `sendFile` | — | 图片识别（含 `vision.timeoutMs` 视觉调用超时）/ 文件发送开关 |
+| `vision` / `sendFile` | — | 视觉理解（默认开启：支持图片输入的模型直接读图；`vision.provider/model` 用于 /识屏） / 文件发送开关 |
 | `media` / `backup` / `dedup` / `outbox` / `send` / `diag` / `logging` / `knowledge` / `recentMedia` / `newcomer` / `pairing` / `llm` / `qq` / `onebot` | — | 富媒体下载与清理、备份上限、入站去重、出站队列、发送节奏（速率 / 突发 / 分条间隔 / 频控重试）、结构化日志保留天数、启动时自动扫描资料进共享库 |
 | `toolsRead` | true | 注册只读工具（数据查询与官方 OpenAPI 只读能力） |
 | `toolsWrite` | true | 注册写工具（会改数据；含管理类官方接口） |
@@ -378,7 +378,7 @@ rm -rf <工作区>/Bot/用户数据
 
 ```bash
 npm run build                    # 从 src/client 构建 lib/client.js（可读）与 lib/client.min.js（运行时压缩）
-node scripts/check.mjs           # 自检（230 项，数量以输出为准）
+node scripts/check.mjs           # 自检（232 项，数量以输出为准）
 node scripts/quality-report.mjs   # 全部质量套件 → docs/质量报告.md
 node scripts/ship.mjs patch      # 发版（自检→打包→npm→Release→推送）
 node scripts/audit-official.mjs  # 官方基线审计
@@ -529,7 +529,7 @@ my-module.zip
 | **提示词** | `lib/prompt/`：人格注入、回复判定、模块 prompt |
 | **传输层** | `lib/transport/`：统一出站、分条、诊断、消息 id 缓存 |
 | **面板** | `src/client/`（分片 + `styles/*.css`）→ 构建出 `lib/client.js`（可读）与 `lib/client.min.js`（运行时入口）；统一 BnnBot 控制台，4 个一级域 / 18 个子页 |
-| **检测** | `scripts/check.mjs`：自检 230 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
+| **检测** | `scripts/check.mjs`：自检 232 项，覆盖语法/安全/官方兼容/并发/性能/行为/文档/发布物 |
 
 **官方实现优先**：官方有的能力（消息发送、媒体上传、回调、审批、问答）
 一律走官方，不自己重写；官方没有的（模块系统、数据层、玩法、面板）才新建。
@@ -551,7 +551,7 @@ MIT。上游版权见 `LICENSE`（腾讯官方）。
 
 ```bash
 node scripts/dev-sync.mjs   # 同步到安装目录
-node scripts/check.mjs      # 自检 230 项，必须全过
+node scripts/check.mjs      # 自检 232 项，必须全过
 node scripts/quality-report.mjs  # 全质量套件
 node scripts/pack.mjs       # 验证能打包
 node scripts/tmp-clean.mjs  # 临时垃圾扫描

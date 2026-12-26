@@ -2491,6 +2491,8 @@
 			useBnnShellStyles();
 			const uiVersion = (0, react.useSyncExternalStore)(BNN_UI.subscribe, BNN_UI.get, BNN_UI.get);
 			const [bottomCollapsed, setBottomCollapsed] = useBottomCollapsed();
+			const bottomCollapsedRef = (0, react.useRef)(bottomCollapsed);
+			bottomCollapsedRef.current = bottomCollapsed;
 			const [section, setSection] = react.useState("home");
 			const [tab, setTab] = react.useState("status");
 			/** 三级页签：进入某个平台工作区后，平台内的「概览/配置/日志/诊断」 */
@@ -2502,6 +2504,9 @@
 			const [moduleSortMode, setModuleSortMode] = react.useState(0);
 			/** 滚动时自动收起底部 Dock 与保存栏（向上滚/到顶恢复） */
 			const [chromeHidden, setChromeHidden] = react.useState(false);
+			(0, react.useEffect)(() => {
+				if (bottomCollapsed) setChromeHidden(false);
+			}, [bottomCollapsed]);
 			// 新手指引：首次进入自动弹一次（localStorage 只记「看过没有」）
 			const [guideOpen, setGuideOpen] = react.useState(false);
 			const closeGuide = () => { markGuideSeen(); setGuideOpen(false); };
@@ -2838,8 +2843,9 @@
 				const onDocScroll = (ev) => {
 					const el = activeScrollElement(ev);
 					const top = el && typeof el.scrollTop === "number" ? el.scrollTop : 0;
-					// 滚动时自动收起底部 Dock/保存栏：向下滚超过阈值收起，向上滚或回到顶部恢复
-					if (!uiScrollRestoring) {
+					// 滚动时自动收起底部 Dock/保存栏：向下滚超过阈值收起，向上滚或回到顶部恢复；
+					// 已经手动收起（只剩小胶囊）时不再参与滚动隐藏，否则胶囊会被打成不可点。
+					if (!uiScrollRestoring && !bottomCollapsedRef.current) {
 						if (lastTop < 0) lastTop = top;
 						const delta = top - lastTop;
 						if (top <= 4) { lastTop = top; setChromeHidden((cur) => (cur ? false : cur)); }
@@ -3437,7 +3443,7 @@
 				}, dockIcon(id), h("span", { className: "bpx-bottomLabel" }, DOCK_LABEL[id] || id))));
 			const bottomCollapseBtn = !bottomCollapsed && !showSaveBar ? h("button", {
 				type: "button", className: "bpx-bottomCollapse", title: "收起底部导航", "aria-label": "收起底部导航",
-				onClick: () => setBottomCollapsed(true),
+				onClick: () => { setChromeHidden(false); setBottomCollapsed(true); },
 			}, h(BnnIcon, { name: "chevronDown", size: 16 })) : null;
 			const showSearch = section === "settings" && tab === "settings";
 			const cmdBar = h("div", { className: "bpx-cmdBar", role: "search" },
@@ -3524,7 +3530,7 @@
 							h("div", { className: paneWrapClass("runtime"), style: { display: tab === "runtime" ? "" : "none" } },
 								seen("runtime") ? h(BnnLogsSection) : null),
 						),
-						h(ConfigSaveBar, { currentLabel: currentDomain[1], showBar: showSaveBar }), guideOpen ? h(OnboardingGuide, { onClose: closeGuide }) : null,
+						h(ConfigSaveBar, { currentLabel: currentDomain[1], showBar: showSaveBar }), guideOpen ? h(OnboardingGuide, { onClose: closeGuide, goTo, bindState: bind, notify }) : null,
 						installModal, detailModal, modCfgModal, removeModal, h(BnnToastHost))),
 				bottomBar, bottomCollapseBtn);
 		}

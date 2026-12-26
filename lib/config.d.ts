@@ -24,7 +24,7 @@ export interface MediaConfig {
     ttlHours: number;
 }
 export interface VisionConfig {
-    /** 是否启用视觉理解（qqbot_describe_image 工具） */
+    /** 是否启用视觉理解（支持图片输入的模型直接读图；/识屏 也用它） */
     enabled: boolean;
     /** 视觉模型 provider（dsh 注册的 llm adapter，如 pi-ai） */
     provider: string;
@@ -107,7 +107,7 @@ export interface ImQQBotConfig {
     debug: boolean;
     /** 富媒体理解（图片/视频） */
     media: MediaConfig;
-    /** 视觉理解（qqbot_describe_image 工具，走 dsh llm + attachments） */
+    /** 视觉理解（支持图片输入的模型直接读图；/识屏 走 vision.* 配置） */
     vision: VisionConfig;
     /** 附件发送（qqbot_send_file 工具与交付物投递共用） */
     sendFile: SendFileConfig;

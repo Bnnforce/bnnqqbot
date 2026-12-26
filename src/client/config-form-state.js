@@ -83,9 +83,9 @@
 			groupAllow: [],
 			commandMode: "open"
 		};
-		/** 与 ConfigSchema 的 vision 默认值一致（未启用、未选模型） */
+		/** 与 ConfigSchema 的 vision 默认值一致（默认开启、未选模型） */
 		const DEFAULT_VISION = {
-			enabled: false,
+			enabled: true,
 			provider: "",
 			model: "",
 			defaultPrompt: "Describe this image in detail.",

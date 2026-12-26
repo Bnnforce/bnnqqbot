@@ -155,34 +155,46 @@
 			}
 		}
 		/** Settings editor with recoverable requests and a draft protected from binding refreshes. */
-		/** 新手指引存储键（只存「看过没有」，不放任何业务数据） */
+		/** 引导存储键（只存「看过没有」，不放任何业务数据） */
 		const GUIDE_STORAGE_KEY = "bnnqqbot.guide.v1";
-		/** 指引步骤：只讲「第一次进来该做什么」，不堆功能清单 */
+		/**
+		 * 手把手引导步骤（可操作）：
+		 *   kind: "bind"    → 检查/跳转平台接入，显示当前绑定人设
+		 *   kind: "features"→ 常用功能开关（直接调 features.list / features.set）
+		 *   kind: "persona" → 人格卡选择（直接调 persona.list / persona.select）
+		 *   kind: "paths"   → 路径自检 + 一键补全（paths.overview / paths.ensure）
+		 *   kind: "done"    → 收尾检查清单
+		 */
 		const GUIDE_STEPS = [
 			{
-				title: "先绑定机器人",
-				body: "接入 → QQ 官方：用手机 QQ 扫码，或手动填 AppID / AppSecret（QQ 开放平台创建机器人后获得）。保存后面板会自动重载。",
-				hint: "没绑定之前，面板里的模块、命令、数据都还没开始工作。",
+				title: "第一步：接入平台",
+				body: "先确认机器人已经接上。QQ 官方用手机扫码或填 AppID / AppSecret；也可以接 OneBot11 / Telegram / Satori。保存后插件会自动重载。",
+				hint: "没绑定之前，模块、命令、数据都还没开始工作。",
+				kind: "bind",
 			},
 			{
-				title: "认路：五个域",
-				body: "顶部一级域是 概览 / 接入 / 对话 / 内容 / 系统。概览看状态与日志；接入放平台连接；对话放配置、主人与规则；内容放人格、记忆、玩法、任务；系统放模块、路径与诊断。",
-				hint: "手机在底部切换一级域，页面在顶部横向滑动；电脑在左侧栏直达。",
+				title: "第二步：打开常用功能",
+				body: "内置功能都固化在插件里，按需开或关。常用的有：生活模拟（心跳/生活流）、上网逛逛（B站漫游）、群记忆与人物小传、群玩法。关掉某个功能后对应命令和工具都不再注册。",
+				hint: "开关保存后会自动重载插件，等几秒即可生效。",
+				kind: "features",
 			},
 			{
-				title: "配置与保存",
-				body: "「对话 › 全部设置」集中了 10 组配置（权限与访问 / 对话与回复 / 会话与运行 / 模型与提示词 / 媒体与文件 / 平台与接入 / 数据与存储 / 知识记忆 / 日志与诊断 / 系统与维护）：按中文名称搜索、直接修改，改完点「保存」，插件自动重载。",
-				hint: "进阶项与危险项直接显示并标注（危险项保存前会二次确认）；「撤销修改」可一键回滚。",
+				title: "第三步：选人格",
+				body: "她是谁、怎么说话，全在角色卡里。这里可以直接选默认人格；想改内容或导入新卡，可到「设置 › 人格」里编辑或导入（.md / .zip）。",
+				hint: "改完下一条消息就生效（有 mtime 缓存，不用重启）。",
+				kind: "persona",
 			},
 			{
-				title: "谁能用、谁是主人",
-				body: "「访问与权限」决定私聊/群聊/命令的开放范围与白名单；「主人」页维护主人名单（配对码或手动 OpenID），主人可用禁言、撤回、审批等管理能力。",
-				hint: "默认仅回 @ / 叫名字 / 引用机器人的消息，之后可在「对话 › 回复与分条」放宽。",
+				title: "第四步：补齐缺失目录",
+				body: "如果工作区 / 数据目录 / 数据类别有缺失，下面会列出来，一键补全（不会覆盖已有文件）。补全后重启无需操作，面板刷新即可。",
+				hint: "只创建缺失的目录，已有数据原样保留。",
+				kind: "paths",
 			},
 			{
-				title: "功能与模块",
-				body: "「内容」域里：人格切换角色卡、记忆浏览/编辑数据、玩法速查常用命令、任务手动跑定时任务。内置模块已固化在插件里，按「功能」页逐个开关；模块页只管理自装模块。",
-				hint: "面板随时可以再看这份指引：右上角「使用引导」。",
+				title: "完成",
+				body: "到这里就能用了：去「主页」看状态，或到「设置」里继续调细节。之后想重看这份引导，右上角「使用引导」随时打开。",
+				hint: "有问题先看「运行与排查」里的日志和自检。",
+				kind: "done",
 			},
 		];
 		function guideSeen() {
@@ -191,27 +203,156 @@
 		function markGuideSeen() {
 			try { globalThis.localStorage?.setItem(GUIDE_STORAGE_KEY, "1"); } catch { /* 无 storage 就每次都提示 */ }
 		}
-		/** 新手指引：首次打开面板自动弹一次，之后可从右上角重新打开。 */
-		function OnboardingGuide({ onClose }) {
+		/**
+		 * 手把手引导向导（可操作）。
+		 *
+		 * 依赖（由 BnnSection 传入，缺省时自动用全局 rpcCall / 常量）：
+		 *   goTo(section, tab), bindState, notify(), onClose()
+		 * 所有动作复用现有 RPC（features/persona/paths），不新增服务端接口。
+		 */
+		function OnboardingGuide({ onClose, goTo, bindState, notify } = {}) {
 			const h = react.createElement;
 			const [step, setStep] = react.useState(0);
 			const current = GUIDE_STEPS[step] || GUIDE_STEPS[0];
 			const last = step >= GUIDE_STEPS.length - 1;
-			const next = () => { if (last) onClose(); else setStep((v) => Math.min(GUIDE_STEPS.length - 1, v + 1)); };
+			const [busy, setBusy] = react.useState("");
+			const [msg, setMsg] = react.useState("");
+			const [err, setErr] = react.useState("");
+			const [features, setFeatures] = react.useState(null);
+			const [personas, setPersonas] = react.useState(null);
+			const [paths, setPaths] = react.useState(null);
+			const say = (t, tone) => { setMsg(t); if (typeof notify === "function" && tone) { try { notify(t, tone, 3000); } catch { /* ignore */ } } };
+
+			const loadFeatures = react.useCallback(async () => {
+				try { const r = await rpcCall("dsh-bnnqqbot/admin", "features.list"); setFeatures(r || null); } catch (e) { setErr("读取功能失败：" + String((e && e.message) || e)); }
+			}, []);
+			const loadPersonas = react.useCallback(async () => {
+				try { const r = await rpcCall("dsh-bnnqqbot/admin", "persona.list"); setPersonas(r || null); } catch (e) { setErr("读取人格失败：" + String((e && e.message) || e)); }
+			}, []);
+			const loadPaths = react.useCallback(async () => {
+				try { const r = await rpcCall("dsh-bnnqqbot/admin", "paths.overview"); setPaths(r || null); } catch (e) { setErr("读取路径失败：" + String((e && e.message) || e)); }
+			}, []);
+
+			(0, react.useEffect)(() => {
+				if (current.kind === "features") void loadFeatures();
+				else if (current.kind === "persona") void loadPersonas();
+				else if (current.kind === "paths") void loadPaths();
+				setMsg(""); setErr("");
+			}, [step, current.kind, loadFeatures, loadPersonas, loadPaths]);
+
+			const toggleFeature = async (id, enabled) => {
+				if (busy) return;
+				setBusy("f:" + id); setErr("");
+				try {
+					const r = await rpcCall("dsh-bnnqqbot/admin", "features.set", { id, enabled });
+					const needReload = !(r && r.reload && r.reload.scheduled === false);
+					say((enabled ? "已开启 " : "已关闭 ") + id + (needReload ? "（保存后会自动重载）" : "（请重启 DSH 生效）"));
+					// 等重载完成后再刷新列表（与功能页一致的做法）
+					if (needReload) await new Promise((res) => setTimeout(res, 1200));
+					await loadFeatures();
+				} catch (e) { setErr("切换失败：" + String((e && e.message) || e)); } finally { setBusy(""); }
+			};
+			const selectPersona = async (name) => {
+				if (busy) return;
+				setBusy("p:" + name); setErr("");
+				try {
+					await rpcCall("dsh-bnnqqbot/admin", "persona.select", { name, groupId: "" });
+					say("默认人格已切换为「" + name + "」，下一条消息生效");
+					await loadPersonas();
+				} catch (e) { setErr("切换失败：" + String((e && e.message) || e)); } finally { setBusy(""); }
+			};
+			const ensurePaths = async () => {
+				if (busy) return;
+				const rows = paths && Array.isArray(paths.rows) ? paths.rows : [];
+				const missing = rows.filter((row) => !row.isDir && row.displayOnly !== true).map((row) => row.id);
+				if (missing.length === 0) { say("没有缺失的目录"); return; }
+				setBusy("paths"); setErr("");
+				try {
+					const r = await rpcCall("dsh-bnnqqbot/admin", "paths.ensure", { ids: missing });
+					const failed = Array.isArray(r && r.failed) ? r.failed : [];
+					say((failed.length === 0 ? "✅ 已补全：" : "⚠️ 部分补全：") + "创建 " + ((r && r.created) || []).length + " 个，已存在 " + ((r && r.existed) || []).length + " 个" + (failed.length ? "，失败 " + failed.length : ""));
+					await loadPaths();
+				} catch (e) { setErr("补全失败：" + String((e && e.message) || e)); } finally { setBusy(""); }
+			};
+
+			const bound = Boolean(bindState && bindState.state && bindState.state.phase === "bound");
+			const conn = bindState && bindState.state && bindState.state.connection ? bindState.state.connection.state : "";
+			const featureItems = features && Array.isArray(features.items) ? features.items : [];
+			// 只展示常用功能（保留顺序），其余在设置 › 功能里
+			const COMMON = ["nar-life", "misc-roam", "mem-memory", "mem-people", "nar-diary", "nar-chronicle", "play-checkin", "play-lottery", "misc-social", "misc-work"];
+			const commonFeatures = COMMON.map((id) => featureItems.find((x) => x.id === id)).filter(Boolean);
+			const personaList = personas && Array.isArray(personas.personas) ? personas.personas : [];
+			const personaNames = personaList.map((x) => String(x && typeof x === "object" ? (x.name || x) : x).replace(/\.md$/, ""));
+			const defaultPersona = personas ? String(personas.defaultPersona || "") : "";
+			const pathRows = paths && Array.isArray(paths.rows) ? paths.rows : [];
+			const missingPaths = pathRows.filter((row) => !row.isDir && row.displayOnly !== true);
+
+			const panel = (() => {
+				if (current.kind === "bind") {
+					return h("div", { className: "imqb-guidePanel" },
+						h("div", { className: "imqb-guideStatus " + (bound ? "imqb-guideStatus--ok" : "imqb-guideStatus--warn") },
+							bound ? "✅ 已绑定 QQ 机器人" + (conn === "connected" ? " · 在线" : conn ? " · " + conn : "") : "⚠️ 还没绑定 QQ 机器人"),
+						h("div", { className: "imqb-guideActionsRow" },
+							h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", onClick: () => { if (typeof goTo === "function") goTo("platform", "qq"); if (typeof onClose === "function") onClose(); else markGuideSeen(); } }, bound ? "查看/修改 QQ 连接" : "去绑定 QQ 官方"),
+							h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => { if (typeof goTo === "function") goTo("platform", "onebot11"); if (typeof onClose === "function") onClose(); else markGuideSeen(); } }, "接入 OneBot11"),
+						));
+				}
+				if (current.kind === "features") {
+					return h("div", { className: "imqb-guidePanel" },
+						features === null ? h("p", { className: "imqb-guideMini" }, "读取功能列表…") : commonFeatures.length === 0 ? h("p", { className: "imqb-guideMini" }, "暂无可开关的常用功能（基础层未就绪）") : null,
+						h("div", { className: "imqb-guideList" }, commonFeatures.map((it) => h("div", { key: it.id, className: "imqb-guideListItem" },
+							h("div", { className: "imqb-guideListMain" },
+								h("span", { className: "imqb-guideListTitle" }, FEATURE_LABEL_CN[it.id] || it.id),
+								h("span", { className: "imqb-guideListDesc" }, it.enabled ? "已开启" : "已关闭")),
+							h(_deepseek_ai_dsh_client_ui_primitives.Switch, { label: "", checked: it.enabled === true, onChange: (v) => { if (!busy) void toggleFeature(it.id, v === true); } })))));
+				}
+				if (current.kind === "persona") {
+					return h("div", { className: "imqb-guidePanel" },
+						personas === null ? h("p", { className: "imqb-guideMini" }, "读取人格清单…") : personaNames.length === 0 ? h("p", { className: "imqb-guideMini" }, "还没有角色卡（可到「设置 › 人格」导入）") : null,
+						personaNames.length ? h("div", { className: "imqb-guideList" }, personaNames.map((name) => h("button", {
+							key: name, type: "button", className: "imqb-guidePick" + (defaultPersona === name ? " imqb-guidePick--on" : ""),
+							disabled: Boolean(busy), onClick: () => { void selectPersona(name); },
+						}, name, defaultPersona === name ? " ✓" : ""))) : null,
+						h("p", { className: "imqb-guideMini" }, defaultPersona ? "当前默认：" + defaultPersona : "当前未设置默认人格"),
+						h("div", { className: "imqb-guideActionsRow" },
+							h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => { if (typeof goTo === "function") goTo("settings", "persona"); if (typeof onClose === "function") onClose(); else markGuideSeen(); } }, "编辑 / 导入角色卡")));
+				}
+				if (current.kind === "paths") {
+					return h("div", { className: "imqb-guidePanel" },
+						paths === null ? h("p", { className: "imqb-guideMini" }, "检查目录中…") : missingPaths.length === 0 ? h("p", { className: "imqb-guideMini" }, "✅ 目录完整，没有缺失") : h("div", { className: "imqb-guideList" }, missingPaths.slice(0, 8).map((row) => h("div", { key: row.id, className: "imqb-guideListItem" },
+							h("div", { className: "imqb-guideListMain" },
+								h("span", { className: "imqb-guideListTitle" }, row.label || row.id),
+								h("span", { className: "imqb-guideListDesc" }, row.path || ""))))),
+						missingPaths.length > 0 ? h("div", { className: "imqb-guideActionsRow" },
+							h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: Boolean(busy), onClick: () => { void ensurePaths(); } }, busy === "paths" ? "补全中…" : "一键补全 " + missingPaths.length + " 个目录")) : null);
+				}
+				return h("div", { className: "imqb-guidePanel" },
+					h("div", { className: "imqb-guideChecklist" },
+						h("div", null, (bound ? "✅" : "⚠️") + " 平台接入：" + (bound ? "已绑定" : "还没绑定")),
+						h("div", null, "✅ 常用功能与人格可在前面几步调整"),
+						h("div", null, "✅ 目录补全可在上一步处理")));
+			})();
+
+			const next = () => { if (last) { if (typeof onClose === "function") onClose(); else markGuideSeen(); } else setStep((v) => Math.min(GUIDE_STEPS.length - 1, v + 1)); };
 			const prev = () => setStep((v) => Math.max(0, v - 1));
-			return h("div", { className: "imqb-guideOverlay", role: "dialog", "aria-modal": "true", "aria-label": "新手指引", onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
+			return h("div", { className: "imqb-guideOverlay", role: "dialog", "aria-modal": "true", "aria-label": "使用引导", onClick: (e) => { if (e.target === e.currentTarget) { if (typeof onClose === "function") onClose(); else markGuideSeen(); } } },
 				h("div", { className: "imqb-guideCard" },
 					h("div", { className: "imqb-guideHead" },
 						h("span", { className: "imqb-guideStepNo" }, "第 " + (step + 1) + " / " + GUIDE_STEPS.length + " 步"),
-						h("button", { type: "button", className: "imqb-guideSkip", onClick: onClose }, "跳过")),
+						h("button", { type: "button", className: "imqb-guideSkip", onClick: () => { if (typeof onClose === "function") onClose(); else markGuideSeen(); } }, "跳过")),
 					h("h3", { className: "imqb-guideTitle" }, current.title),
 					h("p", { className: "imqb-guideBody" }, current.body),
 					current.hint ? h("p", { className: "imqb-guideHint" }, current.hint) : null,
+					panel,
+					msg ? h("p", { className: "imqb-guideMsg" }, msg) : null,
+					err ? h("p", { className: "imqb-guideMsg imqb-guideMsg--error" }, err) : null,
 					h("div", { className: "imqb-guideDots" }, GUIDE_STEPS.map((_, i) => h("span", { key: "d" + i, className: "imqb-guideDot" + (i === step ? " imqb-guideDot--active" : "") }))),
 					h("div", { className: "imqb-guideActions" },
 						step > 0 ? h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", onClick: prev }, "上一步") : null,
 						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", onClick: next }, last ? "开始使用" : "下一步"))));
 		}
+		/** 常用功能中文名（引导里显示） */
+		const FEATURE_LABEL_CN = { "nar-life": "生活模拟（心跳 / 生活流）", "misc-roam": "上网逛逛（B站漫游）", "mem-memory": "群记忆", "mem-people": "人物小传", "nar-diary": "群日记", "nar-chronicle": "群史", "play-checkin": "每日签到", "play-lottery": "积分抽卡", "misc-social": "群社交（投票/报名）", "misc-work": "群待办与日程" };
 		/**
 		 * 配置分类：与 config.describe 的 9 个标准分组一一对应。
 		 * 对话域只保留「访问与权限」+「全部设置（含 10 组）」；不把各组拆成单独二级页签。

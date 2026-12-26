@@ -6850,7 +6850,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/230 项/.test(rd142)) problems142.push('README 自检数应写成 230 项（当前实际）');
+    if (!/232 项/.test(rd142)) problems142.push('README 自检数应写成 232 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -12275,6 +12275,77 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   } catch (error) {
     fail('proactive-life', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   } finally { fx.cleanup(); }
+}
+
+/* ── 231. 私聊流式输出超长自动分段续发（不被平台截成一半） ── */
+{
+  try {
+    const problems231 = [];
+    const { StreamingWriter } = await import(join(ROOT, 'lib/transport/streaming-writer.js'));
+    const updates = [];
+    let opened = 0; let completed = 0;
+    const fakeBot = {
+      openStream: () => {
+        opened += 1;
+        const seg = { id: opened };
+        return {
+          update: async (t) => { updates.push({ seg: seg.id, t }); },
+          complete: async () => { completed += 1; },
+        };
+      },
+    };
+    const logger = { debug() {}, warn() {}, error() {} };
+    const w = new StreamingWriter({ bot: fakeBot, target: { scope: 'c2c', targetId: 'U', msgId: 'M' }, logger, throttleMs: 5, maxSegmentBytes: 300 });
+    // 三段中文长文（每段 200 字 ≈ 600 字节，总长 > 1800 字节）
+    const long = '第一段写了很多很多的话，想把这件事从头到尾讲清楚。'.repeat(20) + '第二段继续展开，把后面的细节也补上，免得说到一半就断了。'.repeat(20) + '第三段收尾，把想说的最后一句认真说完，不留半截。'.repeat(20);
+    w.append(long);
+    await new Promise((r) => setTimeout(r, 60));
+    await w.finish();
+    if (opened < 2) problems231.push('超长流式回复没分段续发（opened=' + opened + '）');
+    if (completed < 2) problems231.push('分段后旧流式消息没有 complete（completed=' + completed + '）');
+    const sentAll = updates.map((u) => u.t).join('');
+    if (!sentAll.includes('第一段') || !sentAll.includes('第三段收尾')) problems231.push('分段后丢了后半段内容');
+    // 每段 update 的 UTF-8 字节数不得超过上限（+ 切分窗口余量）
+    const tooBig = updates.some((u) => Buffer.byteLength(u.t, 'utf8') > 320);
+    if (tooBig) problems231.push('流式 update 超过单段上限（仍会被平台截断）');
+    // 兼容：短文本单段仍只开一条流（不改变正常行为）
+    let opened2 = 0;
+    const fake2 = { openStream: () => { opened2 += 1; return { update: async () => {}, complete: async () => {} }; } };
+    const w2 = new StreamingWriter({ bot: fake2, target: { scope: 'c2c', targetId: 'U', msgId: 'M' }, logger, throttleMs: 5, maxSegmentBytes: 1800 });
+    w2.append('短回复。'); await new Promise((r) => setTimeout(r, 30)); await w2.finish();
+    if (opened2 !== 1) problems231.push('短流式回复被错误分段（opened=' + opened2 + '）');
+    if (problems231.length === 0) pass('stream-segment', '流式长回复按段 complete+续发，内容完整不截断；短回复不分段');
+    else fail('stream-segment', problems231.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('stream-segment', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 232. 视觉理解直接读图：默认开启、移除描述工具、入站带 image block ── */
+{
+  try {
+    const problems232 = [];
+    const cfg232 = readFileSync(join(ROOT, 'lib/config.js'), 'utf8');
+    if (!/vision: Schema\.object\(\{[\s\S]*?enabled: Schema\.boolean\(\)\.default\(true\)/.test(cfg232)) problems232.push('vision.enabled 默认不是开启');
+    const boot232 = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+    if (/registerDescribeImageTool/.test(boot232)) problems232.push('bootstrap 仍在注册描述工具');
+    if (!/ensureVisionInputModal/.test(boot232)) problems232.push('bootstrap 没保留视觉输入模态兜底');
+    const vis232 = readFileSync(join(ROOT, 'lib/media/vision-tool.js'), 'utf8');
+    if (/function registerDescribeImageTool|DESCRIBE_IMAGE_TOOL_NAME/.test(vis232)) problems232.push('vision-tool.js 仍保留描述工具注册');
+    if (!/describeImageWithServices/.test(vis232) || !/composeVisionSignal/.test(vis232)) problems232.push('vision-tool.js 删掉了 /识屏 共用的实现');
+    const ib232 = readFileSync(join(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/async function buildImageBlocks/.test(ib232)) problems232.push('inbound 没有 buildImageBlocks');
+    if (!/\[\s*\.\.\.imageBlocks,\s*\{\s*type: 'text',\s*text: agentBody\s*\}\s*\]/.test(ib232)) problems232.push('inbound 没有把 image block 加进消息内容');
+    if (!/attachments\.saveImage/.test(ib232)) problems232.push('buildImageBlocks 没调用 attachments.saveImage');
+    if (!/config\.vision\.enabled === false/.test(ib232)) problems232.push('buildImageBlocks 没尊重 vision.enabled 开关');
+    // 行为：buildImageBlocks 不存在时由 compose 保证；这里校验工具清单不含描述工具（已移除）
+    const cli232 = readFileSync(join(ROOT, 'docs/工具清单.md'), 'utf8');
+    if (/qqbot_describe_image/.test(cli232)) problems232.push('工具清单里仍有 qqbot_describe_image');
+    if (problems232.length === 0) pass('vision-native', '视觉理解默认开启；移除 qqbot_describe_image；入站消息带 image block 由模型原生读图');
+    else fail('vision-native', problems232.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('vision-native', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
 }
 
 /* ── 输出 ── */
