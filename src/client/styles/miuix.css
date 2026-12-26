@@ -1,0 +1,1560 @@
+/* ═══════════════════════════════════════════════════════════════
+   Miuix / HyperOS 主题层（全局统一）
+   色彩令牌取自 compose-miuix-ui/miuix Colors.kt（Apache-2.0）；
+   这里只移植设计语言，不包含 Kotlin 运行时。
+   ═══════════════════════════════════════════════════════════════ */
+.bpx-console,
+.imqb-pluginPage:has(.bpx-console),
+.imqb-panel,
+.imqb-pair {
+  --miuix-primary: var(--dsw-alias-state-business-primary, var(--dsw-alias-button-primary-fill));
+  --miuix-page: transparent;
+  --miuix-card: var(--dsw-alias-bg-layer-2);
+  --miuix-card-2: var(--dsw-alias-bg-layer-3);
+  --miuix-text: var(--dsw-alias-label-primary);
+  --miuix-text-2: var(--dsw-alias-label-secondary);
+  --miuix-text-3: var(--dsw-alias-label-tertiary);
+  --miuix-divider: var(--dsw-alias-border-l2);
+  --miuix-outline: var(--dsw-alias-border-l1);
+  --miuix-error: var(--dsw-alias-state-error-primary);
+  --miuix-radius: 24px;
+  --miuix-radius-sm: 14px;
+  --miuix-radius-xs: 12px;
+  --miuix-radius-md: 16px;
+  --miuix-radius-lg: 20px;
+  --miuix-radius-xl: 22px;
+  --miuix-radius-2xl: 28px;
+  --miuix-radius-3xl: 30px;
+  --miuix-shadow: none;
+}
+.bpx-console {
+  color: var(--miuix-text);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+.bpx-console .bpx-topbar {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 6px 2px 12px !important;
+  margin: 0 0 2px !important;
+  gap: 12px;
+}
+.bpx-console .bpx-brandMark {
+  width: 42px; height: 42px; border-radius: var(--miuix-radius-sm);
+  background: linear-gradient(135deg, var(--miuix-primary), var(--dsw-alias-state-business-primary));
+  color: var(--dsw-alias-label-on-color); box-shadow: none; font-size: 20px; font-weight: 650;
+}
+.bpx-console .bpx-brandMark svg { width: 26px; height: 26px; color: var(--dsw-alias-label-on-color); }
+.bpx-console .bpx-brandName { font-size: 30px; font-weight: 500; letter-spacing: -.02em; line-height: 1.15; color: var(--miuix-text); }
+.bpx-console .bpx-brandPath { font-size: 12px; color: var(--miuix-text-3); }
+.bpx-console .bpx-statusPill {
+  background: var(--miuix-card); border: 0; border-radius: var(--imqb-radius-pill);
+  padding: 6px 11px; color: var(--miuix-text-2); font-weight: 500;
+}
+.bpx-console .bpx-topBtn {
+  border-radius: var(--imqb-radius-pill); background: var(--miuix-card); color: var(--miuix-text-2);
+  min-height: 32px; padding: 6px 12px;
+}
+.bpx-console .bpx-topBtn:hover { background: var(--miuix-card-2); color: var(--miuix-text); }
+.bpx-console .bpx-rail {
+  background: var(--miuix-card); border: 0 !important; border-radius: var(--miuix-radius);
+  padding: 10px; box-shadow: none; backdrop-filter: none;
+}
+.bpx-console .bpx-railDomain { border-radius: var(--miuix-radius-md); color: var(--miuix-text-2); font-weight: 500; }
+.bpx-console .bpx-railDomain:hover { background: var(--miuix-card-2); color: var(--miuix-text); }
+.bpx-console .bpx-railDomain--active { background: var(--miuix-card-2); color: var(--miuix-text); }
+.bpx-console .bpx-railDesc { color: var(--miuix-text-3); }
+.bpx-console .bpx-railPages { border-left-color: var(--miuix-divider); }
+.bpx-console .bpx-railPage { border-radius: var(--miuix-radius-xs); color: var(--miuix-text-3); }
+.bpx-console .bpx-railPage:hover { background: var(--miuix-card-2); color: var(--miuix-text); }
+.bpx-console .bpx-railPage--active { background: var(--miuix-card-2); color: var(--miuix-text); font-weight: 600; }
+.bpx-console .bpx-main { padding-bottom: 112px; }
+.bpx-console .bpx-cmdBar {
+  height: 54px; border-radius: var(--miuix-radius-2xl); background: var(--miuix-card);
+  border: 0 !important; box-shadow: none !important; padding: 0 18px; margin: 0 0 16px;
+  backdrop-filter: none !important;
+}
+.bpx-console .bpx-cmdBarInput { font-size: 15px; color: var(--miuix-text); }
+.bpx-console .bpx-cmdBarInput::placeholder { color: var(--miuix-text-3); }
+.bpx-console .bpx-cmdBarKey,
+.bpx-console .bpx-cmdBarClear {
+  background: var(--miuix-card-2); color: var(--miuix-text-3); border: 0; border-radius: var(--imqb-radius-pill);
+}
+.bpx-console .bpx-pageChip {
+  min-height: 34px; padding: 0 14px; border-radius: var(--imqb-radius-pill);
+  background: var(--miuix-card); color: var(--miuix-text-2); border: 0;
+}
+.bpx-console .bpx-pageChip--active { background: var(--miuix-primary); color: var(--dsw-alias-label-on-color); }
+.bpx-console .bpx-pageChip:focus-visible,
+.bpx-console .bpx-topBtn:focus-visible,
+.bpx-console .bpx-railDomain:focus-visible,
+.bpx-console .bpx-railPage:focus-visible { outline: 2px solid var(--miuix-primary); outline-offset: 2px; }
+
+/* ── 卡片与列表 ── */
+.bpx-console .imqb-block,
+.bpx-console .imqb-card,
+.bpx-console .imqb-kv,
+.bpx-console .imqb-platformCard,
+.bpx-console .imqb-guideCard,
+.bpx-console .imqb-mod-card,
+.bpx-console .imqb-moduleCard,
+.bpx-console .imqb-conn-card,
+.bpx-console .imqb-obPresetInfo,
+.bpx-console .imqb-cfg-form {
+  background: var(--miuix-card) !important;
+  border: 0 !important;
+  border-radius: var(--miuix-radius) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.bpx-console .imqb-list {
+  background: var(--miuix-card);
+  border: 0; border-radius: var(--miuix-radius); overflow: hidden;
+  gap: 0; padding: 0;
+}
+.bpx-console .imqb-list > li {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  backdrop-filter: none; padding: 14px 16px; min-height: 64px;
+  border-bottom: .5px solid var(--miuix-divider);
+}
+.bpx-console .imqb-list > li:last-child { border-bottom: 0; }
+.bpx-console .imqb-list > li:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent); }
+.bpx-console .bpx-cfgList { background: var(--miuix-card); border-radius: var(--miuix-radius); overflow: hidden; gap: 0; padding: 0; }
+.bpx-console .bpx-cfgRow {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  padding: 14px 16px; border-bottom: .5px solid var(--miuix-divider);
+  backdrop-filter: none;
+}
+.bpx-console .bpx-cfgRow:last-child { border-bottom: 0; }
+.bpx-console .bpx-cfgRow:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent); }
+.bpx-console .bpx-cfgTitle { font-size: 16px; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .bpx-cfgDesc { font-size: 12.5px; line-height: 1.55; color: var(--miuix-text-3); }
+.bpx-console .imqb-kv-row {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  padding: 13px 16px; border-bottom: .5px solid var(--miuix-divider);
+}
+.bpx-console .imqb-kv-row:last-child { border-bottom: 0; }
+.bpx-console .imqb-kv-key { font-size: 15px; color: var(--miuix-text); }
+.bpx-console .imqb-kv-value { font-size: 13px; color: var(--miuix-text-2); }
+.bpx-console .imqb-pane-title { font-size: 17px; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .imqb-pane-desc { font-size: 13px; color: var(--miuix-text-3); }
+.bpx-console .imqb-count { color: var(--miuix-text-3); }
+.bpx-console .imqb-play-item {
+  background: var(--miuix-card); border: 0; border-radius: var(--miuix-radius-lg); box-shadow: none;
+}
+.bpx-console .imqb-play-item:hover { background: var(--miuix-card-2); }
+.bpx-console .imqb-mod-icon,
+.bpx-console .imqb-platformIcon {
+  background: var(--miuix-card-2); color: var(--miuix-text); border: 0;
+  border-radius: var(--miuix-radius-xs); width: 36px; height: 36px;
+}
+.bpx-console .imqb-mod-icon svg,
+.bpx-console .imqb-platformIcon svg { width: 20px; height: 20px; }
+.bpx-console .imqb-status-icon svg { width: 22px; height: 22px; }
+.bpx-console .imqb-status-icon { color: var(--miuix-primary); background: var(--miuix-card-2); border-radius: var(--miuix-radius-xs); }
+
+/* ── 平台入口：分组列表行 ── */
+.bpx-console .imqb-platformHubGrid { gap: 0; }
+.bpx-console .imqb-platformCardBtn {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 14px 16px !important;
+  border-bottom: .5px solid var(--miuix-divider) !important;
+}
+.bpx-console .imqb-platformCardBtn:last-child { border-bottom: 0 !important; }
+.bpx-console .imqb-platformCardBtn:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent) !important; }
+.bpx-console .imqb-platformCardBtn:active { background: color-mix(in srgb, var(--miuix-text) 7%, transparent) !important; }
+.bpx-console .imqb-platformCardName { font-size: 16px; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .imqb-platformCardDesc,
+.bpx-console .imqb-platformCardMeta { color: var(--miuix-text-3); }
+
+/* ── 表单 ── */
+.bpx-console input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.bpx-console textarea,
+.bpx-console select {
+  background: var(--miuix-card-2);
+  border: .5px solid transparent;
+  border-radius: var(--miuix-radius-sm);
+  color: var(--miuix-text);
+  font-family: inherit;
+}
+.bpx-console input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+.bpx-console textarea:focus,
+.bpx-console select:focus {
+  outline: none;
+  border-color: var(--miuix-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--miuix-primary) 18%, transparent);
+}
+.bpx-console .bpx-cfgInput,
+.bpx-console .bpx-cfgSelect,
+.bpx-console .bpx-cfgTextarea,
+.bpx-console .imqb-cfg-input,
+.bpx-console .imqb-cfg-textarea { background: var(--miuix-card-2); border-radius: var(--miuix-radius-sm); border: .5px solid transparent; }
+.bpx-console .bpx-cfgPickHint { color: var(--miuix-text-3); }
+.bpx-console .bpx-cfgTier { background: var(--miuix-card-2); color: var(--miuix-text-2); border-radius: var(--imqb-radius-pill); }
+.bpx-console .bpx-cfgTier--danger { background: color-mix(in srgb, var(--miuix-error) 16%, transparent); color: var(--miuix-error); }
+.bpx-console .bpx-cfgToggle { border-radius: var(--imqb-radius-pill); }
+.bpx-console button { font-family: inherit; }
+.bpx-console button:not(.bpx-bottomBtn):not(.bpx-pageChip):not(.bpx-collapseBtn):not(.bpx-collapsedPill):not(.bpx-railDomain):not(.bpx-railPage):not(.imqb-play-item):not(.miuix-pillBtn):not(.miuix-topIcon):not(.miuix-heroBack):not(.bpx-bottomCollapse):not(.miuix-fab):not(.bnn-uiSwitch) { border-radius: var(--miuix-radius-sm); }
+.bpx-console .miuix-pillBtn { border-radius: var(--imqb-radius-pill) !important; }
+.bpx-console .miuix-pillBtn--compact { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.bpx-console .miuix-fab { display: none !important; }
+.bpx-console button:active:not(:disabled) { transform: scale(.97); }
+
+/* ── 保存栏 / 收起胶囊 ── */
+.bpx-console .imqb-cfg-actionbar {
+  background: color-mix(in srgb, var(--miuix-card) 94%, transparent) !important;
+  border: .5px solid var(--miuix-outline) !important;
+  border-radius: var(--miuix-radius-xl) !important;
+  box-shadow: var(--miuix-shadow) !important;
+  backdrop-filter: blur(20px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+  padding: 8px 10px !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions button:last-child {
+  background: var(--miuix-primary); color: var(--dsw-alias-label-on-color); border: 0;
+}
+.bpx-console .imqb-cfg-actionstate { color: var(--miuix-text-3); }
+.bpx-console .imqb-cfg-barmsg { color: var(--miuix-text-3); }
+.bpx-collapsedPill {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 50; display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 28px);
+  border: .5px solid var(--miuix-outline); border-radius: var(--imqb-radius-pill); padding: 7px 14px;
+  background: color-mix(in srgb, var(--miuix-card) 94%, transparent); color: var(--miuix-text);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  box-shadow: var(--miuix-shadow); backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  animation: miuixPillIn .24s cubic-bezier(.22,.61,.36,1) both;
+}
+.bpx-collapsedCaret { font-size: 11px; line-height: 1; opacity: .7; }
+.bpx-collapsedLabel { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpx-collapsedPill .imqb-cfg-actionstate { font-weight: 500; }
+.bpx-collapseBtn {
+  flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--imqb-radius-pill);
+  background: transparent; color: var(--miuix-text-3); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+}
+.bpx-collapseBtn:hover { background: var(--miuix-card-2); color: var(--miuix-text); }
+
+/* ── 底部导航 ── */
+.bpx-console .bpx-bottom {
+  background: color-mix(in srgb, var(--miuix-card) 94%, transparent) !important;
+  border: .5px solid var(--miuix-outline) !important;
+  border-radius: var(--miuix-radius-3xl) !important;
+  box-shadow: var(--miuix-shadow) !important;
+  backdrop-filter: blur(20px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+  padding: 6px 8px !important;
+}
+.bpx-console .bpx-bottomBtn { border-radius: var(--miuix-radius-xl); color: var(--miuix-text-3); min-height: 54px; gap: 3px; }
+.bpx-console .bpx-bottomBtn--active { background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); color: var(--miuix-text); }
+.bpx-console .bpx-bottomLabel { font-size: 11px; }
+.bpx-console .bpx-bottomIcon svg { width: 22px; height: 22px; }
+
+/* ── 弹窗 / 浮层 ── */
+.bpx-console .imqb-installModal,
+.bpx-console .imqb-pairModal,
+.bpx-console .imqb-credentialsModal,
+.bpx-console .imqb-combo-panel {
+  background: var(--miuix-card) !important;
+  border: 0 !important;
+  border-radius: var(--miuix-radius) !important;
+  box-shadow: var(--miuix-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.imqb-guideOverlay { background: var(--dsw-alias-bg-mask-1) !important; backdrop-filter: blur(4px); }
+.bnn-toast { background: var(--miuix-card); color: var(--miuix-text); border: .5px solid var(--miuix-outline); border-radius: var(--miuix-radius-md); box-shadow: var(--miuix-shadow); }
+
+/* ── 动效 ── */
+@keyframes miuixPageIn { from { opacity: 0; transform: translateY(8px) scale(.996); } to { opacity: 1; transform: none; } }
+@keyframes miuixCardIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes miuixRowIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes miuixPillIn { from { opacity: 0; transform: translate(-50%, 10px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes miuixPopIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+.bpx-console .imqb-pane-wrap--active { animation: miuixPageIn .28s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .imqb-block,
+.bpx-console .imqb-card,
+.bpx-console .bpx-cfgList,
+.bpx-console .imqb-kv,
+.bpx-console .imqb-list { animation: miuixCardIn .3s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .bpx-cfgRow,
+.bpx-console .imqb-list > li { animation: miuixRowIn .26s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .bpx-cfgRow:nth-child(2),
+.bpx-console .imqb-list > li:nth-child(2) { animation-delay: .02s; }
+.bpx-console .bpx-cfgRow:nth-child(3),
+.bpx-console .imqb-list > li:nth-child(3) { animation-delay: .04s; }
+.bpx-console .bpx-cfgRow:nth-child(4),
+.bpx-console .imqb-list > li:nth-child(4) { animation-delay: .06s; }
+.bpx-console .imqb-installModal,
+.bpx-console .imqb-pairModal,
+.bpx-console .imqb-credentialsModal,
+.bpx-console .imqb-combo-panel { animation: miuixPopIn .24s cubic-bezier(.22,.61,.36,1) both; }
+@media (max-width: 480px) {
+  .bpx-console .imqb-cfg-actionbar { left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .bpx-collapsedPill { bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bpx-console .imqb-pane-wrap--active,
+  .bpx-console .imqb-block,
+  .bpx-console .imqb-card,
+  .bpx-console .bpx-cfgList,
+  .bpx-console .imqb-kv,
+  .bpx-console .imqb-list,
+  .bpx-console .bpx-cfgRow,
+  .bpx-console .imqb-list > li,
+  .bpx-console .imqb-installModal,
+  .bpx-console .imqb-pairModal,
+  .bpx-console .imqb-credentialsModal,
+  .bpx-console .imqb-combo-panel,
+  .bpx-collapsedPill { animation: none !important; }
+  .bpx-console button { transition: none !important; }
+}
+
+/* ── 绑定页 / 配对面板（面板外） ── */
+.imqb-panel, .imqb-pair {
+  color: var(--miuix-text);
+  font-family: "MiSans", "MiSans VF", "HarmonyOS Sans SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.imqb-panel .imqb-title { font-size: 26px; font-weight: 500; color: var(--miuix-text); }
+.imqb-panel .imqb-hint { color: var(--miuix-text-3); }
+.imqb-panel .imqb-status,
+.imqb-panel .imqb-block,
+.imqb-panel .imqb-account,
+.imqb-panel .imqb-conn-card {
+  background: var(--miuix-card) !important;
+  border: 0 !important;
+  border-radius: var(--miuix-radius) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.imqb-panel .imqb-status-icon { color: var(--miuix-primary); background: var(--miuix-card-2); border-radius: var(--miuix-radius-xs); }
+.imqb-panel .imqb-status-icon svg { width: 22px; height: 22px; }
+.imqb-panel input:not([type="checkbox"]):not([type="radio"]),
+.imqb-panel textarea,
+.imqb-panel select,
+.imqb-pair input:not([type="checkbox"]):not([type="radio"]),
+.imqb-pair textarea,
+.imqb-pair select {
+  background: var(--miuix-card-2);
+  border: .5px solid transparent;
+  border-radius: var(--miuix-radius-sm);
+  color: var(--miuix-text);
+  font-family: inherit;
+}
+.imqb-panel button:not(.imqb-qrBtn), .imqb-pair button { border-radius: var(--miuix-radius-sm); }
+.imqb-pair { background: var(--miuix-card); border-radius: var(--miuix-radius); padding: 16px; }
+.imqb-pair .imqb-pairMember { background: var(--miuix-card-2); border: 0; border-radius: var(--miuix-radius-md); }
+.imqb-pair .imqb-pairTitle strong { color: var(--miuix-text); font-weight: 500; }
+.imqb-pair .imqb-pairHint { color: var(--miuix-text-3); }
+
+/* ── 新主页（Miuix 概览） ── */
+.miuix-home { display: flex; flex-direction: column; gap: 16px; }
+.miuix-statusCard {
+  position: relative; overflow: hidden; border-radius: var(--miuix-radius);
+  padding: 18px 18px 16px; background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary);
+}
+.miuix-statusMain { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.miuix-statusMain h3 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 600; }
+.miuix-statusMain p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.miuix-statusBadge { display: inline-flex; align-self: flex-start; margin-top: 8px; padding: 3px 9px; border-radius: var(--imqb-radius-pill); background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.miuix-statusCheck { position: absolute; right: -24px; bottom: -34px; width: 150px; height: 150px; border-radius: 50%; border: 11px solid var(--dsw-alias-state-success-primary); display: grid; place-items: center; color: var(--dsw-alias-state-success-primary); opacity: .92; }
+.miuix-card { background: var(--miuix-card); border-radius: var(--miuix-radius); overflow: hidden; }
+.miuix-infoRow { display: flex; align-items: flex-start; gap: 14px; padding: 13px 16px; position: relative; }
+.miuix-infoRow + .miuix-infoRow::before { content: ""; position: absolute; left: 54px; right: 16px; top: 0; height: .5px; background: var(--miuix-divider); }
+.miuix-infoIcon { flex: none; width: 24px; height: 24px; margin-top: 2px; color: var(--miuix-text); opacity: .92; }
+.miuix-infoMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.miuix-infoTitle { font-size: 16.5px; line-height: 1.35; font-weight: 500; color: var(--miuix-text); }
+.miuix-infoSub { font-size: 12.5px; line-height: 1.55; color: var(--miuix-text-3); overflow-wrap: anywhere; }
+.miuix-sectionLabel { margin: 6px 10px -6px; font-size: 15px; line-height: 1.4; color: var(--miuix-text-3); }
+.miuix-platformList { overflow: hidden; }
+.miuix-platformRow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 16px; border: 0; border-radius: 0; background: transparent; color: var(--miuix-text); text-align: left; font: inherit; cursor: pointer; position: relative; }
+.miuix-platformRow + .miuix-platformRow::before { content: ""; position: absolute; left: 64px; right: 16px; top: 0; height: .5px; background: var(--miuix-divider); }
+.miuix-platformRow:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent); }
+.miuix-platformMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.miuix-platformName { font-size: 16px; line-height: 1.35; font-weight: 500; }
+.miuix-platformSub { font-size: 12px; line-height: 1.45; color: var(--miuix-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.miuix-platformState { flex: none; font-size: 12px; color: var(--miuix-text-3); }
+.miuix-platformState--ok { color: var(--dsw-alias-state-success-primary); }
+.miuix-platformState--warn { color: var(--dsw-alias-state-warn-primary); }
+.miuix-platformState--fail { color: var(--miuix-error); }
+.miuix-chev { flex: none; font-size: 22px; line-height: 1; color: var(--miuix-text-3); font-weight: 300; }
+.miuix-inlineActions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.miuix-details { border-radius: var(--miuix-radius); background: var(--miuix-card); padding: 0 16px; }
+.miuix-details summary { cursor: pointer; padding: 14px 0; font-size: 14px; color: var(--miuix-text-3); }
+.miuix-details[open] summary { border-bottom: .5px solid var(--miuix-divider); margin-bottom: 10px; }
+.miuix-empty { margin: 0; padding: 16px; font-size: 13px; color: var(--miuix-text-3); }
+@media (prefers-reduced-motion: reduce) {
+  .miuix-home, .miuix-statusCard, .miuix-card { animation: none !important; }
+}
+
+/* ── 本地基础控件（不依赖 Harness Client 包） ── */
+.bnn-uiBtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 12px; border: .5px solid var(--dsw-alias-border-l1); border-radius: var(--imqb-radius-pill); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.bnn-uiBtn:disabled { opacity: .45; cursor: not-allowed; }
+.bnn-uiBtn--primary { background: var(--dsw-alias-button-primary-fill); border-color: transparent; color: var(--dsw-alias-label-on-color); }
+.bnn-uiBtn--outline { background: var(--dsw-alias-bg-layer-2); }
+.bnn-uiBtn--ghost { background: transparent; border-color: transparent; color: var(--dsw-alias-label-secondary); }
+.bnn-uiBtn--danger { color: var(--dsw-alias-state-error-primary); }
+.bnn-uiBtn--sm { min-height: 30px; padding: 0 12px; }
+.bnn-uiBtn--md { min-height: 38px; padding: 0 16px; font-size: 14px; }
+.bnn-uiBtn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.bnn-uiInput { width: 100%; min-height: 36px; padding: 6px 10px; border: .5px solid var(--dsw-alias-border-l1); border-radius: var(--imqb-radius-xs); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 14px; }
+.bnn-uiInput:focus { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.bnn-uiInput::placeholder { color: var(--dsw-alias-label-tertiary); }
+.bnn-uiSwitch { position: relative; flex: none; width: 46px; height: 28px; padding: 0; border: 0; border-radius: var(--imqb-radius-pill); background: var(--dsw-alias-border-l1); cursor: pointer; transition: background .18s ease; }
+.bnn-uiSwitch--on { background: var(--dsw-alias-state-business-primary); }
+.bnn-uiSwitch:disabled { opacity: .45; cursor: not-allowed; }
+.bnn-uiSwitchThumb { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent); transition: transform .18s ease; }
+.bnn-uiSwitch--on .bnn-uiSwitchThumb { transform: translateX(18px); }
+.bnn-uiSwitch:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.bnn-uiSegmented { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: var(--imqb-radius-pill); background: var(--dsw-alias-bg-layer-3); }
+.bnn-uiSegBtn { min-height: 28px; padding: 0 11px; border: 0; border-radius: var(--imqb-radius-pill); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; cursor: pointer; }
+.bnn-uiSegBtn--active { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-weight: 600; box-shadow: 0 1px 3px color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent); }
+.bnn-uiSegBtn:disabled { opacity: .45; cursor: not-allowed; }
+.bnn-uiSegBtn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.bnn-uiModalBackdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: var(--dsw-alias-bg-mask-1); }
+.bnn-uiModal { width: min(560px, 100%); max-height: min(82vh, 720px); display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--miuix-radius); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 18px 50px -24px color-mix(in srgb, var(--dsw-alias-label-primary) 35%, transparent); }
+.bnn-uiModalHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bnn-uiModalTitle { margin: 0; font-size: 18px; font-weight: 600; }
+.bnn-uiModalClose { width: 30px; height: 30px; border: 0; border-radius: var(--imqb-radius-pill); background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-secondary); font-size: 20px; line-height: 1; cursor: pointer; }
+.bnn-uiModalDesc { margin: 0; font-size: 13px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
+.bnn-uiModalBody { min-height: 0; overflow: auto; }
+.bnn-uiModalFoot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.bnn-uiDisclosure { border-radius: var(--miuix-radius-sm); }
+.bnn-uiDisclosureHead { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--miuix-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.bnn-uiDisclosureHead:hover { background: var(--dsw-alias-bg-layer-3); }
+.bnn-uiDisclosureIcon { display: inline-flex; color: var(--dsw-alias-label-tertiary); }
+.bnn-uiDisclosureTitle { flex: 1; min-width: 0; }
+.bnn-uiChevron { color: var(--dsw-alias-label-tertiary); font-size: 20px; line-height: 1; transition: transform .18s ease; }
+.bnn-uiChevron--open { transform: rotate(90deg); }
+.bnn-uiDisclosureBody { padding: 4px 12px 10px; }
+
+/* ── 预览稿对齐：Hero / 搜索 / 信息卡 / 设置行 / 模块卡 / FAB ── */
+.bpx-console .bpx-topbar {
+  align-items: flex-end; justify-content: space-between;
+  padding: 12px 8px 14px !important;
+  margin: 0 !important;
+  border: 0 !important; border-radius: 0 !important; background: transparent !important;
+  box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  min-height: 60px;
+}
+.bpx-console .miuix-heroHead { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.bpx-console .miuix-heroBack {
+  flex: none; width: 40px; height: 40px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: transparent; color: var(--miuix-text); cursor: pointer;
+}
+.bpx-console .miuix-heroBack:hover { background: var(--miuix-card-2); }
+.bpx-console .miuix-heroTitle {
+  margin: 0; font-size: 32px; line-height: 1.15; font-weight: 500; letter-spacing: -.02em;
+  color: var(--miuix-text); flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bpx-console .miuix-heroActions { display: flex; align-items: center; gap: 6px; flex: none; }
+.bpx-console .miuix-topIcon {
+  width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: transparent; color: var(--miuix-text); cursor: pointer;
+}
+.bpx-console .miuix-topIcon:hover { background: var(--miuix-card-2); }
+.bpx-console .miuix-topIcon svg { width: 22px; height: 22px; }
+.bpx-console .bpx-cmdBar {
+  gap: 10px; height: 54px; padding: 0 18px; margin: 0 2px 18px;
+  border-radius: var(--miuix-radius-2xl) !important; border: 0 !important; background: var(--miuix-card) !important;
+  box-shadow: none !important;
+}
+.bpx-console .miuix-searchIcon { display: inline-flex; flex: none; color: var(--miuix-text-3); opacity: .72; }
+.bpx-console .bpx-cmdBarInput { font-size: 15px !important; }
+.bpx-console .bpx-cmdBarKey { display: none; }
+.bpx-console .miuix-home { gap: 16px; padding: 0 2px 6px; }
+.bpx-console .miuix-statusCard { border-radius: var(--miuix-radius-lg); padding: 18px 18px 16px; margin: 0; }
+.bpx-console .miuix-statusMain h3 { margin: 0 0 4px; font-size: 23px; line-height: 1.3; font-weight: 600; }
+.bpx-console .miuix-statusMain p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--miuix-text-2); }
+.bpx-console .miuix-statusBottom { margin-top: 12px; font-size: 12px; color: var(--miuix-text-2); }
+.bpx-console .miuix-card { border-radius: var(--miuix-radius); margin: 0; }
+.bpx-console .miuix-infoRow { min-height: 64px; padding: 13px 16px; gap: 14px; }
+.bpx-console .miuix-infoRow + .miuix-infoRow::before { left: 54px; right: 14px; }
+.bpx-console .miuix-infoTitle { font-size: 16.5px; font-weight: 500; }
+.bpx-console .miuix-infoSub { font-size: 12.5px; }
+.bpx-console .miuix-sectionLabel { margin: 22px 10px 10px; font-size: 15px; color: var(--miuix-text-3); }
+.bpx-console .miuix-statusCard .miuix-statusBottom { position: relative; z-index: 1; }
+/* 设置：分组卡片 + 行（左文右控件） */
+.bpx-console .bpx-cfgList {
+  display: flex; flex-direction: column; gap: 0;
+  background: transparent !important; border-radius: var(--miuix-radius); overflow: visible;
+  padding: 0; animation: none;
+}
+.bpx-console .bpx-cfgList > .miuix-card { margin: 0; }
+.bpx-console .miuix-fieldRow {
+  display: flex; flex-direction: row; align-items: center; gap: 12px;
+  min-height: 66px; padding: 12px 16px; position: relative;
+  background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+}
+.bpx-console .miuix-fieldRow + .miuix-fieldRow::before {
+  content: ""; position: absolute; left: 16px; right: 14px; top: 0; height: .5px; background: var(--miuix-divider);
+}
+.bpx-console .miuix-fieldRow:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent) !important; }
+.bpx-console .miuix-fieldMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bpx-console .miuix-fieldTitle { font-size: 17px; line-height: 1.35; font-weight: 400; color: var(--miuix-text); }
+.bpx-console .miuix-fieldDesc { font-size: 13px; line-height: 1.5; color: var(--miuix-text-3); }
+.bpx-console .miuix-fieldSide { flex: none; display: flex; align-items: center; gap: 6px; color: var(--miuix-text-3); font-size: 14px; }
+.bpx-console .miuix-fieldRow:not(.bpx-cfgRow--inline) { flex-direction: column; align-items: stretch; }
+.bpx-console .miuix-fieldControl { width: 100%; margin-top: 6px; }
+.bpx-console .miuix-settingsMeta { display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 12px; color: var(--miuix-text-3); }
+.bpx-console .miuix-settingsDirty { color: var(--dsw-alias-state-warn-primary); }
+.bpx-console .miuix-inputInline { width: 78px; min-height: 34px; text-align: right; padding: 4px 8px; font-size: 14px; }
+.bpx-console .miuix-selectWrap { position: relative; display: inline-flex; align-items: center; color: var(--miuix-text-3); }
+.bpx-console .miuix-select {
+  appearance: none; -webkit-appearance: none; border: 0; background: transparent;
+  padding: 4px 18px 4px 4px; font: inherit; font-size: 14px; color: var(--miuix-text-3); max-width: 46vw;
+  text-overflow: ellipsis;
+}
+.bpx-console .miuix-selectChev { position: absolute; right: 0; pointer-events: none; display: inline-flex; opacity: .8; }
+.bpx-console .bpx-cfgList .bpx-cfgPick { gap: 6px; }
+/* 模块卡片 */
+.bpx-console .miuix-modList { display: flex; flex-direction: column; gap: 16px; }
+.bpx-console .miuix-moduleCard {
+  background: var(--miuix-card); border-radius: var(--miuix-radius); padding: 18px; margin: 0;
+  border: 0; box-shadow: none;
+}
+.bpx-console .miuix-moduleHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bpx-console .miuix-moduleHead h3 { margin: 0; font-size: 19px; line-height: 1.35; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .miuix-moduleMeta { margin: 5px 0 0; font-size: 12px; line-height: 1.55; color: var(--miuix-text-3); }
+.bpx-console .miuix-moduleDesc { margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--miuix-text-3); overflow-wrap: anywhere; }
+.bpx-console .miuix-moduleActions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.bpx-console .miuix-moduleActionsRight { display: flex; gap: 8px; flex-wrap: wrap; }
+.bpx-console .miuix-moduleMetaRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 6px; font-size: 12.5px; color: var(--miuix-text-3); flex-wrap: wrap; }
+.bpx-console .miuix-moduleMetaActions { display: flex; gap: 6px; }
+.bpx-console .miuix-emptyCard { background: var(--miuix-card); border-radius: var(--miuix-radius); padding: 22px 18px; text-align: center; }
+.bpx-console .miuix-emptyCard p { margin: 4px 0; font-size: 13px; color: var(--miuix-text-3); }
+.bpx-console .miuix-fab {
+  position: fixed; right: 18px; bottom: calc(94px + env(safe-area-inset-bottom)); z-index: 36;
+  width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--miuix-primary); color: var(--dsw-alias-label-on-color);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--miuix-primary) 80%, transparent); cursor: pointer;
+}
+.bpx-console .miuix-fab svg { width: 26px; height: 26px; }
+@media (min-width: 881px) {
+  .bpx-console .miuix-fab { position: sticky; bottom: 24px; margin-left: auto; }
+}
+/* Dock：预览稿悬浮胶囊 + 保存栏在 Dock 上方 */
+@media (max-width: 880px) {
+  .bpx-console .bpx-bottom {
+    left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
+    border-radius: var(--miuix-radius-3xl) !important; padding: 6px 8px !important;
+    background: color-mix(in srgb, var(--miuix-card) 96%, transparent) !important;
+    box-shadow: 0 18px 50px -24px color-mix(in srgb, var(--miuix-text) 55%, transparent) !important;
+  }
+  .bpx-console .bpx-bottomBtn { min-height: 54px; border-radius: var(--miuix-radius-xl) !important; }
+  .bpx-console .bpx-bottomIcon svg { width: 20px; height: 20px; }
+  .bpx-console .imqb-cfg-actionbar { bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+  .bpx-console .bpx-main { padding-bottom: 30px; }
+}
+
+/* ── HyperOS / Miuix 设置列表：彩色图标、分组卡片、无分割线 ── */
+.bpx-console .miuix-tile {
+  width: 38px; height: 38px; flex: none; border-radius: var(--miuix-radius-xs);
+  display: grid; place-items: center; color: #fff;
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12);
+}
+.bpx-console .miuix-tile svg { width: 19px; height: 19px; }
+.bpx-console .miuix-tile--blue { background: #3482ff; }
+.bpx-console .miuix-tile--green { background: #34c759; }
+.bpx-console .miuix-tile--teal { background: #30b0c7; }
+.bpx-console .miuix-tile--purple { background: #af52de; }
+.bpx-console .miuix-tile--orange { background: #ff9500; }
+.bpx-console .miuix-tile--amber { background: #ff9f0a; }
+.bpx-console .miuix-tile--indigo { background: #5856d6; }
+.bpx-console .miuix-tile--sky { background: #32ade6; }
+.bpx-console .miuix-tile--gray { background: #8e8e93; }
+.bpx-console .miuix-tile--slate { background: #64748b; }
+/* 设置行改 grid：图标 | 文本 | 控件，无行间分割线 */
+.bpx-console .miuix-fieldRow {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center; column-gap: 13px; row-gap: 0;
+  min-height: 66px; padding: 12px 16px;
+  background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+}
+.bpx-console .miuix-fieldRow + .miuix-fieldRow::before { display: none !important; content: none !important; }
+.bpx-console .miuix-fieldRow:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent) !important; }
+.bpx-console .miuix-fieldMain { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bpx-console .miuix-fieldTitle { font-size: 17px; line-height: 1.35; font-weight: 500; color: var(--miuix-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpx-console .miuix-fieldDesc { font-size: 13px; line-height: 1.45; color: var(--miuix-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpx-console .miuix-fieldSide { grid-column: 3; flex: none; display: flex; align-items: center; gap: 6px; color: var(--miuix-text-3); font-size: 14px; }
+.bpx-console .miuix-fieldRow:not(.bpx-cfgRow--inline) .miuix-fieldControl { grid-column: 2 / 4; margin-top: 8px; width: 100%; }
+.bpx-console .miuix-fieldRow:not(.bpx-cfgRow--inline) .miuix-fieldMain { grid-column: 2 / 4; }
+.bpx-console .miuix-card { margin: 0 0 16px; }
+.bpx-console .bpx-cfgRow--dirty .miuix-fieldTitle::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--miuix-primary); margin-left: 6px; vertical-align: 2px; }
+.bpx-console .miuix-moduleHeadMain { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.bpx-console .miuix-moduleHeadMain > div:last-child { min-width: 0; }
+.bpx-console .miuix-moduleHeadMain h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 首页信息行与平台行也使用同款彩色图标 */
+.bpx-console .miuix-infoRow { align-items: center; gap: 13px; min-height: 66px; padding: 12px 16px; }
+.bpx-console .miuix-infoRow + .miuix-infoRow::before { left: 67px; right: 14px; }
+.bpx-console .miuix-infoIcon { display: none; }
+.bpx-console .miuix-platformRow { min-height: 66px; padding: 12px 16px; gap: 13px; }
+.bpx-console .miuix-platformRow + .miuix-platformRow::before { left: 67px; right: 14px; }
+.bpx-console .bpx-cfgList { padding: 0; }
+.bpx-console .miuix-settingsMeta { display: none; }
+/* 搜索条更接近截图的灰色药丸 */
+.bpx-console .bpx-cmdBar { background: var(--miuix-card) !important; }
+.bpx-console .bpx-cmdBarInput::placeholder { color: var(--miuix-text-3); }
+/* 小屏行距微调 */
+@media (max-width: 380px) {
+  .bpx-console .miuix-fieldRow { padding: 12px 14px; column-gap: 11px; }
+  .bpx-console .miuix-tile { width: 36px; height: 36px; }
+}
+
+/* 无分割线：信息行/平台行用行高与间距区分 */
+.bpx-console .miuix-infoRow + .miuix-infoRow::before,
+.bpx-console .miuix-platformRow + .miuix-platformRow::before { display: none !important; content: none !important; }
+.bpx-console .miuix-infoRow, .bpx-console .miuix-platformRow { border-radius: 0; }
+
+/* ── 四栏 Dock：主页 / 连接 / 模块 / 设置 ── */
+.bpx-console .bpx-bottom { grid-template-columns: repeat(4, 1fr) !important; }
+/* 设置列表行不带图标：文字 + 右侧控件 */
+.bpx-console .miuix-fieldRow {
+  grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px;
+  min-height: 66px; padding: 14px 16px;
+}
+.bpx-console .miuix-fieldMain { grid-column: 1; }
+.bpx-console .miuix-fieldSide { grid-column: 2; }
+.bpx-console .miuix-fieldRow:not(.bpx-cfgRow--inline) .miuix-fieldMain { grid-column: 1 / 3; }
+.bpx-console .miuix-fieldRow:not(.bpx-cfgRow--inline) .miuix-fieldControl { grid-column: 1 / 3; }
+/* 设置首页：手机系统设置式目录行（无图标） */
+.bpx-console .miuix-settingsLead { padding: 2px 10px 2px; font-size: 13px; line-height: 1.6; color: var(--miuix-text-3); }
+.bpx-console .miuix-settingsGroup { margin: 0 0 4px; }
+.bpx-console .miuix-navRow {
+  width: 100%; min-height: 66px; display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px; border: 0; border-radius: 0; background: transparent;
+  color: var(--miuix-text); text-align: left; font: inherit; cursor: pointer;
+}
+.bpx-console .miuix-navRow:hover { background: color-mix(in srgb, var(--miuix-text) 4%, transparent); }
+.bpx-console .miuix-navMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bpx-console .miuix-navTitle { font-size: 17px; line-height: 1.35; font-weight: 400; color: var(--miuix-text); }
+.bpx-console .miuix-navDesc { font-size: 13px; line-height: 1.45; color: var(--miuix-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpx-console .miuix-navValue { flex: none; font-size: 14px; color: var(--miuix-text-3); }
+/* 返回行 */
+.bpx-console .miuix-backRow {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px;
+  border: 0; background: transparent; color: var(--miuix-primary);
+  padding: 4px 8px; margin: 0 0 2px; border-radius: var(--miuix-radius-xs);
+  font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+.bpx-console .miuix-backRow:hover { background: var(--miuix-card-2); }
+/* 模块页：与截图一致的卡片、开关与胶囊按钮 */
+.bpx-console .miuix-moduleCard {
+  background: var(--miuix-card) !important; border: 0 !important; border-radius: var(--miuix-radius) !important;
+  padding: 18px !important; margin: 0 0 16px !important; box-shadow: none !important;
+}
+.bpx-console .miuix-moduleHead { align-items: flex-start; gap: 12px; }
+.bpx-console .miuix-moduleHeadMain { flex: 1; display: block; }
+.bpx-console .miuix-moduleHead h3 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .miuix-moduleMeta { margin: 5px 0 0; font-size: 13px; line-height: 1.4; color: var(--miuix-text-3); }
+.bpx-console .miuix-moduleDesc { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--miuix-text-3); overflow-wrap: anywhere; }
+.bpx-console .miuix-moduleSwitch { flex: none; padding-top: 2px; }
+.bpx-console .miuix-moduleActions { margin-top: 16px; justify-content: space-between; gap: 10px; }
+.bpx-console .miuix-pillBtn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0 18px; border: 0; border-radius: var(--imqb-radius-pill);
+  background: var(--miuix-card-2); color: var(--miuix-text); font: inherit; font-size: 15px; line-height: 1;
+  cursor: pointer;
+}
+.bpx-console .miuix-pillBtn:hover { background: var(--dsw-alias-bg-layer-3); }
+.bpx-console .miuix-pillBtn--danger { color: var(--miuix-text-2); }
+.bpx-console .miuix-pillBtn svg { width: 17px; height: 17px; }
+.bpx-console .miuix-moduleSearch {
+  display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 16px;
+  margin: 0 0 12px; border-radius: var(--miuix-radius-2xl); background: var(--miuix-card); color: var(--miuix-text-3);
+}
+.bpx-console .miuix-moduleSearch input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--miuix-text); font: inherit; font-size: 15px; outline: none; }
+.bpx-console .miuix-moduleMetaRow { padding: 0 6px 4px; }
+
+/* 模块卡片：操作行分隔线与截图一致 */
+.bpx-console .miuix-moduleActions { border-top: .5px solid var(--miuix-divider); padding-top: 14px; }
+.bpx-console .miuix-moduleMetaRow { display: none; }
+.bpx-console .bpx-console-note, .bpx-console .modules-footNote { display: none; }
+/* 平台列表：胶囊状态右对齐 */
+.bpx-console .miuix-platformHub .miuix-navRow { align-items: center; }
+.bpx-console .miuix-platformHub .imqb-statusPill { font-size: 12px; padding: 3px 9px; }
+/* 模块开关：与截图同尺寸 */
+.bpx-console .bnn-uiSwitch { width: 52px; height: 32px; }
+.bpx-console .bnn-uiSwitchThumb { width: 26px; height: 26px; }
+.bpx-console .bnn-uiSwitch--on .bnn-uiSwitchThumb { transform: translateX(20px); }
+/* 顶部图标：模块页三图标间距与截图一致 */
+.bpx-console .miuix-heroActions { gap: 10px; }
+.bpx-console .miuix-topIcon { width: 38px; height: 38px; }
+.bpx-console .miuix-topIcon svg { width: 24px; height: 24px; }
+
+/* ═══ 清理层：移除毛玻璃、渐变遮罩与旧版残留 ═══ */
+.bpx-console, .bpx-console * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.bpx-console .bpx-topbar { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.bpx-console .bpx-cmdBar {
+  background: var(--miuix-card) !important; border: 0 !important; box-shadow: none !important;
+}
+.bpx-console .imqb-block,
+.bpx-console .imqb-card,
+.bpx-console .imqb-mod-card,
+.bpx-console .imqb-play-item,
+.bpx-console .imqb-list > li,
+.bpx-console .bpx-cfgRow,
+.bpx-console .imqb-kv-row {
+  background: transparent !important; box-shadow: none !important;
+}
+.bpx-console .imqb-block,
+.bpx-console .imqb-card,
+.bpx-console .imqb-mod-card,
+.bpx-console .imqb-play-item,
+.bpx-console .imqb-list > li { background: var(--miuix-card) !important; }
+.bpx-console .bpx-bottom,
+.bpx-console .imqb-cfg-actionbar,
+.bpx-console .miuix-moduleCard,
+.bpx-console .miuix-card,
+.bpx-console .miuix-emptyCard,
+.bpx-console .miuix-details {
+  box-shadow: none !important;
+}
+.bpx-console .bpx-bottom, .bpx-console .imqb-cfg-actionbar { background: var(--miuix-card) !important; }
+.bpx-console .miuix-emptyCard { margin: 0 0 16px; padding: 34px 20px; }
+.bpx-console .miuix-emptyIcon {
+  width: 58px; height: 58px; margin: 0 auto 12px; border-radius: var(--miuix-radius-md);
+  display: grid; place-items: center; background: var(--miuix-card-2); color: var(--miuix-text-3);
+}
+.bpx-console .miuix-emptyCard h3 { margin: 0 0 6px; font-size: 18px; line-height: 1.35; font-weight: 500; color: var(--miuix-text); }
+.bpx-console .miuix-emptyCard p { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--miuix-text-3); }
+.bpx-console .miuix-pillBtn--primary { background: var(--miuix-primary); color: var(--dsw-alias-label-on-color); font-weight: 500; }
+.bpx-console .miuix-pillBtn--primary:hover { background: var(--miuix-primary); filter: brightness(1.06); }
+.bpx-console .imqb-guideOverlay { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.bpx-console .miuix-statusCheck { opacity: .35; }
+
+/* 状态卡右上角小对勾（替换大圆环遮罩） */
+.bpx-console .miuix-statusMark {
+  position: absolute; top: 16px; right: 16px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+.bpx-console .miuix-statusCheck { display: none !important; }
+.bpx-console .miuix-emptyCard .miuix-pillBtn { margin: 0 auto; }
+
+/* 桌面侧栏只保留 4 个一级域；二级页面统一由内容区两级导航 */
+.bpx-console .bpx-railPages { display: none !important; }
+
+/* 主按钮统一蓝色，避免宿主 token 在深色下变成白底白字 */
+.bpx-console .bnn-uiBtn--primary {
+  background: var(--miuix-primary) !important; color: #fff !important; border-color: transparent !important;
+}
+.bpx-console .bnn-uiBtn--primary:disabled { opacity: .45; }
+/* 数值输入右侧单位 */
+.bpx-console .miuix-numberWrap { display: inline-flex; align-items: center; gap: 6px; }
+.bpx-console .miuix-numberUnit { font-size: 13px; color: var(--miuix-text-3); white-space: nowrap; }
+.bpx-console .miuix-inputInline { width: 72px; }
+/* 底部栏收起把手 */
+.bpx-console .bpx-bottomCollapse {
+  position: fixed; left: 16px; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 36;
+  width: 30px; height: 30px; padding: 0; border-radius: 50%;
+  border: .5px solid var(--miuix-outline); background: var(--miuix-card); color: var(--miuix-text-3);
+  display: grid; place-items: center; opacity: .9; cursor: pointer;
+}
+
+/* 平台工作区统一 Miuix 卡片与页签 */
+.bpx-console .imqb-platformTabs {
+  display: flex; flex-wrap: nowrap; gap: 2px; padding: 4px;
+  background: var(--miuix-card) !important; border: 0 !important; border-radius: var(--miuix-radius-xl) !important;
+  overflow-x: auto; scrollbar-width: none;
+}
+.bpx-console .imqb-platformTabs::-webkit-scrollbar { display: none; }
+.bpx-console .imqb-platformTabs .imqb-tabBtn {
+  flex: 1 1 0; min-height: 38px; padding: 6px 10px; border: 0; border-radius: var(--miuix-radius-md);
+  background: transparent; color: var(--miuix-text-2); font: inherit; font-size: 13.5px; font-weight: 400;
+}
+.bpx-console .imqb-platformTabs .imqb-tabBtn--active {
+  background: var(--miuix-card-2); color: var(--miuix-text); font-weight: 500;
+}
+.bpx-console .imqb-platformPage .imqb-platformHero,
+.bpx-console .imqb-platformPage .imqb-platformCard,
+.bpx-console .imqb-platformPage .imqb-obPresetInfo {
+  background: var(--miuix-card) !important; border: 0 !important;
+  border-radius: var(--miuix-radius) !important; box-shadow: none !important;
+  padding: 18px !important;
+}
+.bpx-console .imqb-platformPage .imqb-platformHero { align-items: flex-start; gap: 14px; }
+.bpx-console .imqb-platformPage .imqb-platformIcon {
+  width: 42px; height: 42px; border-radius: var(--miuix-radius-xs);
+  background: var(--miuix-primary) !important; color: #fff !important;
+}
+.bpx-console .imqb-platformPage .imqb-platformTitle { font-size: 19px; font-weight: 500; gap: 8px; }
+.bpx-console .imqb-platformPage .imqb-platformSub { font-size: 13px; line-height: 1.55; }
+.bpx-console .imqb-platformPage .imqb-platformGrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.bpx-console .imqb-platformPage .imqb-platformCard .imqb-pane-title { font-size: 17px; margin: 0 0 8px; }
+.bpx-console .imqb-platformPage .imqb-kv {
+  background: var(--miuix-card); border: 0; border-radius: var(--miuix-radius); overflow: hidden;
+}
+.bpx-console .imqb-platformPage .imqb-kv-row { padding: 13px 16px; }
+.bpx-console .imqb-platformPage .imqb-pane-desc { font-size: 13px; line-height: 1.65; }
+.bpx-console .imqb-platformPage .imqb-platformHero-actions .bnn-uiBtn { border: 0; background: var(--miuix-card-2); color: var(--miuix-text); min-height: 38px; padding: 0 14px; }
+@media (max-width: 700px) {
+  .bpx-console .imqb-platformPage .imqb-platformHero { flex-direction: column; }
+  .bpx-console .imqb-platformPage .imqb-platformHero-actions { width: 100%; justify-content: flex-start; }
+}
+
+/* ═══ 统一字号体系（标题 17 / 正文 15 / 描述 13 / 小字 12 / 页面大标题 32） ═══ */
+.bpx-console {
+  --miuix-fs-display: 32px;
+  --miuix-fs-title: 17px;
+  --miuix-fs-body: 15px;
+  --miuix-fs-desc: 13px;
+  --miuix-fs-small: 12px;
+}
+.bpx-console .miuix-heroTitle { font-size: var(--miuix-fs-display) !important; }
+.bpx-console .bpx-cfgTitle,
+.bpx-console .miuix-fieldTitle,
+.bpx-console .miuix-infoTitle,
+.bpx-console .miuix-navTitle,
+.bpx-console .miuix-moduleHead h3,
+.bpx-console .miuix-emptyCard h3,
+.bpx-console .imqb-pane-title,
+.bpx-console .imqb-mgmt-title,
+.bpx-console .imqb-platformPage .imqb-platformTitle,
+.bpx-console .imqb-platformPage .imqb-platformCard .imqb-pane-title,
+.bpx-console .imqb-row-name,
+.bpx-console .bnn-uiModalTitle { font-size: var(--miuix-fs-title) !important; line-height: 1.4; font-weight: 500; }
+.bpx-console .bpx-cfgDesc,
+.bpx-console .miuix-fieldDesc,
+.bpx-console .miuix-infoSub,
+.bpx-console .miuix-navDesc,
+.bpx-console .miuix-moduleDesc,
+.bpx-console .miuix-moduleMeta,
+.bpx-console .miuix-emptyCard p,
+.bpx-console .imqb-note,
+.bpx-console .imqb-pane-desc,
+.bpx-console .imqb-pane-sub,
+.bpx-console .imqb-pageDescription,
+.bpx-console .imqb-mgmt-msg,
+.bpx-console .imqb-mgmt-empty,
+.bpx-console .bnn-uiModalDesc { font-size: var(--miuix-fs-desc) !important; line-height: 1.55; }
+.bpx-console .miuix-moduleMeta,
+.bpx-console .imqb-count,
+.bpx-console .imqb-row-id,
+.bpx-console .bpx-cfgTier,
+.bpx-console .imqb-badge,
+.bpx-console .bpx-cfgPickHint,
+.bpx-console .imqb-cfg-hint,
+.bpx-console .miuix-numberUnit,
+.bpx-console .imqb-platformPage .imqb-platformSub { font-size: var(--miuix-fs-small) !important; line-height: 1.45; }
+.bpx-console .imqb-statusPill,
+.bpx-console .bpx-statusPill,
+.bpx-console .bpx-cfgToggle,
+.bpx-console .imqb-capTag,
+.bpx-console .imqb-cfgChip,
+.bpx-console .imqb-play-tag { font-size: var(--miuix-fs-small) !important; }
+.bpx-console .imqb-kv-key { font-size: var(--miuix-fs-body) !important; }
+.bpx-console .imqb-kv-value { font-size: var(--miuix-fs-desc) !important; }
+.bpx-console .miuix-pillBtn,
+.bpx-console .miuix-moduleSearch input,
+.bpx-console .miuix-fieldSide,
+.bpx-console .imqb-cfg-input { font-size: 14px !important; }
+.bpx-console .bnn-uiBtn { font-size: var(--miuix-fs-small) !important; }
+.bpx-console .bpx-bottomLabel { font-size: 11px; }
+.bpx-console .bpx-cmdBarInput { font-size: var(--miuix-fs-body) !important; }
+
+/* 模块操作胶囊按钮高度收紧到 Miuix 规格 */
+.bpx-console .miuix-pillBtn { min-height: 40px; padding: 0 16px; font-size: 14px !important; }
+.bpx-console .miuix-pillBtn svg { width: 16px; height: 16px; }
+.bpx-console .miuix-pillBtn--compact { min-height: 40px; padding: 0 16px; }
+.bpx-console .miuix-emptyCard { padding: 30px 20px; }
+.bpx-console .miuix-emptyCard p { max-width: 30ch; margin-left: auto; margin-right: auto; }
+
+/* ═══════════════════════════════════════════════════════════
+   v4.0.12 全局统一设计规范：大圆角 + 五档字号 + 统一按钮/卡片
+   ═══════════════════════════════════════════════════════════ */
+.bpx-console,
+.imqb-pluginPage:has(.bpx-console),
+.imqb-panel,
+.imqb-pair {
+  --imqb-radius-card: 24px;
+  --imqb-radius-row: 18px;
+  --imqb-radius-ctl: 14px;
+  --imqb-radius-xs: 12px;
+  --miuix-radius: 26px;
+  --miuix-radius-sm: 16px;
+  --miuix-radius-xs: 14px;
+  --miuix-radius-md: 18px;
+  --miuix-radius-lg: 22px;
+  --miuix-radius-xl: 24px;
+  --miuix-radius-2xl: 30px;
+  --miuix-radius-3xl: 36px;
+  --miuix-fs-display: 28px;
+  --miuix-fs-title: 17px;
+  --miuix-fs-body: 15px;
+  --miuix-fs-desc: 13px;
+  --miuix-fs-small: 12px;
+  --miuix-fs-mini: 11px;
+}
+/* 统一卡片圆角 */
+.bpx-console .miuix-card,
+.bpx-console .miuix-moduleCard,
+.bpx-console .miuix-emptyCard,
+.bpx-console .miuix-details,
+.bpx-console .miuix-statusCard,
+.bpx-console .bpx-cfgList,
+.bpx-console .imqb-kv,
+.bpx-console .imqb-list,
+.bpx-console .imqb-block,
+.bpx-console .imqb-card,
+.bpx-console .imqb-platformCard,
+.bpx-console .imqb-platformHero,
+.bpx-console .imqb-guideCard,
+.bpx-console .imqb-mod-card,
+.bpx-console .imqb-moduleCard,
+.bpx-console .imqb-conn-card,
+.bpx-console .imqb-obPresetInfo,
+.bpx-console .imqb-cfg-form,
+.bpx-console .imqb-platformPage .imqb-platformHero,
+.bpx-console .imqb-platformPage .imqb-platformCard,
+.bpx-console .imqb-platformPage .imqb-obPresetInfo,
+.bpx-console .imqb-platformPage .imqb-kv,
+.bpx-console .imqb-installModal,
+.bpx-console .imqb-pairModal,
+.bpx-console .imqb-credentialsModal,
+.bpx-console .imqb-combo-panel,
+.bpx-console .bpx-rail {
+  border-radius: var(--miuix-radius) !important;
+}
+.bpx-console .bpx-cmdBar,
+.bpx-console .miuix-moduleSearch { border-radius: var(--miuix-radius-2xl) !important; }
+.bpx-console .bpx-bottom { border-radius: var(--miuix-radius-3xl) !important; }
+.bpx-console .imqb-cfg-actionbar,
+.bpx-console .bpx-collapsedPill { border-radius: var(--miuix-radius-xl) !important; }
+.bpx-console .imqb-platformTabs { border-radius: var(--miuix-radius-xl) !important; }
+.bpx-console .imqb-platformTabs .imqb-tabBtn { border-radius: var(--miuix-radius-sm) !important; }
+.bpx-console .bpx-bottomBtn { border-radius: var(--miuix-radius-xl) !important; }
+/* 统一字号：只保留 28 / 17 / 15 / 13 / 12 / 11 六档 */
+.bpx-console .miuix-heroTitle { font-size: var(--miuix-fs-display) !important; }
+.bpx-console .miuix-statusMain h3 { font-size: 20px !important; line-height: 1.3; font-weight: 600; }
+.bpx-console .miuix-statusMain p { font-size: var(--miuix-fs-desc) !important; line-height: 1.6; }
+.bpx-console .miuix-statusBottom { font-size: var(--miuix-fs-small) !important; margin-top: 10px; }
+.bpx-console .bpx-cfgTitle,
+.bpx-console .miuix-fieldTitle,
+.bpx-console .miuix-infoTitle,
+.bpx-console .miuix-navTitle,
+.bpx-console .miuix-moduleHead h3,
+.bpx-console .miuix-emptyCard h3,
+.bpx-console .imqb-pane-title,
+.bpx-console .imqb-mgmt-title,
+.bpx-console .imqb-pageTitle,
+.bpx-console .imqb-homeTitle,
+.bpx-console .imqb-platformTitle,
+.bpx-console .imqb-platformCardName,
+.bpx-console .imqb-row-name,
+.bpx-console .bnn-uiModalTitle { font-size: var(--miuix-fs-title) !important; line-height: 1.4; font-weight: 500; }
+.bpx-console .bpx-cfgDesc,
+.bpx-console .miuix-fieldDesc,
+.bpx-console .miuix-infoSub,
+.bpx-console .miuix-navDesc,
+.bpx-console .miuix-moduleDesc,
+.bpx-console .miuix-moduleMeta,
+.bpx-console .miuix-emptyCard p,
+.bpx-console .imqb-note,
+.bpx-console .imqb-pane-desc,
+.bpx-console .imqb-pane-sub,
+.bpx-console .imqb-pageDescription,
+.bpx-console .imqb-mgmt-msg,
+.bpx-console .imqb-mgmt-empty,
+.bpx-console .imqb-platformSub,
+.bpx-console .imqb-platformCardDesc,
+.bpx-console .imqb-platformCardMeta,
+.bpx-console .bnn-uiModalDesc { font-size: var(--miuix-fs-desc) !important; line-height: 1.55; }
+.bpx-console .imqb-count,
+.bpx-console .imqb-row-id,
+.bpx-console .bpx-cfgTier,
+.bpx-console .imqb-badge,
+.bpx-console .bpx-cfgPickHint,
+.bpx-console .imqb-cfg-hint,
+.bpx-console .miuix-numberUnit { font-size: var(--miuix-fs-small) !important; line-height: 1.45; }
+.bpx-console .imqb-statusPill,
+.bpx-console .bpx-statusPill,
+.bpx-console .bpx-cfgToggle,
+.bpx-console .imqb-capTag,
+.bpx-console .imqb-cfgChip,
+.bpx-console .imqb-play-tag,
+.bpx-console .bpx-cfgTier,
+.bpx-console .imqb-badge { font-size: var(--miuix-fs-mini) !important; }
+.bpx-console .imqb-kv-key { font-size: var(--miuix-fs-body) !important; }
+.bpx-console .imqb-kv-value { font-size: var(--miuix-fs-desc) !important; }
+.bpx-console .miuix-fieldSide,
+.bpx-console .miuix-select,
+.bpx-console .miuix-inputInline { font-size: 14px !important; }
+.bpx-console .bpx-cmdBarInput,
+.bpx-console .miuix-moduleSearch input { font-size: var(--miuix-fs-body) !important; }
+.bpx-console .imqb-platformTabs .imqb-tabBtn { font-size: var(--miuix-fs-desc) !important; }
+/* 统一按钮：所有面板按钮同一高度/圆角/字重 */
+.bpx-console .bnn-uiBtn {
+  min-height: 36px; padding: 0 14px; border-radius: var(--imqb-radius-pill) !important;
+  border: 0 !important; background: var(--miuix-card-2) !important; color: var(--miuix-text) !important;
+  font-size: var(--miuix-fs-desc) !important; font-weight: 500;
+}
+.bpx-console .bnn-uiBtn--ghost { background: transparent !important; color: var(--miuix-text-2) !important; }
+.bpx-console .bnn-uiBtn--primary { background: var(--miuix-primary) !important; color: #fff !important; font-weight: 500; }
+.bpx-console .bnn-uiBtn--outline { background: var(--miuix-card-2) !important; color: var(--miuix-text) !important; }
+.bpx-console .imqb-platformPage .imqb-platformHero-actions .bnn-uiBtn { min-height: 36px; padding: 0 14px; background: var(--miuix-card-2) !important; }
+.bpx-console .miuix-pillBtn { min-height: 40px; padding: 0 16px; border-radius: var(--imqb-radius-pill) !important; font-size: 14px !important; }
+.bpx-console .miuix-pillBtn--compact { min-height: 38px; padding: 0 16px; }
+.bpx-console .miuix-topIcon { width: 38px; height: 38px; border-radius: 50% !important; }
+.bpx-console .miuix-heroBack { width: 40px; height: 40px; border-radius: 50% !important; }
+.bpx-console .miuix-chev { font-size: 20px !important; }
+.bpx-console .miuix-emptyIcon { border-radius: var(--miuix-radius-sm) !important; }
+
+/* ═══ v4.0.13 去掉面板自带背景：直接透出 DSH 官方页面背景，避免割裂 ═══ */
+.imqb-pluginPage:has(.bpx-console),
+.imqb-pluginPage,
+.bpx-console { background: transparent !important; }
+.imqb-pluginPage:has(.bpx-console)::before,
+.bpx-console::before,
+.bpx-console::after { background: none !important; content: none !important; }
+/* 卡片层级靠官方 layer-2；页面本身不再铺底色 */
+.bpx-console .bpx-shell,
+.bpx-console .bpx-main,
+.bpx-console .imqb-panes { background: transparent !important; }
+
+/* ═══ v4.0.13 动画补齐：开关/选中/页签/卡片/折叠/导航统一 Miuix 动效 ═══ */
+.bpx-console .bnn-uiSwitch,
+.bpx-console .bnn-uiSwitchThumb { transition: background .2s cubic-bezier(.2,.7,.3,1), transform .22s cubic-bezier(.34,1.3,.64,1), box-shadow .2s ease; }
+.bpx-console .bnn-uiSwitch:active .bnn-uiSwitchThumb { width: 28px; }
+.bpx-console .bnn-uiSwitch--on:active .bnn-uiSwitchThumb { transform: translateX(16px); }
+.bpx-console .bnn-uiSwitchThumb { box-shadow: 0 1px 4px color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent); }
+/* 选中态过渡 */
+.bpx-console .bpx-bottomBtn,
+.bpx-console .bpx-bottomBtn::after,
+.bpx-console .miuix-navRow,
+.bpx-console .miuix-fieldRow,
+.bpx-console .bpx-railDomain,
+.bpx-console .bpx-railPage,
+.bpx-console .imqb-platformTabs .imqb-tabBtn,
+.bpx-console .bpx-cfgRow,
+.bpx-console .imqb-kv-row,
+.bpx-console .imqb-play-item,
+.bpx-console .miuix-pillBtn,
+.bpx-console .miuix-topIcon,
+.bpx-console .miuix-heroBack,
+.bpx-console .bpx-collapseBtn,
+.bpx-console .bpx-bottomCollapse,
+.bpx-console .bpx-cmdBarClear,
+.bpx-console .bpx-cmdBarKey { transition: background .18s ease, color .18s ease, transform .16s cubic-bezier(.34,1.3,.64,1), box-shadow .18s ease, opacity .18s ease; }
+.bpx-console .bpx-railDomain--active { animation: miuixRowIn .22s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .bpx-railPage--active { animation: miuixRowIn .2s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .imqb-platformTabs .imqb-tabBtn--active { animation: miuixRowIn .2s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .bpx-bottomBtn--active .bpx-bottomIcon { animation: miuixPopIn .24s cubic-bezier(.34,1.3,.64,1) both; }
+.bpx-console .miuix-moduleCard,
+.bpx-console .miuix-statusCard,
+.bpx-console .miuix-emptyCard,
+.bpx-console .bpx-rail { animation: miuixCardIn .28s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .miuix-moduleCard:nth-child(2) { animation-delay: .03s; }
+.bpx-console .miuix-moduleCard:nth-child(3) { animation-delay: .06s; }
+.bpx-console .miuix-moduleCard:nth-child(4) { animation-delay: .09s; }
+.bpx-console .miuix-infoRow,
+.bpx-console .miuix-navRow,
+.bpx-console .miuix-fieldRow,
+.bpx-console .miuix-moduleCard,
+.bpx-console .imqb-platformCardBtn { animation: miuixRowIn .26s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .miuix-infoRow:nth-child(2),
+.bpx-console .miuix-navRow:nth-child(2),
+.bpx-console .miuix-fieldRow:nth-child(2) { animation-delay: .03s; }
+.bpx-console .miuix-infoRow:nth-child(3),
+.bpx-console .miuix-navRow:nth-child(3),
+.bpx-console .miuix-fieldRow:nth-child(3) { animation-delay: .055s; }
+.bpx-console .miuix-infoRow:nth-child(4),
+.bpx-console .miuix-navRow:nth-child(4),
+.bpx-console .miuix-fieldRow:nth-child(4) { animation-delay: .08s; }
+.bpx-console .miuix-infoRow:nth-child(5),
+.bpx-console .miuix-navRow:nth-child(5),
+.bpx-console .miuix-fieldRow:nth-child(5) { animation-delay: .105s; }
+/* 折叠 details 平滑展开 */
+.bpx-console .miuix-details { transition: background .18s ease; }
+.bpx-console .miuix-details summary { transition: color .18s ease; list-style: none; }
+.bpx-console .miuix-details summary::-webkit-details-marker { display: none; }
+.bpx-console .miuix-details summary::after {
+  content: ""; float: right; width: 8px; height: 8px; margin-top: 5px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); transition: transform .2s ease; opacity: .7;
+}
+.bpx-console .miuix-details[open] summary::after { transform: rotate(-135deg); }
+.bpx-console .miuix-details[open] > *:not(summary) { animation: miuixRowIn .2s cubic-bezier(.22,.61,.36,1) both; }
+/* 折叠胶囊展开/收起 */
+.bpx-console .bpx-collapsedPill { animation: miuixPillIn .24s cubic-bezier(.22,.61,.36,1) both; }
+.bpx-console .bpx-bottomCell { transition: transform .2s ease; }
+.bpx-console .bpx-bottomCollapse:active,
+.bpx-console .bpx-collapseBtn:active,
+.bpx-console .miuix-topIcon:active,
+.bpx-console .miuix-heroBack:active { transform: scale(.92); }
+/* 输入框聚焦反馈 */
+.bpx-console .miuix-inputInline,
+.bpx-console .miuix-moduleSearch input,
+.bpx-console .bpx-cmdBarInput,
+.bpx-console input:not([type="checkbox"]):not([type="radio"]),
+.bpx-console textarea,
+.bpx-console select { transition: border-color .16s ease, box-shadow .16s ease, background .16s ease; }
+.bpx-console .miuix-moduleSearch:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--miuix-primary) 40%, transparent); }
+.bpx-console .bpx-cmdBar:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--miuix-primary) 40%, transparent); }
+/* 减少动态 */
+@media (prefers-reduced-motion: reduce) {
+  .bpx-console .bnn-uiSwitch, .bpx-console .bnn-uiSwitchThumb,
+  .bpx-console .miuix-moduleCard, .bpx-console .miuix-statusCard,
+  .bpx-console .miuix-infoRow, .bpx-console .miuix-navRow,
+  .bpx-console .miuix-fieldRow, .bpx-console .bpx-bottomBtn--active .bpx-bottomIcon,
+  .bpx-console .bpx-railDomain--active, .bpx-console .imqb-platformTabs .imqb-tabBtn--active { animation: none !important; transition: none !important; }
+}
+
+/* ═══ v4.0.14 开关最终形态：胶囊轨道（开启蓝 / 关闭灰）+ 圆形白滑块 ═══ */
+.bpx-console .bnn-uiSwitch {
+  position: relative; flex: none; width: 52px; height: 32px; padding: 0;
+  border: 0 !important; border-radius: var(--imqb-radius-pill) !important;
+  background: color-mix(in srgb, var(--miuix-text) 16%, transparent) !important;
+  transition: background .2s ease, transform .16s ease;
+}
+.bpx-console .bnn-uiSwitch--on { background: var(--miuix-primary) !important; }
+.bpx-console .bnn-uiSwitch:disabled { opacity: .45; cursor: not-allowed; }
+.bpx-console .bnn-uiSwitchThumb {
+  position: absolute; top: 3px; left: 3px; width: 26px; height: 26px;
+  border-radius: var(--imqb-radius-pill) !important; background: #fff !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
+  transition: transform .22s cubic-bezier(.34, 1.3, .64, 1), width .18s ease;
+}
+.bpx-console .bnn-uiSwitch--on .bnn-uiSwitchThumb { transform: translateX(20px); }
+.bpx-console .bnn-uiSwitch:active .bnn-uiSwitchThumb { width: 30px; }
+.bpx-console .bnn-uiSwitch--on:active .bnn-uiSwitchThumb { transform: translateX(16px); }
+.bpx-console .bnn-uiSwitch:focus-visible { outline: 2px solid var(--miuix-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .bpx-console .bnn-uiSwitch, .bpx-console .bnn-uiSwitchThumb { transition: none !important; }
+}
+
+/* ═══ v4.0.15 退出宿主的全局 superellipse：开关/胶囊/圆形必须保持正圆 ═══ */
+.bpx-console .bnn-uiSwitch,
+.bpx-console .bnn-uiSwitchThumb,
+.bpx-console .bnn-uiBtn,
+.bpx-console .miuix-pillBtn,
+.bpx-console .bpx-collapsedPill,
+.bpx-console .bpx-collapseBtn,
+.bpx-console .bpx-bottomCollapse,
+.bpx-console .miuix-topIcon,
+.bpx-console .miuix-heroBack,
+.bpx-console .miuix-statusMark,
+.bpx-console .bnn-uiModalClose,
+.bpx-console .bpx-cmdBarClear,
+.bpx-console .bpx-statusPill,
+.bpx-console .imqb-statusPill,
+.bpx-console .bpx-dot,
+.bpx-console .imqb-count,
+.bpx-console .bpx-cfgTier,
+.bpx-console .imqb-badge {
+  corner-shape: round !important;
+}
+.bpx-console .bnn-uiSwitch { border-radius: var(--imqb-radius-pill) !important; }
+.bpx-console .bnn-uiSwitchThumb { border-radius: var(--imqb-radius-pill) !important; }
+
+/* ═══════════════════════════════════════════════════════════
+   v4.0.16 紧凑密度 + 多字体层级 + 返回按钮描框 + 分类优化
+   ═══════════════════════════════════════════════════════════ */
+.bpx-console,
+.imqb-panel,
+.imqb-pair {
+  --miuix-font-ui: var(--dsw-font-family, "MiSans", "HarmonyOS Sans SC", "Noto Sans SC", system-ui, -apple-system, "PingFang SC", sans-serif);
+  --miuix-font-display: "MiSans", "HarmonyOS Sans SC", "Noto Sans SC", var(--dsw-font-family, system-ui), sans-serif;
+  --miuix-font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", "Roboto Mono", Menlo, monospace;
+  --miuix-fs-display: 24px;
+  --miuix-fs-title: 15.5px;
+  --miuix-fs-body: 14px;
+  --miuix-fs-desc: 12.5px;
+  --miuix-fs-small: 11.5px;
+  --miuix-fs-mini: 10.5px;
+}
+.bpx-console { font-family: var(--miuix-font-ui); }
+/* 标题走 display 字族；数字/ID/code 走等宽 */
+.bpx-console .miuix-heroTitle,
+.bpx-console .miuix-statusMain h3,
+.bpx-console .miuix-moduleHead h3,
+.bpx-console .miuix-emptyCard h3,
+.bpx-console .miuix-navTitle,
+.bpx-console .miuix-fieldTitle,
+.bpx-console .miuix-infoTitle,
+.bpx-console .imqb-pane-title,
+.bpx-console .bnn-uiModalTitle { font-family: var(--miuix-font-display); letter-spacing: -.015em; }
+.bpx-console code,
+.bpx-console .imqb-row-id,
+.bpx-console .imqb-count,
+.bpx-console .miuix-numberUnit,
+.bpx-console .miuix-moduleMeta,
+.bpx-console .miuix-select,
+.bpx-console .miuix-inputInline,
+.bpx-console .imqb-platformCardMeta { font-family: var(--miuix-font-mono); font-variant-numeric: tabular-nums; }
+/* 字号收紧后的统一覆盖 */
+.bpx-console .miuix-heroTitle { font-size: var(--miuix-fs-display) !important; line-height: 1.2 !important; font-weight: 600; }
+.bpx-console .miuix-statusMain h3 { font-size: 18px !important; }
+.bpx-console .bpx-cfgTitle,
+.bpx-console .miuix-fieldTitle,
+.bpx-console .miuix-infoTitle,
+.bpx-console .miuix-navTitle,
+.bpx-console .miuix-moduleHead h3,
+.bpx-console .miuix-emptyCard h3,
+.bpx-console .imqb-pane-title,
+.bpx-console .imqb-mgmt-title,
+.bpx-console .imqb-pageTitle,
+.bpx-console .imqb-homeTitle,
+.bpx-console .imqb-platformTitle,
+.bpx-console .imqb-platformCardName,
+.bpx-console .imqb-row-name,
+.bpx-console .bnn-uiModalTitle { font-size: var(--miuix-fs-title) !important; line-height: 1.38 !important; }
+.bpx-console .bpx-cfgDesc,
+.bpx-console .miuix-fieldDesc,
+.bpx-console .miuix-infoSub,
+.bpx-console .miuix-navDesc,
+.bpx-console .miuix-moduleDesc,
+.bpx-console .miuix-moduleMeta,
+.bpx-console .miuix-emptyCard p,
+.bpx-console .imqb-note,
+.bpx-console .imqb-pane-desc,
+.bpx-console .imqb-pane-sub,
+.bpx-console .imqb-pageDescription,
+.bpx-console .imqb-mgmt-msg,
+.bpx-console .imqb-mgmt-empty,
+.bpx-console .imqb-platformSub,
+.bpx-console .imqb-platformCardDesc,
+.bpx-console .imqb-platformCardMeta,
+.bpx-console .bnn-uiModalDesc { font-size: var(--miuix-fs-desc) !important; line-height: 1.5 !important; }
+.bpx-console .imqb-count,
+.bpx-console .imqb-row-id,
+.bpx-console .bpx-cfgTier,
+.bpx-console .imqb-badge,
+.bpx-console .bpx-cfgPickHint,
+.bpx-console .imqb-cfg-hint,
+.bpx-console .miuix-numberUnit { font-size: var(--miuix-fs-small) !important; }
+.bpx-console .imqb-statusPill,
+.bpx-console .bpx-statusPill,
+.bpx-console .bpx-cfgToggle,
+.bpx-console .imqb-capTag,
+.bpx-console .imqb-cfgChip,
+.bpx-console .imqb-play-tag { font-size: var(--miuix-fs-mini) !important; }
+.bpx-console .imqb-kv-key { font-size: var(--miuix-fs-body) !important; }
+.bpx-console .imqb-kv-value { font-size: var(--miuix-fs-desc) !important; }
+.bpx-console .bpx-cmdBarInput,
+.bpx-console .miuix-moduleSearch input { font-size: var(--miuix-fs-body) !important; }
+/* 行高/间距收紧：一屏信息更多 */
+.bpx-console .bpx-topbar { padding: 8px 4px 8px !important; min-height: 42px; margin-bottom: 4px !important; }
+.bpx-console .miuix-heroActions { gap: 4px; }
+.bpx-console .miuix-topIcon { width: 34px; height: 34px; }
+.bpx-console .miuix-topIcon svg { width: 20px; height: 20px; }
+.bpx-console .miuix-heroBack {
+  width: 34px; height: 34px; margin-left: 0;
+  border: .5px solid var(--miuix-outline) !important; background: var(--miuix-card) !important;
+  border-radius: var(--miuix-radius-xs) !important; color: var(--miuix-text); box-shadow: none;
+}
+.bpx-console .miuix-heroBack:hover { background: var(--miuix-card-2) !important; }
+.bpx-console .miuix-heroBack svg { width: 18px; height: 18px; }
+.bpx-console .miuix-heroHead { gap: 8px; }
+.bpx-console .miuix-fieldRow { min-height: 52px !important; padding: 10px 14px !important; column-gap: 10px !important; }
+.bpx-console .miuix-infoRow { min-height: 54px !important; padding: 10px 14px !important; gap: 10px !important; }
+.bpx-console .miuix-navRow { min-height: 52px !important; padding: 10px 14px !important; gap: 10px !important; }
+.bpx-console .miuix-platformRow { min-height: 54px !important; padding: 10px 14px !important; gap: 10px !important; }
+.bpx-console .miuix-card { margin: 0 0 12px !important; border-radius: var(--miuix-radius-lg) !important; }
+.bpx-console .miuix-fieldRow + .miuix-fieldRow::before,
+.bpx-console .miuix-infoRow + .miuix-infoRow::before,
+.bpx-console .miuix-navRow + .miuix-navRow::before { left: 14px; right: 14px; }
+.bpx-console .imqb-stack { gap: 10px !important; }
+.bpx-console .miuix-home { gap: 12px !important; }
+.bpx-console .miuix-statusCard { border-radius: var(--miuix-radius-lg) !important; padding: 14px 16px 12px !important; }
+.bpx-console .miuix-statusMain p { margin: 2px 0 0; }
+.bpx-console .miuix-statusBottom { margin-top: 8px !important; }
+.bpx-console .bpx-cmdBar { height: 44px !important; padding: 0 14px !important; margin: 0 0 12px !important; border-radius: var(--miuix-radius-xl) !important; }
+.bpx-console .miuix-searchIcon svg { width: 16px; height: 16px; }
+.bpx-console .miuix-moduleCard { padding: 14px !important; border-radius: var(--miuix-radius-lg) !important; margin: 0 0 12px !important; }
+.bpx-console .miuix-moduleHead h3 { margin: 0; }
+.bpx-console .miuix-moduleMeta { margin: 2px 0 0; }
+.bpx-console .miuix-moduleDesc { margin: 7px 0 0; }
+.bpx-console .miuix-moduleActions { margin-top: 12px; padding-top: 10px; }
+.bpx-console .miuix-pillBtn { min-height: 34px !important; padding: 0 14px !important; font-size: 13px !important; }
+.bpx-console .miuix-pillBtn svg { width: 14px; height: 14px; }
+.bpx-console .miuix-emptyCard { padding: 24px 16px !important; }
+.bpx-console .miuix-emptyCard h3 { margin-bottom: 4px; }
+.bpx-console .miuix-emptyCard p { margin-bottom: 12px; }
+.bpx-console .miuix-emptyIcon { width: 48px; height: 48px; margin-bottom: 10px; border-radius: var(--miuix-radius-sm) !important; }
+.bpx-console .bnn-uiBtn { min-height: 32px !important; padding: 0 12px !important; font-size: 12.5px !important; }
+.bpx-console .imqb-cfg-actionbar { padding: 6px 8px !important; border-radius: var(--miuix-radius-md) !important; }
+.bpx-console .bpx-bottom { padding: 5px 7px !important; border-radius: var(--miuix-radius-2xl) !important; }
+.bpx-console .bpx-bottomBtn { min-height: 48px !important; border-radius: var(--miuix-radius-lg) !important; }
+.bpx-console .bpx-bottomIcon svg { width: 20px; height: 20px; }
+.bpx-console .bpx-bottomLabel { font-size: 10.5px; }
+.bpx-console .miuix-sectionLabel { margin: 16px 8px 6px !important; font-size: 12px !important; font-weight: 500; color: var(--miuix-text-3); }
+.bpx-console .miuix-settingsLead { font-size: 12.5px !important; padding: 0 8px 2px !important; }
+.bpx-console .miuix-details { border-radius: var(--miuix-radius-lg) !important; }
+.bpx-console .miuix-details summary { padding: 12px 0 !important; font-size: 13px !important; }
+.bpx-console .imqb-platformTabs { border-radius: var(--miuix-radius-md) !important; padding: 3px !important; }
+.bpx-console .imqb-platformTabs .imqb-tabBtn { min-height: 32px !important; font-size: 12.5px !important; }
+.bpx-console .imqb-platformPage .imqb-platformHero,
+.bpx-console .imqb-platformPage .imqb-platformCard,
+.bpx-console .imqb-platformPage .imqb-obPresetInfo { border-radius: var(--miuix-radius-lg) !important; padding: 14px !important; }
+.bpx-console .bnn-uiSwitch { width: 46px !important; height: 28px !important; }
+.bpx-console .bnn-uiSwitchThumb { width: 22px !important; height: 22px !important; top: 3px; left: 3px; }
+.bpx-console .bnn-uiSwitch--on .bnn-uiSwitchThumb { transform: translateX(18px); }
+.bpx-console .bnn-uiSwitch--on:active .bnn-uiSwitchThumb { transform: translateX(15px); }
+.bpx-console .bpx-shell { gap: 16px; }
+@media (max-width: 880px) {
+  .bpx-console .bpx-bottomCollapse { bottom: calc(78px + env(safe-area-inset-bottom)); width: 28px; height: 28px; }
+  .bpx-console .bpx-bottomBtn { min-height: 46px !important; }
+}
+/* 设置首页分类：小标题 + 分组卡片 */
+.bpx-console .miuix-settingsGroup { display: flex; flex-direction: column; gap: 0; }
+.bpx-console .miuix-settingsGroup:first-of-type .miuix-sectionLabel { margin-top: 2px !important; }
+
+/* ═══ v4.0.19 数组配置改为胶囊标签编辑；滚动时自动收起底部栏；保存栏单行精简 ═══ */
+/* 数组字段：标签 + 行内添加，不再用内滚 textarea（避免出现半截数字和滚动条） */
+.bpx-console .miuix-arrayEditor {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  width: 100%; min-width: 0;
+}
+.bpx-console .miuix-arrayChip {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 30px;
+  padding: 0 4px 0 10px; border-radius: var(--imqb-radius-pill) !important;
+  background: var(--miuix-card-2); color: var(--miuix-text);
+  font-size: var(--miuix-fs-desc); font-family: var(--miuix-font-mono); font-variant-numeric: tabular-nums;
+}
+.bpx-console .miuix-arrayRemove {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50% !important;
+  background: transparent; color: var(--miuix-text-3); font: inherit; font-size: 15px; line-height: 1;
+  display: grid; place-items: center; cursor: pointer;
+}
+.bpx-console .miuix-arrayRemove:hover { background: color-mix(in srgb, var(--miuix-text) 8%, transparent); color: var(--miuix-text); }
+.bpx-console .miuix-arrayAdd {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 30px;
+  border-radius: var(--imqb-radius-pill) !important; background: var(--miuix-card-2);
+  padding: 0 3px 0 10px; border: .5px solid transparent;
+}
+.bpx-console .miuix-arrayAdd:focus-within { border-color: var(--miuix-primary); }
+.bpx-console .miuix-arrayInput {
+  width: 88px; min-height: 26px; padding: 0; border: 0 !important; background: transparent !important;
+  color: var(--miuix-text); font: inherit; font-size: var(--miuix-fs-desc);
+  font-family: var(--miuix-font-mono); font-variant-numeric: tabular-nums; outline: none; box-shadow: none !important;
+}
+.bpx-console .miuix-arrayAddBtn {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50% !important;
+  background: var(--miuix-primary); color: #fff; font: inherit; font-size: 15px; line-height: 1;
+  display: grid; place-items: center; cursor: pointer;
+}
+.bpx-console .miuix-arrayAddBtn:disabled { opacity: .4; cursor: default; }
+.bpx-console .miuix-arrayEmpty { font-size: var(--miuix-fs-small); color: var(--miuix-text-3); }
+.bpx-console .miuix-arrayEditor--disabled { opacity: .55; pointer-events: none; }
+/* 普通 textarea 不再允许用户拖拽拉高留下大块空白 */
+.bpx-console textarea { resize: vertical; max-height: 180px; }
+
+/* 滚动时自动收起 Dock / 保存栏 / 收起把手 */
+.bpx-console .bpx-bottom,
+.bpx-console .imqb-cfg-actionbar,
+.bpx-console .bpx-bottomCollapse,
+.bpx-console .bpx-collapsedPill {
+  transition: transform .22s cubic-bezier(.22,.61,.36,1), opacity .18s ease !important;
+}
+.bpx-console.bpx-chrome-hidden .bpx-bottom,
+.bpx-console.bpx-chrome-hidden .imqb-cfg-actionbar,
+.bpx-console.bpx-chrome-hidden .bpx-bottomCollapse,
+.bpx-console.bpx-chrome-hidden .bpx-collapsedPill {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0; pointer-events: none;
+}
+
+/* 保存栏：压成真正的一小行，与 Dock 间距拉近 */
+.bpx-console .imqb-cfg-actionbar {
+  flex-wrap: nowrap !important; align-items: center !important;
+  gap: 4px 6px !important; padding: 4px 6px !important;
+  min-height: 38px; border-radius: var(--miuix-radius-md) !important;
+  left: 10px !important; right: 10px !important;
+  bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-barmsg { display: none !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-actionstate { flex: none; font-size: 11px !important; }
+.bpx-console .imqb-cfg-actionbar .bpx-collapseBtn,
+.bpx-console .imqb-cfg-actionbar .bpx-reloadBtn {
+  width: 30px !important; height: 30px !important; min-height: 30px !important;
+  padding: 0 !important; border-radius: 50% !important;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.bpx-console .imqb-cfg-actionbar .bpx-reloadBtn { background: var(--miuix-card-2) !important; border: 0 !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions { gap: 4px !important; margin-left: auto !important; flex-wrap: nowrap !important; }
+.bpx-console .imqb-cfg-actionbar .bnn-uiBtn {
+  min-height: 30px !important; height: 30px; padding: 0 12px !important;
+  font-size: 12px !important; border-radius: var(--imqb-radius-pill) !important;
+  white-space: nowrap;
+}
+.bpx-console .imqb-cfg-actionbar .bnn-uiBtn--primary { background: var(--miuix-primary) !important; color: #fff !important; }
+@media (max-width: 420px) {
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-actionstate { font-size: 10.5px !important; }
+  .bpx-console .imqb-cfg-actionbar .bnn-uiBtn { padding: 0 10px !important; }
+}
+/* 收起把手贴近 Dock 顶部 */
+.bpx-console .bpx-bottomCollapse {
+  bottom: calc(74px + env(safe-area-inset-bottom)) !important; width: 26px; height: 26px;
+}
+@media (max-width: 880px) {
+  .bpx-console .bpx-bottomCollapse { bottom: calc(74px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* ═══ v4.0.20 保存栏重新设计：单行三段式（状态 · 重载 · 撤销/保存），对齐 Dock 同宽 ═══ */
+.bpx-console .imqb-cfg-actionbar {
+  position: fixed !important; left: 10px !important; right: 10px !important;
+  bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+  max-width: min(1044px, calc(100vw - 20px)) !important; margin: 0 auto !important;
+  z-index: 50 !important; box-sizing: border-box;
+  display: flex !important; align-items: center !important; flex-wrap: nowrap !important;
+  gap: 6px !important; padding: 5px 6px !important; min-height: 44px !important;
+  border: 0.5px solid var(--miuix-outline) !important;
+  border-radius: var(--miuix-radius-lg) !important;
+  background: color-mix(in srgb, var(--miuix-card) 96%, transparent) !important;
+  box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--miuix-text) 55%, transparent) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+.bpx-console .imqb-cfg-actionbar--dirty { border-color: color-mix(in srgb, var(--miuix-primary) 55%, var(--miuix-outline)) !important; }
+/* 收起按钮 */
+.bpx-console .imqb-cfg-actionbar .bpx-collapseBtn {
+  flex: none; width: 30px !important; height: 30px !important; min-height: 30px !important;
+  padding: 0 !important; border: 0 !important; border-radius: var(--miuix-radius-xs) !important;
+  background: transparent !important; color: var(--miuix-text-3) !important;
+  display: inline-flex !important; align-items: center; justify-content: center;
+}
+.bpx-console .imqb-cfg-actionbar .bpx-collapseBtn:hover { background: var(--miuix-card-2) !important; color: var(--miuix-text) !important; }
+/* 状态胶囊：左圆点 + 文案 */
+.bpx-console .imqb-cfg-sync {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 10px; border-radius: var(--imqb-radius-pill);
+  background: var(--miuix-card-2); color: var(--miuix-text-2);
+  font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+.bpx-console .imqb-cfg-syncDot {
+  flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary, #34c759);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-success-primary, #34c759) 22%, transparent);
+}
+.bpx-console .imqb-cfg-sync--dirty { background: color-mix(in srgb, var(--miuix-primary) 14%, var(--miuix-card-2)); color: var(--miuix-primary); }
+.bpx-console .imqb-cfg-sync--dirty .imqb-cfg-syncDot { background: var(--miuix-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--miuix-primary) 22%, transparent); }
+.bpx-console .imqb-cfg-sync .imqb-cfg-actionstate { font-size: 12px !important; color: inherit !important; }
+.bpx-console .imqb-cfg-sync .imqb-cfg-actionstate::before,
+.bpx-console .imqb-cfg-sync .imqb-cfg-actionstate::after { display: none !important; content: none !important; }
+/* 重载按钮：图标 + 文字胶囊 */
+.bpx-console .imqb-cfg-actionbar .bpx-reloadBtn {
+  flex: none; width: auto !important; height: 30px !important; min-height: 30px !important;
+  padding: 0 10px !important; border: 0 !important; border-radius: var(--imqb-radius-pill) !important;
+  background: var(--miuix-card-2) !important; color: var(--miuix-text-2) !important;
+  display: inline-flex !important; align-items: center; gap: 4px;
+  font-size: 12px !important; font-weight: 500 !important; line-height: 1;
+}
+.bpx-console .imqb-cfg-actionbar .bpx-reloadBtn:hover { background: var(--dsw-alias-bg-layer-3) !important; color: var(--miuix-text) !important; }
+.bpx-console .bpx-reloadBtn svg { flex: none; }
+.bpx-console .bpx-reloadBtnText { font-size: 12px; }
+.bpx-console .imqb-cfg-barmsg { display: none !important; }
+/* 右侧操作：撤销（文字）/ 保存（蓝胶囊） */
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions {
+  margin-left: auto !important; flex: none; display: flex; align-items: center; gap: 4px !important; flex-wrap: nowrap !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions .bnn-uiBtn {
+  min-height: 30px !important; height: 30px; padding: 0 12px !important;
+  border-radius: var(--imqb-radius-pill) !important; font-size: 12px !important; font-weight: 500 !important;
+  white-space: nowrap;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-undo,
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-retry { background: transparent !important; color: var(--miuix-text-2) !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-retry { color: var(--miuix-primary) !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-undo:not(:disabled):hover { background: var(--miuix-card-2) !important; color: var(--miuix-text) !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-save {
+  background: var(--miuix-primary) !important; color: #fff !important; font-weight: 600 !important;
+  padding: 0 14px !important;
+}
+.bpx-console .imqb-cfg-actionbar .bnn-uiBtn:disabled { opacity: .45; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-save:disabled { background: color-mix(in srgb, var(--miuix-primary) 22%, var(--miuix-card-2)) !important; color: var(--miuix-text-3) !important; opacity: 1; }
+@media (max-width: 380px) {
+  .bpx-console .imqb-cfg-actionbar { gap: 4px !important; padding: 4px 5px !important; }
+  .bpx-console .imqb-cfg-sync { padding: 0 8px; font-size: 11px; }
+  .bpx-console .bpx-reloadBtnText { display: none; }
+  .bpx-console .imqb-cfg-actionbar .bpx-reloadBtn { width: 30px !important; padding: 0 !important; justify-content: center; }
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions .bnn-uiBtn { padding: 0 10px !important; font-size: 11.5px !important; }
+}
+
+/* ═══ v4.0.21 保存栏修正：不再被挤压重叠，单行稳定排版 ═══ */
+.bpx-console .imqb-cfg-actionbar {
+  display: flex !important; align-items: center !important; flex-wrap: nowrap !important;
+  gap: 5px !important; padding: 5px 7px !important;
+  min-height: 44px !important; max-height: 48px;
+  overflow: hidden;
+  left: 10px !important; right: 10px !important;
+  bottom: calc(72px + env(safe-area-inset-bottom)) !important;
+  max-width: min(1044px, calc(100vw - 20px)) !important;
+  border-radius: var(--miuix-radius-lg) !important;
+  border: .5px solid var(--miuix-outline) !important;
+  background: var(--miuix-card) !important;
+  box-shadow: 0 12px 30px -22px color-mix(in srgb, var(--miuix-text) 60%, transparent) !important;
+}
+.bpx-console .imqb-cfg-actionbar > * { flex: none !important; min-width: 0; }
+.bpx-console .imqb-cfg-actionbar .bpx-collapseBtn {
+  width: 28px !important; height: 28px !important; min-height: 28px !important; padding: 0 !important;
+  border-radius: var(--miuix-radius-sm) !important; background: transparent !important; color: var(--miuix-text-3) !important;
+}
+.bpx-console .imqb-cfg-sync {
+  flex: none !important; overflow: visible !important;
+  display: inline-flex !important; align-items: center !important; gap: 5px !important;
+  height: 28px; padding: 0 8px; border-radius: var(--imqb-radius-pill) !important;
+  background: var(--miuix-card-2) !important; color: var(--miuix-text-2) !important;
+  font-size: 11.5px !important; font-weight: 500; white-space: nowrap;
+}
+.bpx-console .imqb-cfg-sync .imqb-cfg-actionstate { font-size: 11.5px !important; line-height: 1 !important; }
+.bpx-console .imqb-cfg-syncDot { width: 6px; height: 6px; box-shadow: none; }
+.bpx-console .imqb-cfg-actionbar .bpx-reloadBtn {
+  flex: none !important; display: inline-flex !important; align-items: center !important; gap: 3px;
+  height: 28px !important; min-height: 28px !important; width: auto !important;
+  padding: 0 9px !important; border: 0 !important; border-radius: var(--imqb-radius-pill) !important;
+  background: var(--miuix-card-2) !important; color: var(--miuix-text-2) !important;
+  font-size: 11.5px !important; font-weight: 500 !important; line-height: 1 !important; white-space: nowrap;
+}
+.bpx-console .bpx-reloadBtnText { font-size: 11.5px; line-height: 1; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions {
+  margin-left: auto !important; flex: none !important; display: flex; align-items: center; gap: 3px !important;
+  flex-wrap: nowrap !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions .bnn-uiBtn {
+  flex: none; height: 28px !important; min-height: 28px !important;
+  padding: 0 11px !important; font-size: 11.5px !important; font-weight: 500 !important;
+  line-height: 1 !important; border-radius: var(--imqb-radius-pill) !important; white-space: nowrap;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-undo { background: transparent !important; color: var(--miuix-text-2) !important; padding: 0 9px !important; }
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-save { padding: 0 12px !important; font-weight: 600 !important; }
+@media (max-width: 420px) {
+  .bpx-console .imqb-cfg-actionbar .bpx-reloadBtnText { display: none; }
+  .bpx-console .imqb-cfg-actionbar .bpx-reloadBtn { width: 28px !important; padding: 0 !important; justify-content: center; }
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-undo { padding: 0 7px !important; }
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-save { padding: 0 10px !important; }
+  .bpx-console .imqb-cfg-sync { padding: 0 7px; } 
+}
+
+/* ═══ v4.0.22 保存栏：修复窄屏按钮被挤到第二行后裁掉 ═══ */
+.bpx-console .imqb-cfg-actionbar {
+  overflow: visible !important; max-height: none !important;
+  flex-wrap: nowrap !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions {
+  width: auto !important; flex: 0 0 auto !important; margin-left: auto !important;
+  justify-content: flex-end !important; flex-wrap: nowrap !important;
+  display: flex !important; align-items: center !important; gap: 3px !important;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions .bnn-uiBtn {
+  display: inline-flex !important; visibility: visible !important; opacity: 1;
+}
+.bpx-console .imqb-cfg-actionbar .imqb-cfg-save {
+  min-width: 0 !important; flex: none !important;
+}
+@media (max-width: 480px) {
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-footer-actions { width: auto !important; margin-left: auto !important; }
+}
+@media (max-width: 380px) {
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-undo { padding: 0 8px !important; }
+  .bpx-console .imqb-cfg-actionbar .imqb-cfg-save { padding: 0 10px !important; font-size: 11px !important; }
+}

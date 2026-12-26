@@ -47,6 +47,7 @@ export const ACTIVITY_DELTAS = Object.freeze({
   social: { valence: 0.08 },
   play: { valence: 0.08, arousal: 0.05 },
   study: { calm: 0.04 },
+  roam: { valence: 0.03, arousal: 0.03 },
 });
 
 /**

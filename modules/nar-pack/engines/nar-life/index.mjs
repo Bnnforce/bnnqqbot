@@ -89,7 +89,7 @@ const TAG_CN = {
 export default {
   id: 'nar-life',
   name: '生活模拟',
-  version: '2.0.1',
+  version: '2.0.2',
 
   register(ctx) {
     const base = ctx.base || {};

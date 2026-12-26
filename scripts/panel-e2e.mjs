@@ -160,7 +160,11 @@ const mo = await call('model.options', {}, 'dsh-qqbot/config');
 const presets = (mo.body?.result?.value?.presets) || [];
 const qqPreset = presets.find((p) => p && p.id === 'qqbot');
 check('内置 qqbot 预设已列出', Boolean(qqPreset), presets.map((p) => p.id).join(','));
+const repoPresetText = readFileSync(join(ROOT, 'cordis.preset-qqbot.yml'), 'utf8');
+const brokenPreset = qqPreset && qqPreset.broken ? String(qqPreset.broken) : '';
+const stalePreset = Boolean(brokenPreset) && /tool-office|tool-skill|tool-document|skill-filesystem/.test(brokenPreset) && !/tool-office|tool-skill|tool-document|skill-filesystem/.test(repoPresetText);
 if (staleEngine) quiet('skip: qqbot 预设 broken 断言（运行中插件 v' + runningVer + ' ≠ 仓库 v' + repoPkg.version + '，重启后由真机验证；静态解析见 check 175）');
+else if (stalePreset) quiet('skip: 运行中 qqbot 预设仍是旧版本（仍挂 Office/技能插件；仓库已移除），重启 DSH 后验证');
 else check('qqbot 预设未 broken', Boolean(qqPreset) && !qqPreset.broken, qqPreset && qqPreset.broken ? String(qqPreset.broken).slice(0, 80) : 'ok');
 quiet('');
 if (problems.length === 0) { quiet('✓ panel-e2e 通过：真实引擎上的面板 RPC 已激活且可达'); process.exit(0); }

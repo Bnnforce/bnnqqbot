@@ -71,6 +71,7 @@ export const ACTIVITY_LABELS = Object.freeze({
   social: '见人',
   play: '玩',
   study: '看书',
+  roam: '刷B站',
 });
 
 /** 允许的活动类型。 */
@@ -284,6 +285,63 @@ export function readSettings(botRoot) {
 }
 
 /**
+ * 解析兴趣清单（Bot/生活/兴趣.md）。
+ *
+ * 格式：
+ *   ## 喜欢
+ *   ### 分类名
+ *   - 话题
+ *   ## 避开
+ *   - 过滤词
+ *
+ * @param {string} raw
+ * @returns {{likes:string[], avoid:string[], groups:Array<{name:string, likes:string[]}>}}
+ */
+export function parseInterests(raw) {
+  const likes = [];
+  const avoid = [];
+  const groups = [];
+  let mode = '';
+  let group = null;
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || /^>/.test(t)) continue;
+    const h2 = /^##\s+(.+?)\s*$/.exec(t);
+    if (h2) {
+      const title = h2[1];
+      if (/避开|不要|避开词|屏蔽/.test(title)) mode = 'avoid';
+      else if (/喜欢|话题|兴趣/.test(title)) mode = 'likes';
+      else mode = '';
+      group = null;
+      continue;
+    }
+    const h3 = /^###\s+(.+?)\s*$/.exec(t);
+    if (h3) {
+      if (mode === 'likes') { group = { name: h3[1].trim(), likes: [] }; groups.push(group); }
+      continue;
+    }
+    const item = /^[-*]\s+(.+?)\s*$/.exec(t);
+    if (!item) continue;
+    const text = item[1].trim();
+    if (!text) continue;
+    if (mode === 'avoid') { if (!avoid.includes(text)) avoid.push(text); continue; }
+    if (mode === 'likes') {
+      if (!likes.includes(text)) likes.push(text);
+      if (group && !group.likes.includes(text)) group.likes.push(text);
+    }
+  }
+  return { likes, avoid, groups };
+}
+
+/** 读兴趣清单（缺失返回空，不编造）。 */
+export function readInterests(botRoot) {
+  const raw = readTextSafe(join(lifeRoot(botRoot), '兴趣.md'));
+  if (!raw.trim()) return { found: false, likes: [], avoid: [], groups: [], raw: '' };
+  const parsed = parseInterests(raw);
+  return { found: parsed.likes.length > 0 || parsed.avoid.length > 0, ...parsed, raw };
+}
+
+/**
  * 读素材快照：场景/人物/场所/事件库/生活设定/人格摘要/人生清单。
  *
  * @param {{botRoot:string, cfg?:object, base?:object}} p
@@ -306,6 +364,7 @@ export function readMaterials({ botRoot, cfg = {}, base = null } = {}) {
   }
   const events = readEvents(botRoot);
   const settings = readSettings(botRoot);
+  const interests = readInterests(botRoot);
   let personaText = '';
   try {
     if (base && typeof base.personaCompact === 'function') personaText = String(base.personaCompact() || '');
@@ -326,6 +385,7 @@ export function readMaterials({ botRoot, cfg = {}, base = null } = {}) {
     people,
     events,
     settings,
+    interests,
     personaText,
     tasteText,
   };
@@ -346,5 +406,5 @@ export function readMaterials({ botRoot, cfg = {}, base = null } = {}) {
 export default {
   DEFAULT_CONFIG, TAG_LABELS, ACTIVITY_LABELS, ACTIVITY_KINDS, TAG_KINDS,
   lifeRoot, readConfig, pickSceneName, eventFileOfSlot, slotOfHour,
-  tagsOfHeading, parseEventFile, readEvents, parseSettings, readSettings, readMaterials,
+  tagsOfHeading, parseEventFile, readEvents, parseInterests, readInterests, parseSettings, readSettings, readMaterials,
 };

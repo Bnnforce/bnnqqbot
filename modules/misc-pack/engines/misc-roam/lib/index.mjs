@@ -14,7 +14,7 @@
  * ═══════════════════════════════════════════════════════════════════════════
  */
 import { resolveConfig, nowMs } from './config.mjs';
-import { parseBvid, toApiParam, shouldRoam, canRespond, dateKeyOf } from './core.mjs';
+import { parseBvid, toApiParam, shouldRoam, canRespond, dateKeyOf, isSafeTopic } from './core.mjs';
 import { watch } from './watch.mjs';
 import { readState, markSeen, hasSeen, hashOpenid, bumpProactive, bumpResponse, readCache, setLastWatched, diag } from './store.mjs';
 import { isCircuitOpen, circuitRemainMs, recordFailure, recordSuccess } from './ratelimit.mjs';
@@ -37,29 +37,37 @@ import { isGroupActive } from './caps.mjs';
  *     · 知识（偶尔正经一下）
  */
 const ROAM_TOPICS = Object.freeze([
-  // 米哈游 / 崩坏系
-  '崩坏3 动画',
-  '崩坏星穹铁道',
-  '爱莉希雅',
+  // 米哈游 / 崩坏系（以她自己的世界为主）
+  '崩坏3 动画短片',
+  '崩坏3 剧情解析',
+  '崩坏星穹铁道 动画',
+  '爱莉希雅 二创',
+  '往世乐土 剧情',
   '米哈游 音乐',
-  // 音乐 / 艺术
-  '游戏音乐',
-  '钢琴 演奏',
-  '小提琴 演奏',
+  // 音乐 / 舞台
+  '钢琴 独奏',
+  '小提琴 治愈',
+  '游戏 原声音乐',
   '动漫 主题曲',
-  '绘画教程',
+  '现场 翻唱',
+  // 好看的东西
   '板绘 过程',
-  // 游戏
-  '游戏攻略',
-  '单机游戏 推荐',
-  // 轻松向
-  '猫猫 日常',
-  '搞笑 合集',
-  '美食 制作',
-  // 知识向
+  '水彩 教程',
+  '插画 绘制过程',
+  '手作 甜点',
+  '烘焙 制作',
+  '花艺 插花',
+  '服装 搭配 设计',
+  // 轻松的日常
+  '猫咪 日常',
+  '小狗 治愈',
+  '治愈 日常 vlog',
+  '一个人 做饭',
+  '安静的 夜晚 音乐',
+  '读书 分享',
+  // 偶尔正经一下
   '科普 动画',
-  '编程 入门',
-  'AI 资讯',
+  'AI 绘画 教程',
 ]);
 
 /**
@@ -246,18 +254,59 @@ export async function proactiveRoam(deps, input) {
   if (input?.force !== true && isCircuitOpen(gid, now)) return { roamed: false, reason: 'circuit-open' };
 
   const seed = Number.isFinite(input?.pick) ? input.pick : Math.floor(now / 3600000);
-  const topic = ROAM_TOPICS[Math.abs(Math.floor(seed)) % ROAM_TOPICS.length];
+  // 话题池：优先用生活流基础设施里她自己的兴趣清单（Bot/生活/兴趣.md），没有才回退内置池
+  const lifeSim = input?.lifeSim || null;
+  let pool = Array.from(ROAM_TOPICS);
+  let avoid = [];
+  let lifeContext = null;
+  try {
+    const it = lifeSim && typeof lifeSim.interests === 'function' ? lifeSim.interests() : null;
+    if (it && it.found && Array.isArray(it.likes) && it.likes.length) {
+      const likes = it.likes.filter((x) => isSafeTopic(x));
+      if (likes.length) pool = likes;
+    }
+    if (it && Array.isArray(it.avoid)) avoid = it.avoid;
+    if (lifeSim && typeof lifeSim.nowContext === 'function') lifeContext = lifeSim.nowContext({ now });
+  } catch { /* 生活流不可用就回退内置池 */ }
+  // 避开配置里主人追加的屏蔽词
+  const cfgAvoid = Array.isArray(cfg.blockedWords) ? cfg.blockedWords : [];
+  const allAvoid = avoid.concat(cfgAvoid);
+  if (allAvoid.length) {
+    const filtered = pool.filter((t) => !allAvoid.some((w) => w && String(t).includes(String(w))));
+    if (filtered.length) pool = filtered;
+  }
+  // 优先挑她当下生活里的活动/兴趣方向（若有）
+  const topic = pool[Math.abs(Math.floor(seed)) % pool.length];
 
   const L = [];
   L.push('【系统提示 · 不是群友说的话】');
   L.push('');
   L.push('你现在有点空闲，想刷刷 B站 看看有什么。');
   L.push('');
+  // 生活流基础设施：把「此刻在做什么/心情」带进逛B站的动机里
+  if (lifeContext && lifeContext.hasPlan) {
+    const cur = lifeContext.now || lifeContext.prev || lifeContext.next;
+    if (cur && cur.detail) {
+      L.push('你现在' + (lifeContext.now ? '正在' : lifeContext.prev ? '刚做完' : '接下来要') + '：' + String(cur.detail).slice(0, 60) + (cur.place ? '（' + cur.place + '）' : ''));
+      L.push('趁着这会儿的空，想打开 B站 刷一会儿。');
+      L.push('');
+    }
+    if (lifeContext.moodWords && lifeContext.moodWords.length) {
+      L.push('你此刻的状态：' + lifeContext.moodWords.join('、') + '。');
+      L.push('');
+    }
+  }
   L.push('可以这样：');
-  L.push('1. 用 bilibili_search 搜「' + topic + '」');
+  L.push('1. 用 bilibili_search 搜「' + topic + '」——只搜这一个词，不要自己改成别的关键词，也不要一次搜好几个');
   // ⚠️ 2026-11-23 打磨：加时长提示 —— 实测她会挑到 42 秒的然后被过滤，白跑一次
-  L.push('2. 挑一条你觉得有意思的（优先挑 1 分钟以上的，太短的没啥可说）');
+  L.push('2. 看搜索结果：先读标题/UP主/简介，把不合适的跳过，再挑一条你觉得有意思的（优先挑 1 分钟以上、标题和简介干净、不是营销号或搬运的；太短的没啥可说）');
   L.push('3. 用 bili_watch 看一下');
+  L.push('');
+  L.push('【怎么挑视频（必须遵守）】');
+  L.push('- 只从搜索结果里挑，不要凭想象编 BV 号。');
+  L.push('- 跳过这些：擦边/软色情/福利/热舞/颜值区/走光/诱惑/性感/穿搭擦边/标题党/营销号/搬运/合集/盘点/排行榜/引战/抽象整活。');
+  L.push('- 优先这些：她自己的世界（崩坏/米哈游/动画/剧情/音乐/手书/绘画/甜点/花艺/猫狗/治愈日常/科普/编程/读书）。');
+  L.push('- 如果这一页全是擦边或无关内容，不要硬选，也不要反复换关键词，直接输出「。」。');
   // ★ 按 proactiveShareMode 决定说法（2026-11-23 主人定：默认 always）
   //
   // ⚠️ 2026-12-16 修正架构：卡片必须由** agent 用 bili_watch 的 share:true 发**。

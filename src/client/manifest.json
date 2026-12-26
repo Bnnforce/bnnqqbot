@@ -1,0 +1,39 @@
+{
+  "$comment": "客户端构建清单：fragments 按顺序拼进 factory；styles 目录里的 CSS 用 __BNN_CSS_<NAME>__ 占位符注入。",
+  "fragments": [
+    "src/client/local-ui.js",
+    "src/client/host.js",
+    "src/client/styles.js",
+    "src/client/icons.js",
+    "src/client/client-freshness.js",
+    "src/client/connection-view.js",
+    "src/shared/rpc-protocol.js",
+    "src/client/rpc.js",
+    "src/client/plugin-version.js",
+    "src/client/store.js",
+    "src/client/ui-collapse.js",
+    "src/client/bind-page.js",
+    "src/shared/message-handling-mode.js",
+    "src/client/config-form-state.js",
+    "src/client/slash-command-list.js",
+    "src/client/combobox-logic.js",
+    "src/client/combobox-field.js",
+    "src/client/path-list-field.js",
+    "src/shared/pairing-protocol.js",
+    "src/client/whitelist-export.js",
+    "src/client/pairing-results.js",
+    "src/client/qq-pairing.js",
+    "src/client/config-panel.js",
+    "src/client/views.js",
+    "src/client/bnn-panel.js",
+    "src/client/seats.js",
+    "src/client/index.js"
+  ],
+  "styles": [
+    "bind-panel.css",
+    "config-panel.css",
+    "pairing.css",
+    "shell.css",
+    "miuix.css"
+  ]
+}

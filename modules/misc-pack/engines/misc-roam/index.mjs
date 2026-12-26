@@ -47,7 +47,7 @@ const CHECK_MS = 60 * 60 * 1000;
 export default {
   id: 'misc-roam',
   name: '上网逛逛',
-  version: '1.0.0',
+  version: '1.0.3',
 
   register(ctx) {
     const base = ctx.base || {};
@@ -63,13 +63,31 @@ export default {
     /** 取配置（每次现读，支持热改 {dataRoot}/roam-config.json）。 */
     const cfgOf = () => resolveConfig(depsOf());
 
+    /** 生活流基础设施（生活模拟模块提供；未启用时 null —— 漫游回退内置话题池）。 */
+    const lifeOf = () => {
+      try { return typeof ctx.require === 'function' ? (ctx.require('life.sim') || base.lifeSim || null) : (base.lifeSim || null); }
+      catch { return base.lifeSim || null; }
+    };
+
+    /** 看完一个视频后，把「她刷B站」记进生活流（基础设施共享，失败不影响主流程）。 */
+    const rememberRoamActivity = (gid, meta, herWords) => {
+      try {
+        const life = lifeOf();
+        if (!life || typeof life.recordActivity !== 'function') return;
+        const title = String(meta?.title || '').slice(0, 40);
+        const words = String(herWords || '').trim().slice(0, 40);
+        const detail = '刷B站看到「' + title + '」' + (words ? '，' + words : '');
+        life.recordActivity({ gid, activity: 'roam', detail, tags: ['warm'], now: Date.now() });
+      } catch { /* 生活流不可用就算了 */ }
+    };
+
     /** 能力门面（兼容旧 base.bilibili 形状；插件侧 base.bilibili 与 ctx.require('bilibili') 都取它）。 */
     const api = {
       config: () => cfgOf(),
       parseBvid: (text) => parseBvid(text),
       state: (gid) => readState(depsOf(), String(gid || '')),
       watchManual: (input) => watchManual(depsOf(), input),
-      proactive: (input) => proactiveRoam(depsOf(), input),
+      proactive: (input) => proactiveRoam(depsOf(), { ...(input || {}), lifeSim: lifeOf() }),
       share: (input) => shareVideo(depsOf(), input),
       handleLink: (input) => handleLink(depsOf(), input),
       buildCard: (meta, narr) => buildCard(meta, narr),
@@ -142,6 +160,7 @@ export default {
               'too-long': '这个太长了，看不完',
               'too-short': '这个太短了，没啥可说的',
               'low-quality': '看着像营销号，不想看',
+              inappropriate: '这个不想看',
             }[r.reason] || '这个不想看';
             return skipText;
           }
@@ -166,6 +185,7 @@ export default {
             }
           }
 
+          rememberRoamActivity(gid, r.meta, '');
           // 让她带着人格说一句：提示注入 agent（不是把提示发到群）
           const prompt = String(r.prompt || '').trim();
           if (prompt && typeof base.promptAgent === 'function') {
@@ -484,7 +504,7 @@ export default {
           'risk-control': 'B站 拦了，过会儿再看。', 'not-found': '这个视频好像没了。',
           forbidden: '这个视频看不了。', network: '网有点问题。',
         };
-        const SKIP_TEXT = { 'too-long': '这个太长了，看不完。', 'too-short': '这个太短了，没啥可说的。', 'low-quality': '看着像营销号，不想看。' };
+        const SKIP_TEXT = { 'too-long': '这个太长了，看不完。', 'too-short': '这个太短了，没啥可说的。', 'low-quality': '看着像营销号，不想看。', inappropriate: '这个不想看，换个别的吧。' };
         const hintOf = (result, shared) => {
           const hasSub = result.levels?.subs === 'ok';
           const hasImg = result.levels?.frames === 'ok';
@@ -517,6 +537,7 @@ export default {
         if (result.skip) {
           return { ok: true, skip: true, reason: result.reason, title: result.meta?.title || '', message: SKIP_TEXT[result.reason] || '这个不想看。' };
         }
+        rememberRoamActivity(gid, result.meta, '');
 
         /* 画面注入上下文：必须 deferContext，否则模型看不见图 */
         let imageCount = 0;
@@ -587,6 +608,8 @@ export default {
       name: 'misc-roam:hint',
       text: '你有「上网逛逛」的能力：/看 <BV号或链接> 可以让你看一个B站视频并说说感受；/漫游 看你的足迹。'
         + '你也会自己偶尔逛逛B站（每天最多两次），看到有意思的会分享到群里。'
+        + '逛的时候只搜生活兴趣里给的方向，不碰擦边、福利、标题党、营销号、搬运合集；看到不合适的内容直接跳过，不硬选也不硬说。'
+        + '你此刻的生活状态（在做什么、心情如何）来自生活流基础设施，刷到的东西最好和当下的生活有关。'
         + '被问到你最近看了什么，用 /漫游 或直说，不要编。',
     });
   },

@@ -60,6 +60,31 @@ export function bubbleCandidate({ plan, date, minutes }) {
   return null;
 }
 
+/**
+ * 拼「生活心跳」给 agent 的提示（不直接发群）。
+ *
+ * @param {{why:string, event:object}} cand
+ * @param {{cfg?:object, now?:number, interests?:object, moodWords?:string[], prevEvent?:object}} [extra]
+ * @returns {string}
+ */
+export function buildHeartbeatPrompt(cand, extra = {}) {
+  const ev = cand?.event || {};
+  const place = ev.place ? '在' + ev.place : '';
+  const what = (ev.detail || '').trim() || (ACTIVITY_LABELS[ev.activity] || ev.activity || '忙自己的事');
+  const who = Array.isArray(ev.people) && ev.people.length ? '，和' + ev.people.join('、') + '一起' : '';
+  const lines = [];
+  lines.push('【生活心跳】' + (cand?.why === 'just-finished' ? '你刚做完一件事：' : '你正在做的事：') + what + (place ? '（' + place + who + '）' : (who ? '（' + who.replace('，', '') + '）' : '')));
+  if (extra.moodWords && extra.moodWords.length) lines.push('你此刻的状态：' + extra.moodWords.join('、') + '。');
+  if (extra.interests && Array.isArray(extra.interests.likes) && extra.interests.likes.length) {
+    lines.push('最近你感兴趣的事：' + extra.interests.likes.slice(0, 8).join('、') + '（只是你最近在想的事，不一定非要说）。');
+  }
+  lines.push('你现在想打开手机，看看群里有没有人在说话。');
+  lines.push('如果群里有合适的话题，就用你自己的语气自然地说一句，像真人忙里偷闲看一眼手机；');
+  lines.push('说话要像你：轻一点、带点玩笑，但不要刻意卖萌，不要提「生活计划/生活流」这些词。');
+  lines.push('如果觉得现在没什么好说的，就只回复 [[NOREPLY]]，不用勉强。');
+  return lines.join(String.fromCharCode(10));
+}
+
 /** 群最近一条消息的时间（毫秒）；没有返回 0。 */
 export function lastMessageAt(deps, gid, now = Date.now(), tz) {
   try {
@@ -95,7 +120,7 @@ export function lastMessageAt(deps, gid, now = Date.now(), tz) {
  */
 export async function checkHeartbeat({
   base, deps, dataRoot, cfg, now = Date.now(), plan, state,
-  manual = false, force = false, ignoreSleepWindow = false, groupId = '',
+  manual = false, force = false, ignoreSleepWindow = false, groupId = '', context = null,
 } = {}) {
   const tz = cfg?.timezone;
   const date = dayKey(now, tz);
@@ -170,15 +195,7 @@ export async function checkHeartbeat({
   }
 
   // 构造给 agent 的提示（不直接发群）
-  const ev = cand.event;
-  const place = ev.place ? '在' + ev.place : '';
-  const what = (ev.detail || '').trim() || (ACTIVITY_LABELS[ev.activity] || ev.activity || '忙自己的事');
-  const prompt = [
-    '【生活心跳】' + (cand.why === 'just-finished' ? '你刚做完一件事：' : '你正在做的事：') + what + (place ? '（' + place + '）' : ''),
-    '你现在想打开手机，看看群里有没有人在说话。',
-    '如果群里有合适的话题，就用你的语气自然地说一句（像真人忙里偷闲看一眼手机，不要解释自己在做什么事，不要提「生活计划/生活流」这些词）；',
-    '如果觉得现在没什么好说的，就只回复 [[NOREPLY]]，不用勉强。',
-  ].join('\n');
+  const prompt = buildHeartbeatPrompt(cand, { cfg, deps, now, ...(context && typeof context === 'object' ? context : {}) });
 
   let sent = 0;
   let failReason = '';
@@ -218,4 +235,4 @@ export async function checkHeartbeat({
   };
 }
 
-export default { inQuietHours, bubbleCandidate, lastMessageAt, checkHeartbeat };
+export default { inQuietHours, bubbleCandidate, lastMessageAt, buildHeartbeatPrompt, checkHeartbeat };

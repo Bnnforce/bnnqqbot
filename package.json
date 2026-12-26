@@ -1,6 +1,6 @@
 {
   "name": "dsh-bnnqqbot",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -9,12 +9,13 @@
       "import": "./lib/index.js"
     },
     "./client": {
-      "default": "./lib/client.js"
+      "default": "./lib/client.min.js"
     },
     "./package.json": "./package.json",
     "./preset": {
       "default": "./lib/preset.js"
-    }
+    },
+    "./icon": "./icon.png"
   },
   "description": "bnnqqbot — 以官方 dsh-qqbot 为地基的 QQ 机器人框架（模块化 + 记忆 + 玩法 + 面板）",
   "license": "MIT",
@@ -65,7 +66,13 @@
     "USAGE-RESTRICTIONS.md",
     "!**/*.map",
     "views",
-    "cordis.preset-qqbot.yml"
+    "cordis.preset-qqbot.yml",
+    "icon.png",
+    "icon.svg",
+    "logo-light.png",
+    "logo-dark.png",
+    "logo-light.svg",
+    "logo-dark.svg"
   ],
   "scripts": {
     "check": "node scripts/check.mjs",
@@ -101,7 +108,12 @@
     "client-render": "node scripts/client-render-check.mjs",
     "tmp-clean": "node scripts/tmp-clean.mjs",
     "headless-compat": "node scripts/headless-compat.mjs",
-    "hot-reload-audit": "node scripts/hot-reload-audit.mjs"
+    "hot-reload-audit": "node scripts/hot-reload-audit.mjs",
+    "build": "node scripts/build-client.mjs",
+    "build:check": "node scripts/build-client.mjs --check",
+    "build:bench": "node scripts/build-client.mjs --bench",
+    "arch-stats": "node scripts/arch-stats.mjs",
+    "arch-check": "node scripts/arch-stats.mjs --check"
   },
   "repository": {
     "type": "git",
@@ -244,5 +256,8 @@
         }
       ]
     }
+  },
+  "devDependencies": {
+    "esbuild-wasm": "0.28.2"
   }
 }

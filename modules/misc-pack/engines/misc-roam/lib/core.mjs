@@ -28,6 +28,28 @@ const SHORT_LINK = /b23\.tv\//i;
 const TITLE_BLACKLIST = /营销号|搬运|合集|盘点|排行榜|top\s*\d+|震惊|必看|推荐算法/i;
 
 /**
+ * 擦边/软色情/低质引流黑名单（硬过滤：标题或简介命中就不看）。
+ *
+ * 为什么单独一条：B站搜索会返回擦边、福利、热舞、颜值区之类的视频，
+ * 哪怕提示词约束了，模型也可能误选 —— 所以看视频这一层再兜一道。
+ */
+const CONTENT_BLACKLIST = /擦边|软色情|福利姬|深夜福利|擦边舞|热舞|走光|诱惑|钓系|颜值区|福利视频|性感写真|写真集|情趣|睡衣诱惑|黑丝|白丝|丝袜|萝莉控|裸聊|裸舞|脱衣|色情|成人视频|18禁|r18|约炮|援交|大尺度|偷拍|出轨|车震|按摩棒|跳蛋|自慰|a片|毛片/i;
+
+/**
+ * 搜索词是否安全（不含擦边/引流词，不空）。
+ *
+ * @param {string} topic
+ * @returns {boolean}
+ */
+export function isSafeTopic(topic) {
+  const t = String(topic || '').trim();
+  if (!t) return false;
+  if (CONTENT_BLACKLIST.test(t)) return false;
+  if (TITLE_BLACKLIST.test(t) && !/动画|科普|音乐|教程|手书|剧情/.test(t)) return false;
+  return true;
+}
+
+/**
  * 从任意文本里提取 B站 视频号。
  *
  * 支持 4 种写法：
@@ -110,6 +132,18 @@ export function isWorthWatching(meta, cfg) {
 
   const title = String(m.title ?? '');
   if (title && TITLE_BLACKLIST.test(title)) return { ok: false, reason: 'low-quality' };
+  const desc = String(m.desc ?? '').slice(0, 120);
+  if (title && CONTENT_BLACKLIST.test(title)) return { ok: false, reason: 'inappropriate' };
+  if (desc && CONTENT_BLACKLIST.test(desc)) return { ok: false, reason: 'inappropriate' };
+  // 配置里可由主人追加屏蔽词（roam-config.json 的 blockedWords）
+  const extra = Array.isArray(c?.blockedWords) ? c.blockedWords : [];
+  if (extra.length) {
+    const hay = title + ' ' + desc;
+    for (const w of extra) {
+      const word = String(w || '').trim();
+      if (word && hay.includes(word)) return { ok: false, reason: 'inappropriate' };
+    }
+  }
 
   return { ok: true, reason: 'ok' };
 }
@@ -142,6 +176,41 @@ export function dateKeyOf(ms, timezone) {
   } catch {
     return '1970-01-01';
   }
+}
+
+/**
+ * 过滤搜索结果：把擦边/低质/时长不对/明显无关的条目剔掉（纯函数，供提示词与测试使用）。
+ *
+ * @param {Array<object>} items bilibili_search 的结果条目
+ * @param {object} cfg
+ * @returns {{kept:Array<object>, dropped:Array<{title:string, reason:string}>}}
+ */
+export function screenSearchItems(items, cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  const kept = [];
+  const dropped = [];
+  const topic = String(c.topic || '');
+  for (const item of (Array.isArray(items) ? items : [])) {
+    if (!item || typeof item !== 'object') continue;
+    const title = String(item.title || '');
+    const desc = String(item.description || item.desc || '').slice(0, 120);
+    // 时长字符串 'mm:ss' 或 'h:mm:ss' → 秒
+    let dur = Number(item.duration);
+    if (!Number.isFinite(dur) && typeof item.duration === 'string') {
+      const parts = item.duration.split(':').map((x) => Number(x));
+      if (parts.length === 2 && parts.every(Number.isFinite)) dur = parts[0] * 60 + parts[1];
+      if (parts.length === 3 && parts.every(Number.isFinite)) dur = parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    const m = { title, desc, duration: dur, author: String(item.author || '') };
+    const worth = isWorthWatching(m, c);
+    if (!worth.ok) { dropped.push({ title, reason: worth.reason }); continue; }
+    if (topic && title && !title.includes(topic.split(/\s+/)[0]) && !desc.includes(topic.split(/\s+/)[0])) {
+      dropped.push({ title, reason: 'off-topic' });
+      continue;
+    }
+    kept.push(item);
+  }
+  return { kept, dropped };
 }
 
 /**
@@ -313,7 +382,7 @@ export function boundText(text, maxChars) {
 export default {
   parseBvid,
   toApiParam,
-  isWorthWatching,
+  isWorthWatching, isSafeTopic, screenSearchItems, CONTENT_BLACKLIST,
   hourOf,
   dateKeyOf,
   inSleepWindow,

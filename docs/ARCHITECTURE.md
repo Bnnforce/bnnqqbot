@@ -34,13 +34,13 @@ gateway（收消息）→ base（基础设施）→ modules（能力）
 
 | 目录 | 能力 |
 |---|---|
-`base/kinds/` | 数据种类（唯一读写入口）：memory / people / slang / birthday / relations / life / diary / chronicle / roam / mood / taste / events / members / history / points |
+`base/kinds/` | 数据种类（17 个，唯一读写入口）：memory / people / slang / birthday / relations / life / diary / chronicle / roam / mood / taste / events / members / members-cache / history / points / knowledge |
 `base/scenario/` | 场景系统（她在哪、身边有谁），纯函数可复现 |
 `base/overlay/` | 人格卡压缩（22KB → 1.2KB 身份提醒） |
 `base/llm.js` | **统一 LLM 入口**（`callText` / `resolveRoute`） |
 `base/policy.js` | **权限判定**（`isOwner` / `self` / `system`） |
 `base/scheduler.js` | 定时任务（`add` / `runNow` / `list`） |
-`base/tools/` | 17 个基础工具（另 49 个由模块提供，共 66 个） |
+`base/tools/` | 17 个基础工具（另 52 个由模块提供，共 69 个） |
 `base/life-sim/` | **生活模拟引擎**：素材→生活设定→每日计划→生活流→注入→心跳→情绪/八维 |
 `base/pipeline/` | 内置管道：存档、台账、群史、日记、生活流 |
 `prompt/` | 系统提示词装配（规则 / 人格 / 工具指引 / 背景） |
@@ -152,7 +152,7 @@ export default {
 
 ## 六、自检体系
 
-`node scripts/check.mjs` —— **150+ 项（当前 198 个断言块）**，全部是行为断言不是字符串存在性检查。
+`node scripts/check.mjs` —— **当前 229 项**（数字以运行输出为准），全部是行为断言不是字符串存在性检查。
 
 重点几项：
 
@@ -215,7 +215,7 @@ export default {
 ## 九、给合作开发的建议
 
 1. **先读第七节** —— 五类坑都是真实踩过的
-2. **改代码后跑 `node scripts/check.mjs`** —— 198 块，几分钟出结果；细节见 [开发指南](./开发指南.md)
+2. **改代码后跑 `node scripts/check.mjs`** —— 229 块，几分钟出结果；细节见 [开发指南](./开发指南.md)
 3. **改完 `node scripts/dev-sync.mjs` 再重启** —— 插件 JS 不热重载
 4. **新增能力优先做成 module** —— 不要往 base 里塞业务逻辑
 5. **base 加字段要同时加 `base-paths` 白名单** —— 否则模块引用会静默失败

@@ -24,13 +24,13 @@ cd <工作区>/repos/dsh-qqbot-bnn
 
 ## 开发流程
 
-1. **改代码**：源码在 `lib/`、`modules/`；面板是单文件 bundle `lib/client.js`（直接改，不要引入新构建链）。
+1. **改代码**：服务端源码在 `lib/`、`modules/`；面板源码在 `src/client/`（含 `styles/*.css`），改完跑 `npm run build` 生成 `lib/client.js` 与运行时入口 `lib/client.min.js`（不要直接改构建产物）。
 2. **同步到本机安装目录**：`node scripts/dev-sync.mjs`（`--watch` 持续同步，`--status` 看状态）。
    宿主不热重载插件，同步后**重启 DSH** 才生效；模块改动同时会同步到 `Bot/modules`。
 3. **跑自检**（提交前必须全绿）：
 
 ```bash
-node scripts/check.mjs          # 150+ 项 / 186 个断言块：皮肤/链路/门禁/文档/安全/性能/发布物
+node scripts/check.mjs          # 228 项：皮肤/链路/门禁/文档/安全/性能/发布物
 node scripts/e2e-check.mjs      # 端到端链路
 node scripts/card-check.mjs     # 卡片链路
 node scripts/quality-report.mjs # 全部质量套件一次跑完（18 套件）

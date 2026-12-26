@@ -49,7 +49,7 @@ check('概览端点', st && typeof st.dataRoot === 'string', st ? st.dataRoot : 
 const ds = await call('数据汇总', M.dataSummary);
 check('数据汇总端点', Boolean(ds && Array.isArray(ds.items) && ds.items.length > 0), 'kinds=' + (ds && ds.items ? ds.items.length : '?'));
 const ml = await call('模块清单', M.modulesList);
-check('模块清单端点', Boolean(ml && Array.isArray(ml.items) && ml.items.length === 6), 'modules=' + (ml && ml.items ? ml.items.length : '?'));
+check('模块清单端点（只返回自装模块）', Boolean(ml && Array.isArray(ml.items) && ml.items.every((m) => m.builtin !== true)), 'modules=' + (ml && ml.items ? ml.items.length : '?'));
 const po = await call('路径清单', M.pathsOverview);
 check('路径清单端点', Boolean(po && Array.isArray(po.rows) && po.rows.length > 10), 'rows=' + (po && po.rows ? po.rows.length : '?'));
 const missing = (po && po.rows || []).filter((r) => !r.isDir && r.displayOnly !== true).map((r) => r.id);

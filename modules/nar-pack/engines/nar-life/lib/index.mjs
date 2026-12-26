@@ -13,13 +13,14 @@
  * @module dsh-bnnqqbot/life-sim
  */
 import { join } from 'node:path';
-import { dayKey } from './util.mjs';
-import { readConfig, readMaterials, readSettings, lifeRoot, pickSceneName, ACTIVITY_LABELS } from './materials.mjs';
+import { dayKey, shParts } from './util.mjs';
+import { readConfig, readMaterials, readSettings, lifeRoot, pickSceneName, ACTIVITY_LABELS, readInterests } from './materials.mjs';
+import { appendLifeRow } from './caps.mjs';
 import { readPlan, writePlan, readState, writeState, prunePlans, plansDir, stateFile } from './store.mjs';
 import { ensureSettings, ensurePlan, materialPlan, validatePlan, buildPlanPrompt, buildSettingsPrompt } from './plan.mjs';
 import { tick, todayLife, currentBlockOf, prevBlockOf, eventOfBlock, knownGroups } from './tick.mjs';
 import { turnText, detailText, lifeSnapshot } from './inject.mjs';
-import { checkHeartbeat, inQuietHours, bubbleCandidate, lastMessageAt } from './heartbeat.mjs';
+import { checkHeartbeat, inQuietHours, bubbleCandidate, lastMessageAt, buildHeartbeatPrompt } from './heartbeat.mjs';
 import { applyLifeMood, writeDayDims, dimsOf, currentAxes, moodWords, DIM_KEYS } from './mood.mjs';
 
 /** 构造门面（base 注入 deps/base 引用）。 */
@@ -130,6 +131,86 @@ export function createLifeSim({ deps, base }) {
     }
   }
 
+  /** 兴趣清单（B站/心跳/计划共用；缺失返回空，不编造）。 */
+  function interestsOf() {
+    try {
+      return readInterests(botRoot());
+    } catch {
+      return { found: false, likes: [], avoid: [], groups: [], raw: '' };
+    }
+  }
+
+  /**
+   * 此刻的生活上下文（基础设施：B站逛、心跳等主动能力共用）。
+   *
+   * @param {{now?:number, groupId?:string}} p
+   * @returns {{hasPlan:boolean, date:string, now:object|null, prev:object|null, next:object|null, moodWords:string[], interests:object}}
+   */
+  function nowContext({ now = Date.now() } = {}) {
+    try {
+      const cfg = cfgOf();
+      const snap = lifeSnapshot({ dataRoot: dataRoot(), cfg, now });
+      let words = [];
+      try { words = moodWords(currentAxes(deps).axes); } catch { words = []; }
+      return {
+        hasPlan: snap.hasPlan === true,
+        date: snap.date || dayKey(now, cfg.timezone),
+        now: snap.now || null,
+        prev: snap.prev || null,
+        next: snap.next || null,
+        moodWords: words,
+        interests: interestsOf(),
+      };
+    } catch {
+      return { hasPlan: false, date: '', now: null, prev: null, next: null, moodWords: [], interests: { found: false, likes: [], avoid: [], groups: [] } };
+    }
+  }
+
+  /**
+   * 记一次「她自己的活动」（不是计划里的块，但也要进生活流与最近事件）。
+   *
+   * 例如刷 B站 看完一个视频：写一条 activity='roam' 的生活流，
+   * 同时清空 lastTick 之外的最近事件记录只追加 recent；不覆盖计划块的去重键。
+   *
+   * @param {{gid?:string, activity:string, detail:string, place?:string, tags?:string[], now?:number, key?:string}} p
+   * @returns {{ok:boolean, groups:number}}
+   */
+  function recordActivity({ gid = '', activity = 'roam', detail = '', place = '', tags = [], now = Date.now(), key = '' } = {}) {
+    try {
+      const cfg = cfgOf();
+      const dr = dataRoot();
+      const text = String(detail || '').trim().slice(0, 100);
+      if (!text) return { ok: false, groups: 0 };
+      const date = dayKey(now, cfg.timezone);
+      const time = shParts(now, cfg.timezone);
+      const groups = gid ? [String(gid)] : knownGroups(base);
+      let wrote = 0;
+      // 先读 state，用已知群 + 已写过的群一起落生活流（未指定 gid 时尽量不漏群）
+      const st = readState(dr);
+      for (const g of groups) {
+        try {
+          const w = appendLifeRow(deps, g, { at: now, hour: time.hour, activity, detail: text, dayKey: date });
+          if (w && w.ok) wrote += 1;
+        } catch { /* 单群失败不影响其它群 */ }
+      }
+      const recent = Array.isArray(st.recent) ? st.recent.slice() : [];
+      const evKey = String(key || (date + '|' + activity + '|' + now));
+      if (!recent.some((x) => x && x.key === evKey)) {
+        recent.unshift({
+          key: evKey, date, blockId: '', start: String(time.hour).padStart(2, '0') + ':' + String(time.minute).padStart(2, '0'), end: '',
+          activity: String(activity || 'roam'), detail: text,
+          place: String(place || ''), people: [], tags: Array.isArray(tags) ? tags.slice(0, 4) : [],
+          busy: 0.2, bubble: false, source: 'activity', at: now,
+        });
+      }
+      st.recent = recent.slice(0, 12);
+      writeState(dr, st);
+      return { ok: true, groups: wrote };
+    } catch {
+      return { ok: false, groups: 0 };
+    }
+  }
+
   /** 生活设定（只读）。 */
   function settingsOf() {
     try {
@@ -174,12 +255,14 @@ export function createLifeSim({ deps, base }) {
   return {
     runTick, turnText: turnTextOf, detailText: detailOf, todayLife: todayOf,
     plan: planOf, heartbeat, settings: settingsOf, regenerate,
+    interests: interestsOf, nowContext, recordActivity,
     // 供测试与高级调用
     _internals: {
       cfgOf, materials, readPlan, readState, writeState, writePlan,
-      tick, checkHeartbeat, bubbleCandidate, inQuietHours, lastMessageAt,
+      tick, checkHeartbeat, bubbleCandidate, inQuietHours, lastMessageAt, buildHeartbeatPrompt,
       ensureSettings, ensurePlan, materialPlan, validatePlan, buildPlanPrompt, buildSettingsPrompt,
       applyLifeMood, writeDayDims, dimsOf, currentAxes, moodWords, DIM_KEYS,
+      interestsOf, nowContext, recordActivity,
       todayLife, currentBlockOf, prevBlockOf, eventOfBlock, knownGroups, plansDir, stateFile,
     },
   };

@@ -82,6 +82,14 @@ export function buildSettingsPrompt(materials) {
   }
   if (materials.personaText) lines.push('【角色摘要】\n' + clip(materials.personaText, 1200));
   if (materials.tasteText) lines.push('【人生清单（节选）】\n' + clip(materials.tasteText, 600));
+  if (materials.interests && materials.interests.found) {
+    const it = materials.interests;
+    if (it.groups && it.groups.length) {
+      const gs = it.groups.map((g) => g.name + '：' + g.likes.slice(0, 5).join('、'));
+      lines.push('【兴趣与想做的事（可写进最近日常，不要逐条照抄）】\n' + clip(gs.join('\n'), 700));
+    }
+    if (it.avoid && it.avoid.length) lines.push('【她不喜欢/会避开的东西】' + it.avoid.slice(0, 16).join('、'));
+  }
   const samples = [];
   for (const [slot, arr] of Object.entries(materials.events || {})) {
     for (const e of (arr || []).slice(0, 2)) samples.push('[' + slot + '] ' + e.text);
@@ -236,7 +244,8 @@ export function buildPlanPrompt(materials, { date, weekday, nowMinutes }) {
   lines.push('- blocks 3–6 个，按时间顺序、不重叠，覆盖从起床到入睡之间的主要时段；每段 30–180 分钟；时间用 24 小时制 HH:MM。');
   lines.push('- 每个 block：{"start":"HH:MM","end":"HH:MM","activity":"...","detail":"...","place":"...","people":["..."],"tags":["..."],"busy":0.0,"bubble":true/false}');
   lines.push('- activity 只能从这些里选：' + ACTIVITY_KINDS.join('、'));
-  lines.push('- detail：一句具体、自然、有生活感的话（≤60 字），写她实际做了什么/看到什么，不要写「进行中」这种空话。');
+  lines.push('- detail：一句具体、自然、有生活感的话（≤60 字），写她实际做了什么/看到什么，不要写「进行中」这种空话；用贴近她人格的语气，别像客服或日程表。');
+  lines.push('- 她刷 B站的时候 activity 用 roam，detail 写她看了什么、有什么感受（这类块可以 bubble=true）。');
   lines.push('- place：只能从给出的场所里选（或留空）。people：只能从场景人物里选（或空数组）。');
   lines.push('- tags 只能从这些里选：' + TAG_KINDS.join('、') + '（可多个，也可空）。');
   lines.push('- busy：0 到 1，忙碌程度（吃饭/发呆 0.2，忙正事 0.8）。');
@@ -261,6 +270,9 @@ export function buildPlanPrompt(materials, { date, weekday, nowMinutes }) {
   }
   if (materials.personaText) lines.push('【角色摘要】\n' + clip(materials.personaText, 1000));
   if (materials.tasteText) lines.push('【人生清单（节选）】\n' + clip(materials.tasteText, 500));
+  if (materials.interests && materials.interests.found && materials.interests.likes.length) {
+    lines.push('【她自己的兴趣（安排活动时可参考，不要生硬塞进日程）】\n' + clip(materials.interests.likes.slice(0, 24).join('、'), 600));
+  }
   const ev = [];
   for (const [slot, arr] of Object.entries(materials.events || {})) {
     for (const e of (arr || []).slice(0, 4)) ev.push('[' + slot + '/' + e.tags.join(',') + '] ' + e.text);

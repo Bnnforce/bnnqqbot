@@ -3,11 +3,12 @@
  * 版本号单一来源同步
  *
  * 唯一的版本来源是 package.json 的 version。三处需要保持一致：
- *   · lib/client.js  的 PLUGIN_VERSION（面板显示）
+ *   · src/client/plugin-version.js 的 PLUGIN_VERSION（源码）
+ *   · lib/client.js 的 PLUGIN_VERSION（构建产物，由 npm run build 生成）
  *   · lib/index.js   的 export const version（插件元数据）
  *   · package.json   （唯一来源）
  *
- * 官方做法是构建期内联常量，这里没有构建器，用脚本代替。
+ * 客户端从 src/client 分片构建；版本脚本同时更新源码并重建产物。
  *
  *   node scripts/version.mjs          写入
  *   node scripts/version.mjs --check  只校验，不一致时退出码 1
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE = resolve(ROOT, 'package.json');
+const CLIENT_SOURCE = resolve(ROOT, 'src/client/plugin-version.js');
 const CLIENT = resolve(ROOT, 'lib/client.js');
 const INDEX = resolve(ROOT, 'lib/index.js');
 
@@ -43,11 +45,17 @@ function readCurrent(file, pattern, label) {
   return { src, current: m[2] };
 }
 
-const client = readCurrent(CLIENT, CLIENT_PATTERN, 'lib/client.js');
+const client = readCurrent(CLIENT_SOURCE, CLIENT_PATTERN, 'src/client/plugin-version.js');
 const index = readCurrent(INDEX, INDEX_PATTERN, 'lib/index.js');
 
 const drift = [];
-if (client.current !== version) drift.push('lib/client.js=' + client.current);
+if (client.current !== version) drift.push('src/client/plugin-version.js=' + client.current);
+try {
+  const built = readFileSync(CLIENT, 'utf8');
+  const bm = CLIENT_PATTERN.exec(built);
+  if (bm === null) drift.push('lib/client.js 缺 PLUGIN_VERSION');
+  else if (bm[2] !== version) drift.push('lib/client.js=' + bm[2]);
+} catch { drift.push('lib/client.js 不存在（先 npm run build）'); }
 if (index.current !== version) drift.push('lib/index.js=' + index.current);
 
 if (drift.length === 0) {
@@ -62,8 +70,14 @@ if (check) {
 }
 
 if (client.current !== version) {
-  writeFileSync(CLIENT, client.src.replace(CLIENT_PATTERN, '$1' + version + '$3'), 'utf8');
-  console.log('version: 已同步 lib/client.js → ' + version);
+  writeFileSync(CLIENT_SOURCE, client.src.replace(CLIENT_PATTERN, '$1' + version + '$3'), 'utf8');
+  console.log('version: 已同步 src/client/plugin-version.js → ' + version);
+}
+if (client.current !== version || drift.some((d) => d.startsWith('lib/client.js'))) {
+  const { spawnSync } = await import('node:child_process');
+  const nodeBin = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+  const r = spawnSync(nodeBin, [resolve(ROOT, 'scripts/build-client.mjs')], { cwd: ROOT, stdio: 'inherit' });
+  if (r.status !== 0) process.exit(r.status || 1);
 }
 if (index.current !== version) {
   writeFileSync(INDEX, index.src.replace(INDEX_PATTERN, '$1' + version + '$3'), 'utf8');

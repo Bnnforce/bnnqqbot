@@ -23,7 +23,7 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const PKG_NAME = pkg.name;
 
 /** 同步的顶层条目 */
-const ENTRIES = ['lib', 'modules', 'cordis.patch.yml', 'cordis.preset-qqbot.yml', 'cordis.yml', 'package.json', 'README.md', 'LICENSE'];
+const ENTRIES = ['lib', 'modules', 'cordis.patch.yml', 'cordis.preset-qqbot.yml', 'cordis.yml', 'package.json', 'README.md', 'LICENSE', 'icon.png', 'icon.svg', 'logo-light.png', 'logo-dark.png', 'logo-light.svg', 'logo-dark.svg'];
 /** 不同步的目录名 */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'archive']);
 

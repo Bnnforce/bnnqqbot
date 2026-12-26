@@ -247,7 +247,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   const problems = [];
   if (pkg.main !== './lib/index.js') problems.push('main 应为 ./lib/index.js');
   if (pkg.exports?.['.']?.import !== './lib/index.js') problems.push('exports["."].import 缺失');
-  if (pkg.exports?.['./client']?.default !== './lib/client.js') problems.push('exports["./client"].default 缺失');
+  if (pkg.exports?.['./client']?.default !== './lib/client.min.js') problems.push('exports["./client"].default 应为 ./lib/client.min.js（压缩运行时入口）');
   if (pkg.dsh?.client?.platform !== 'web') problems.push('dsh.client.platform 应为 web');
   const bp = pkg.dsh?.bundle?.patch;
   const bpOk = bp === './cordis.patch.yml' || (Array.isArray(bp) && bp.includes('./cordis.patch.yml'));
@@ -1910,10 +1910,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/tabButton\("memory"/.test(src)) problems31.push('缺记忆 Tab');
     } else {
       // 单页 / 导航形态：必须含总览和记忆分区（三区结构里总览=overview 区 / status「运行状态」子页）
-      const hasOverviewDef = /"overview", "(总览|概览)"/.test(src) || /"status", "机器人详情"/.test(src) || /"status", "运行状态"/.test(src);
+      const hasOverviewDef = /"home", "主页"/.test(src) || /"overview", "(总览|概览)"/.test(src) || /"status", "机器人详情"/.test(src) || /"status", "运行状态"/.test(src);
       if (!hasOverviewDef) problems31.push('缺总览分区');
       // 方案 B：5 个一级域必须齐全（概览 / 接入 / 对话 / 内容 / 系统）
-      for (const [id, label] of [['connect', '接入'], ['dialog', '对话'], ['content', '内容'], ['system', '系统']]) {
+      for (const [id, label] of [['connect', '连接'], ['modules', '模块'], ['settings', '设置']]) {
         if (!new RegExp('\\["' + id + '", "' + label + '",').test(src)) problems31.push('缺一级域：' + label);
       }
       if (!/className: "bpx-rail"/.test(src) || !/className: "bpx-bottom"/.test(src)) problems31.push('缺桌面侧栏或手机底栏');
@@ -5162,8 +5162,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       const seg = taskSeg.slice(taskSeg.indexOf("id: 'life-heartbeat'"));
       if (!/lifeSim\.runTick/.test(seg.slice(0, 1200))) problems90.push('life-heartbeat 没先推进生活（30 分钟短块会整段漏掉）');
     }
-    if (!/version: '2\.0\.1'/.test(modSrc)) problems90.push('模块版本不是 2.0.1');
-    if (!/version=2\.0\.1/.test(prop)) problems90.push('module.prop 版本不是 2.0.1');
+    if (!/version: '2\.0\.2'/.test(modSrc)) problems90.push('模块版本不是 2.0.2');
+    if (!/version=2\.0\.2/.test(prop)) problems90.push('module.prop 版本不是 2.0.2');
     if (!/id=nar-life/.test(prop)) problems90.push('module.prop id 不是 nar-life');
 
     // ② 旧件已归档、不再加载
@@ -5179,7 +5179,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const fx = await makeLifeFixture('merge');
     try {
       if (!fx.base.lifeSim || typeof fx.base.lifeSim.runTick !== 'function') problems90.push('base.lifeSim 没暴露');
-      for (const fn of ['turnText', 'detailText', 'todayLife', 'heartbeat', 'plan', 'settings', 'regenerate']) {
+      for (const fn of ['turnText', 'detailText', 'todayLife', 'heartbeat', 'plan', 'settings', 'regenerate', 'interests', 'nowContext', 'recordActivity']) {
         if (typeof fx.base.lifeSim[fn] !== 'function') problems90.push('base.lifeSim.' + fn + ' 缺失');
       }
       if (fx.base.life !== undefined) problems90.push('旧 base.life 还在暴露');
@@ -5863,20 +5863,18 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cfgSrc = readFileSync(j(ROOT, 'lib/config.js'), 'utf8');
 
     // ① 配置页必须有内部分类导航（6 组）
-    for (const label of ['权限与访问', '对话与回复', '模型与提示词', '媒体与文件', '平台与接入', '数据与存储', '系统与维护']) {
+    for (const label of ['权限与访问', '对话与回复', '会话与运行', '模型与提示词', '媒体与文件', '平台与接入', '数据与存储', '知识记忆', '日志与诊断', '系统与维护']) {
       if (!cliSrc.includes(label)) problems116.push('配置分类缺「' + label + '」');
     }
-    // 全局保存栏 hooks 必须在 `if (draft === null) return` 之前（否则 hook 顺序违规 → 白屏）
-    const hookAt = cliSrc.indexOf('const formRef = react.useRef(null);');
-    const earlyAt = cliSrc.indexOf('if (draft === null) return (0, react.createElement)');
-    if (hookAt < 0 || earlyAt <= 0 || hookAt > earlyAt) problems116.push('保存栏 hooks 放在 early return 之后（hook 顺序违规会白屏）');
+    // 配置中心：组件必须存在且由 schema 驱动（旧 ConfigPanel/BnnCommonConfig 已删除）
+    if (/function ConfigPanel|function BnnCommonConfig/.test(cliSrc)) problems116.push('已删除的旧配置组件又回来了');
     // 面板渲染顺序：section/tab 必须先声明，再用于 useBnnSnapshot（否则 TDZ 白屏）
     const declAt = cliSrc.indexOf('const [section, setSection] = react.useState');
     const useAt = cliSrc.indexOf('useBnnSnapshot(section ===');
     if (declAt < 0 || useAt < 0 || useAt < declAt) problems116.push('useBnnSnapshot 在 section 声明之前调用（TDZ 会白屏）');
     if (!/imqb-cfg-actionbar/.test(cliSrc)) problems116.push('配置保存栏不是固定吸顶栏');
     if (!/CONFIG_CATEGORY_IDS/.test(cliSrc)) problems116.push('配置分类没有子页签接线');
-    if (!/BnnCommonConfig/.test(cliSrc) || !/CONFIG_CATEGORIES\.map/.test(cliSrc)) problems116.push('公共配置页没按 6 组分类渲染');
+    if (!/function BnnSettingsIndex/.test(cliSrc) || !/CONFIG_CATEGORIES\.map/.test(cliSrc)) problems116.push('公共配置页没按分组渲染');
 
     // ② schema 键全部可编辑（凭据与access/ownerIds 走专门入口）
     const keys = [...cfgSrc.matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].map((m) => m[1]);
@@ -5935,7 +5933,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (missingUi116.length > 0) problems116.push('面板表单缺配置键（EDITABLE_KEYS 未收）：' + missingUi116.join(','));
       // 一平台一页：必须存在平台页组件与公共配置页组件，且平台字段在平台页里可编辑
       if (!/function BnnPlatformSection\(/.test(cliSrc)) problems116.push('缺平台页组件 BnnPlatformSection');
-      if (!/function BnnCommonConfig\(/.test(cliSrc)) problems116.push('缺公共配置页组件 BnnCommonConfig');
+      if (!/function BnnSettingsIndex\(/.test(cliSrc)) problems116.push('缺配置中心组件 BnnSettingsIndex');
       for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) {
         if (!cliSrc.includes('"' + pid + '"')) problems116.push('平台页没覆盖 ' + pid);
       }
@@ -5965,7 +5963,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
 
     // ② 首次自动弹 + 记住看过 + 可重看
     if (!/const GUIDE_STORAGE_KEY = "bnnqqbot\.guide\.v1"/.test(cliSrc)) problems117.push('指引没有独立的存储键');
-    if (!/react\.useState\(\(\) => !guideSeen\(\)\)/.test(cliSrc)) problems117.push('首次进入不会自动弹指引');
+    if (/react\.useState\(\(\) => !guideSeen\(\)\)/.test(cliSrc)) problems117.push('指引仍会自动弹出遮挡面板');
     if (!/markGuideSeen\(\)/.test(cliSrc)) problems117.push('看完没有记住（会每次弹）');
     if (!/className: "imqb-guideLink/.test(cliSrc)) problems117.push('没有「使用引导」重看入口');
     // 只存是否看过，不写任何业务数据
@@ -5978,7 +5976,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ④ 样式齐全（client-classes 也会查，这里只确认指引有自己的卡片样式）
     if (!/\.imqb-guideOverlay\s*\{/.test(cliSrc) || !/\.imqb-guideCard\s*\{/.test(cliSrc)) problems117.push('指引缺少浮层/卡片样式');
 
-    if (problems117.length === 0) pass('onboarding', '首次自动弹 ' + stepCount + ' 步指引 + 可重看 + 未绑定提示与跳转');
+    if (problems117.length === 0) pass('onboarding', stepCount + ' 步指引 + 按需重看 + 未绑定提示与跳转');
     else fail('onboarding', problems117.slice(0, 3).join(' | '));
   } catch (error) {
     fail('onboarding', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
@@ -6257,7 +6255,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     // ④ 每个数据型面板要有空态/加载态（不能出现「空白一片」）
     for (const [kw, why] of [
       ['没有已注册的任务', '任务'],
-      ['还没有模块', '模块'],
+      ['还没有自装模块', '模块'],
       ['暂无记录', '日志'],
       ['暂无数据类别', '记忆'],
       ['这个目录下还没有 .md 文件', '人格'],
@@ -6849,10 +6847,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!new RegExp(kinds + ' 类数据 kind').test(rd142)) problems142.push('README 数据 kind 数应为 ' + kinds);
     if (!new RegExp(subtabCount + ' 个子页').test(rd142)) problems142.push('README 子页数应为 ' + subtabCount);
     if (!new RegExp(gates + ' 条代码门禁').test(rd142)) problems142.push('README 代码门禁数应为 ' + gates);
-    if (!/9 组/.test(rd142)) problems142.push('README 配置分组数应为 9');
+    if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/150\+ 项/.test(rd142)) problems142.push('README 自检数应写成 150+ 项');
+    if (!/229 项/.test(rd142)) problems142.push('README 自检数应写成 229 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -7722,6 +7720,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/页面地址/.test(cli161)) problems161.push('传输探针没有显示页面地址（远程/中转定位必需）');
     if (!/rpcTransportInfo/.test(rc161)) problems161.push('没有暴露 RPC 通道可用性（面板/自检无法确认传输通道）');
     if (!/rpc\.register-retry/.test(rc161) || !/withRetry/.test(rc161)) problems161.push('注册撞「已注册」时没有退避重试（HMR 重载会让面板永久 404）');
+    if (!/RPC_DISPOSE_KEY/.test(rc161) || !/previous\(\)/.test(rc161)) problems161.push('热重载没有主动释放旧 RPC 路由（会撞 duplicate prefix route 并刷重试日志）');
+    if (!/tries === 1 \|\| tries >= 8/.test(rc161)) problems161.push('RPC 注册重试日志没有限流（热重载会刷屏）');
     if (!/ctx\.get\?\.\('connection'\)/.test(rc161) && !/injectOnce/.test(rc161)) problems161.push('热重载后 inject 回调不触发时没有轮询兜底（路由会丢失）');
     if (/const connection = ctx\.get\?\.\('connection'\);/.test(rc161) && /setup\(connection, webServer\)/.test(rc161)) problems161.push('轮询用 ctx.get 取 connection 注册（拿不到 webServer 注入，channel 必失败）');
     if (!/tries >= 8/.test(rc161)) problems161.push('注册重试次数/时长不足以跨过 HMR 叠加');
@@ -8086,6 +8086,9 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (/name: '@deepseek-ai\/dsh-tool-subagent'/.test(y)) problems175.push('QQ 预设不该挂 subagent 工具');
       if (/name: '@deepseek-ai\/dsh-plan-mode'/.test(y)) problems175.push('QQ 预设不该挂 plan-mode');
       if (!y.includes('name: dsh-bnnqqbot/preset')) problems175.push('QQ 预设没有挂本包的 QQ 特化入口（dsh-bnnqqbot/preset）');
+      if (/dsh-skill-filesystem|dsh-tool-skill|dsh-tool-document/.test(y)) problems175.push('QQ 预设仍挂技能/Office 重型插件（省 token 目标）');
+      if (/maxBytes: 32768/.test(y) === false) problems175.push('agent-instructions 未限制到 32KB');
+      if (!/searchTimeoutMs: 20000/.test(y)) problems175.push('web_search 超时未收敛到 20s');
       // persona 前缀不能写死角色名（人格卡由插件注入，换人格时前缀要仍然成立）
       if (/You are (BnnBot|爱莉希雅)/.test(y)) problems175.push('预设 persona 前缀写死了角色名（会和人格卡冲突）');
       // QQ 预设不挂 bash/pwsh（群聊助手不需要终端），所以不再要求平台条件；
@@ -8144,8 +8147,8 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/existsCache\.delete/.test(dropBlock)) problems175.push('dropStaleRecord 没清 existsCache');
     const presetCmd175 = readFileSync(join(ROOT, 'lib/commands/preset.js'), 'utf8');
     if (!/config\.preset/.test(presetCmd175)) problems175.push('/preset 命令没有说明默认 preset 在哪改（config.preset）');
-    const cli175 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
-    if (!/内置 qqbot 预设/.test(cli175)) problems175.push('面板 preset 字段没有说明内置 qqbot 预设');
+    const labels175 = readFileSync(join(ROOT, 'lib/config-labels.js'), 'utf8');
+    if (!/内置 QQ 机器人预设|内置 qqbot 预设/.test(labels175)) problems175.push('配置说明没有写内置 qqbot 预设');
     if (problems175.length === 0) pass('qqbot-preset', '内置 qqbot 预设（persona/QQ 工具/无终端文件计划子代理插件管理）+ preset 插件行为（restrict 已知名/QQ 段）+ ' + rowNames.length + ' 个插件行包名可解析；bundle patch + files 已带，config.preset 默认 qqbot');
     else fail('qqbot-preset', problems175.slice(0, 3).join(' | '));
   } catch (error) {
@@ -9999,7 +10002,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const cliSrc = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
     if (!/function BnnPlatformSection\(/.test(cliSrc)) problems199.push('client 缺平台页组件');
     if (!/function BnnPlatformHub\(/.test(cliSrc)) problems199.push('client 缺平台总览组件 BnnPlatformHub');
-    if (!/const DOMAINS = \[/.test(cliSrc)) problems199.push('client 缺 5 域定义 DOMAINS');
+    if (!/const DOMAINS = \[/.test(cliSrc)) problems199.push('client 缺 4 域定义 DOMAINS');
     if (!/bpx-rail/.test(cliSrc) || !/bpx-bottomBtn/.test(cliSrc)) problems199.push('client 缺桌面侧栏/手机底栏');
     if (!/PLATFORM_SUBTABS = \[/.test(cliSrc)) problems199.push('client 缺平台内三级页签（概览/配置/日志/诊断）');
     if (!/platformAccess/.test(cliSrc)) problems199.push('总览页缺平台接入区');
@@ -10011,9 +10014,10 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     const svcSrc199 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
     if (!/platformDiag/.test(svcSrc199)) problems199.push('admin.status 缺 platformDiag');
     if (!/platform-hub/.test(cliSrc)) problems199.push('client 缺平台总览 tab');
-    if (!/function BnnCommonConfig\(/.test(cliSrc)) problems199.push('client 缺公共配置页组件');
-    if (!/\[\"connect\", \"接入\",/.test(cliSrc)) problems199.push('一级区缺「接入」');
-    if (!/\[\"dialog\", \"对话\",/.test(cliSrc)) problems199.push('一级区缺「对话」');
+    if (!/function BnnSettingsIndex\(/.test(cliSrc)) problems199.push('client 缺配置中心组件');
+    if (!/\[\"connect\", \"连接\",/.test(cliSrc)) problems199.push('一级区缺「连接」');
+    if (!/\[\"modules\", \"模块\",/.test(cliSrc)) problems199.push('一级区缺「模块」');
+    if (!/\[\"settings\", \"设置\",/.test(cliSrc)) problems199.push('一级区缺「设置」');
     for (const pid of ['qq', 'onebot11', 'telegram', 'satori']) if (!cliSrc.includes('"' + pid + '"')) problems199.push('平台页缺 ' + pid);
     if (!/@media \(max-width: 700px\)[\s\S]{0,400}\.imqb-platformHero/.test(cliSrc)) problems199.push('缺平台页手机端响应式');
     if (!/@media \(max-width: 880px\)[\s\S]{0,600}\.bpx-bottom/.test(cliSrc)) problems199.push('缺手机底栏响应式');
@@ -11957,6 +11961,17 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (noLocate.ok !== false) problems229.push('locate 为空时没回退失败');
       const badCfg = await reloadSelf({ fiber: {}, loader: { locate: () => 'bnnqqbot', update: () => {} } }, quiet229, { readConfig: () => undefined });
       if (badCfg.ok !== false) problems229.push('读不到已保存配置时没回退失败');
+      // config 未变化时 loader.update 不会重启：必须走 fiber.restart，否则「重载 UI 及插件」是空操作
+      let restarts229 = 0, updates229 = 0;
+      const ctxSame = { fiber: {}, loader: {
+        locate: () => 'bnnqqbot',
+        resolve: () => ({ options: { config: { cwd: '/x' } }, fiber: { restart: async () => { restarts229 += 1; } } }),
+        update: () => { updates229 += 1; return Promise.resolve(); },
+      } };
+      const sameRes = await reloadSelf(ctxSame, quiet229, { readConfig: () => ({ cwd: '/x' }), profileDir: '/tmp/fake-profile' });
+      if (!sameRes.ok) problems229.push('reloadSelf 配置未变时未调度：' + JSON.stringify(sameRes));
+      await new Promise((res) => setTimeout(res, 420));
+      if (restarts229 !== 1 || updates229 !== 0) problems229.push('配置未变时没有强制重启 fiber（reload 按钮会空转）restarts=' + restarts229 + ' updates=' + updates229);
     }
     // ② config.set：保存成功 → 响应带 reload.scheduled，并触发 onAfterSave；未提供钩子时明确回退
     {
@@ -11988,10 +12003,118 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
       if (!/function usePageBounce/.test(cli)) problems229.push('缺越界回弹 hook');
       if (!/function BnnPage\(/.test(cli) || !/usePageBounce\(pageRef\)/.test(cli)) problems229.push('缺 BnnPage 回弹包装');
       if (!/overscroll-behavior-y:\s*contain/.test(cli)) problems229.push('缺 overscroll 样式');
+      // 回弹不能改 transform（会让 fixed 底部导航/保存栏与 sticky 顶栏错位），改用 padding
+      const bounceBlock = (/function usePageBounce[\s\S]*?\n\t\t\}\n\t\tfunction BnnPage/.exec(cli) || [''])[0];
+      if (!/paddingTop/.test(bounceBlock) || /translate3d\(/.test(bounceBlock)) problems229.push('回弹实现应为 padding 而不是 transform（transform 会导致 fixed 元素错位）');
+      if (/\.bpx-topbar \{\n\s*position: sticky/.test(cli)) problems229.push('顶栏改回 sticky 会覆盖内容，应保持普通文档流');
+      if (!/\.imqb-pluginPage \{ padding-bottom: calc\(92px \+ env\(safe-area-inset-bottom\)\); \}/.test(cli)) problems229.push('移动端底部留白没收敛为 Dock 高度');
+      if (/\.bpx-main, \.imqb-pluginPage \{ padding-bottom: 168px; \}/.test(cli)) problems229.push('底部留白仍有三层叠加');
       if (!/bnn-toast-host/.test(cli) || !/@keyframes bnn-toastIn/.test(cli)) problems229.push('缺 Toast 样式/动画');
-      if (!/.bpx-bottom \{[\s\S]*border-radius:\s*22px/.test(cli)) problems229.push('底部导航 Dock 样式没加');
+      if (!/.bpx-bottom \{[\s\S]*border-radius:/.test(cli) || !/\.bpx-bottom \{[\s\S]*border-radius:\s*var\(--imqb-radius-(card|pill)\)/.test(cli)) problems229.push('底部导航 Dock 样式没加');
       if (!/bnn-toast-host/.test(cli)) problems229.push('Toast 未挂载');
       if (!/h\(BnnToastHost\)/.test(cli)) problems229.push('BnnToastHost 未挂载到面板');
+      // 保存重载后软刷新面板（remount 子页）并恢复域/页签/滚动位置
+      if (!/function refreshPanelKeepingScroll/.test(cli)) problems229.push('缺 refreshPanelKeepingScroll（保存后刷新面板）');
+      if (!/refreshPanelKeepingScroll\(\);/.test(cli)) problems229.push('afterPluginReload 成功后没有刷新面板');
+      if (/globalThis\.location\.reload\(\)/.test(cli)) problems229.push('保存重载仍走整页 reload（统一通道应为软刷新）');
+      if (!/function refreshPanelAfterReload/.test(cli) || !/async function reloadPluginAndRefresh/.test(cli)) problems229.push('缺统一的「重载插件 + 软刷新 UI」通道');
+      if (!/captureReloadGeneration\(\)/.test(cli) || !/gen > beforeGen/.test(cli)) problems229.push('重载等待没有按 generation 确认新实例');
+      if (/builtinSection|builtinMods/.test(cli)) problems229.push('模块页仍渲染内置模块（已固化，应只管理自装模块）');
+      if (!/modList\.filter\(\(m\) => m\.builtin === false\)/.test(cli)) problems229.push('模块页没有过滤内置模块');
+      if (!/writeUiLoc\(\{ scrollTop: sc \? sc\.scrollTop : 0 \}\)/.test(cli)) problems229.push('刷新前没有保存当前滚动位置');
+      if (!/key: "panes-" \+ uiVersion/.test(cli)) problems229.push('子页没按 uiVersion remount（保存后 UI 不刷新）');
+      if (!/BNN_UI_LOC_KEY/.test(cli) || !/readUiLoc\(\)\.scrollTop/.test(cli)) problems229.push('缺位置/滚动记忆');
+      if (!/sessionStorage/.test(cli)) problems229.push('位置记忆没落 sessionStorage');
+      // v4.2 黑白极简（方案 M）：搜索条 / 仅底部 Tab 图标 / 单色令牌 / 面板动画
+      if (!/className: "bpx-cmdBar"/.test(cli)) problems229.push('缺顶部搜索条 bpx-cmdBar');
+      if (!/className: "bpx-bottomIcon"/.test(cli)) problems229.push('底部 Tab 缺图标');
+      if (/--dsw-alias-bg-layer-1: #0a0a0b/.test(cli)) problems229.push('仍覆盖 DSH 官方主题令牌（应使用官方配色）');
+      if (/\.imqb-pluginPage:has\(\.bpx-console\) \{[\s\S]{0,120}background: #0a0a0b/.test(cli)) problems229.push('面板仍自定义页面背景（应去掉，用官方背景）');
+      if (!/@keyframes bpxStackIn/.test(cli) || !/@keyframes bpxDockPop/.test(cli) || !/@keyframes bpxTitleIn/.test(cli)) problems229.push('缺面板动画（切页/底栏/标题）');
+      if (/className: "bpx-topBtn"[^}]*搜索设置/.test(cli)) problems229.push('顶栏仍保留搜索设置按钮（已由顶部搜索条替代）');
+      if (!/id: "bnn-global-search"/.test(cli) || !/className: "bpx-cmdBarInput"/.test(cli) || !/onChange: \(ev\) => \{[\s\S]*setSearchQuery/.test(cli)) problems229.push('顶部搜索框不是可输入的真实搜索');
+      if (/id: "bnn-settings-search"/.test(cli)) problems229.push('全部设置仍有独立搜索框（应统一用顶部搜索）');
+      if (!/f\.path === "reasoningEffort"/.test(cli) || !/selectedModelInfo/.test(cli) || !/reasoning\.efforts/.test(cli)) problems229.push('缺思考强度切换（按所选模型 reasoning.efforts）');
+      if ((cli.match(/imqb-kv-row--switch/g) || []).length < 2) problems229.push('功能/工具开关未改成 Switch');
+      if (/reasoningEffort: "advanced"/.test(readFileSync(join(ROOT, 'lib/config-meta.js'), 'utf8'))) problems229.push('思考强度仍被折叠在进阶里');
+      if (!/\.bpx-pageChips \{[\s\S]{0,220}flex-wrap: nowrap;[\s\S]{0,120}overflow-x: auto;/.test(cli)) problems229.push('顶部页签应改为单行滚动的紧凑按钮');
+      if (!/\.bpx-pageChip \{[\s\S]{0,260}min-height: 32px;/.test(cli)) problems229.push('顶部页签不是紧凑按钮尺寸');
+      if (!/\.imqb-kv-row--switch \{[^}]*flex-wrap: nowrap;/.test(cli) || !/\.imqb-kv-row \{[\s\S]{0,320}flex-direction: row;/.test(cli)) problems229.push('键值行/功能开关行未改成左文右控件单行布局');
+      // 文件保存/删除：client 的 BNN_METHODS 必须覆盖所有被 BNN_METHODS.xxx 引用的方法
+      const refs229 = [...new Set([...cli.matchAll(/BNN_METHODS\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+      const undef229 = refs229.filter((k) => !new RegExp('\\b' + k + ':\\s*"').test(cli));
+      if (undef229.length) problems229.push('client 引用了未定义的 BNN_METHODS：' + undef229.join(', '));
+      if (!/contentWrite: "content\.write"/.test(cli) || !/contentDelete: "content\.delete"/.test(cli)) problems229.push('client 缺 contentWrite/contentDelete（文件保存/删除会失败）');
+      if (!/id: 0|imqb-fileName/.test(cli)) problems229.push('文件列表文件名不可点击');
+      // 全局保存栏：默认可见，由设置页发布状态；不再只在本地脏时出现
+      if (!/let snap = \{ visible: true, dirty: false/.test(cli)) problems229.push('全局保存栏默认不可见');
+      if (!/h\(ConfigSaveBar(?:,|\))/.test(cli)) problems229.push('全局保存栏未作为元素挂载（裸函数子节点不会渲染）');
+      if (!/function useBottomCollapsed/.test(cli) || !/BNN_BOTTOM_COLLAPSE_KEY/.test(cli)) problems229.push('缺底部导航/保存栏收起状态（localStorage 记忆）');
+      if (!/className: "bpx-collapsedPill"/.test(cli) || !/className: "bpx-collapseBtn"/.test(cli)) problems229.push('缺底部栏收起/展开按钮');
+      if (!/function BnnIcon/.test(cli) || !/BNN_ICON_PATHS/.test(cli)) problems229.push('缺 Miuix 图标集');
+      if (!/function watchClientFreshness/.test(cli) || !/BNN_CLIENT_REV/.test(cli)) problems229.push('缺客户端新鲜度守卫（引擎重启后自动刷新旧 WebView）');
+      if (!/name: "checkCircle"/.test(cli) || !/name: "wave"/.test(cli)) problems229.push('绑定页状态图标未换成 Miuix 图标');
+      if (!/src\/client\/styles\/miuix\.css|Miuix \/ HyperOS/.test(cli)) problems229.push('缺 Miuix 全局主题层');
+      if (!/bpx-reloadBtn/.test(cli) || !/重载 UI 及插件/.test(cli)) problems229.push('保存栏上方缺少「重载 UI 及插件」按钮');
+      if (!/pluginReload: "plugin\.reload"/.test(cli)) problems229.push('client 缺 pluginReload 方法');
+      const rpcSrc229 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+      const svcSrc229 = readFileSync(join(ROOT, 'lib/ui/service.js'), 'utf8');
+      if (!/pluginReload: 'plugin\.reload'/.test(rpcSrc229) || !/method === BNN_METHODS\.pluginReload/.test(svcSrc229)) problems229.push('服务端缺 plugin.reload 热重载方法');
+      if (!/--dsw-alias-bg-module-platform/.test(cli)) problems229.push('模块卡片没有使用官方 bg-module-platform 背景（浅色主题会全白）');
+      const bootSrc229 = readFileSync(join(ROOT, 'lib/gateway/bootstrap.js'), 'utf8');
+      if (!/import\s*\{[^}]*newTraceId[^}]*runWithTrace[^}]*\}\s*from\s*["']\.\.\/base\/trace\.js["']/.test(bootSrc229)) problems229.push('gateway/bootstrap 使用了 newTraceId/runWithTrace 但没有 import（入站监听器会 ReferenceError，消息静默丢失）');
+      if (!/\.bpx-console \.bpx-bottom \{[\s\S]{0,220}box-shadow: 0 12px 32px -20px rgba\(0, 0, 0, \.55\)/.test(cli)) problems229.push('底部 Dock 仍有白色泛光阴影（白色遮罩）');
+      const pathsBlock229 = (/function BnnPathsSection[\s\S]*?function BnnFeaturesSection/.exec(cli) || [''])[0];
+      if (!/!row\.isDir && row\.displayOnly !== true/.test(pathsBlock229)) problems229.push('路径补全未排除只展示/不可创建的目录（一键补全会失败）');
+      if (!/row\.displayOnly === true \? "仅展示"/.test(pathsBlock229)) problems229.push('路径页只展示行没有禁用创建');
+      if (!/row\.creatable = !row\.displayOnly && !row\.isDir;/.test(svcSrc229)) problems229.push('paths.overview 的 creatable 未排除 displayOnly');
+      if (/bpx-saveBarMain|bpx-reloadRow/.test(cli)) problems229.push('保存栏仍是两行堆叠（应紧凑单行）');
+      if (!/\.bpx-console \.imqb-cfg-actionbar \{[\s\S]{0,220}flex-direction: row; align-items: center; flex-wrap: wrap/.test(cli)) problems229.push('保存栏未改为紧凑单行布局');
+      if (!/CONFIG_SAVE_BAR\.handlers\.save = \(\) => \{ void save\(\); \};/.test(cli)) problems229.push('全局保存栏未接管当前设置的保存');
+      if (/dirty > 0 \? h\("div", \{ className: "bpx-cfgBar"/.test(cli)) problems229.push('仍保留旧的本地保存栏（应统一为全局三合一栏）');
+      if (/显示进阶|显示危险/.test(cli)) problems229.push('设置页仍保留进阶/危险显示开关（应直接标在字段上）');
+      if (!/bpx-cfgRow--inline/.test(cli) || !/bpx-cfgSide/.test(cli)) problems229.push('布尔配置项未采用右侧开关布局');
+      if (!/f\.path === "replyGate"/.test(cli) || !/只回被@/.test(cli)) problems229.push('回复判定方式未提供选项');
+      // 模块 API 契约：内置模块固化后 modules.list 只返回自装模块
+      if (!/if \(l\.builtin === true\) continue;/.test(svcSrc229)) problems229.push('modules.list 仍返回内置模块（应只返回自装模块）');
+      if (!/内置已在插件内加载/.test(svcSrc229)) problems229.push('modules.list 未过滤 Bot/modules 里的内置旧副本');
+      // RPC 方法表双向一致：服务端新增方法必须同步到客户端，反之亦然
+      try {
+        const { BNN_METHODS: srv229 } = await import(join(ROOT, 'lib/ui/rpc.js'));
+        const block229 = (/const BNN_METHODS = \{([\s\S]*?)\};/.exec(cli) || [])[1] || '';
+        const cli229 = Object.fromEntries([...block229.matchAll(/([A-Za-z0-9_]+): "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+        const missingClient229 = Object.keys(srv229).filter((k) => !(k in cli229));
+        const extraClient229 = Object.keys(cli229).filter((k) => !(k in srv229));
+        const valueDiff229 = Object.keys(srv229).filter((k) => cli229[k] !== undefined && cli229[k] !== srv229[k]);
+        if (missingClient229.length) problems229.push('client BNN_METHODS 缺服务端方法：' + missingClient229.join(','));
+        if (extraClient229.length) problems229.push('client BNN_METHODS 多出服务端没有的方法：' + extraClient229.join(','));
+        if (valueDiff229.length) problems229.push('client/server RPC 方法名不一致：' + valueDiff229.join(','));
+      } catch (e) { problems229.push('校验 RPC 方法表失败：' + String((e && e.message) || e)); }
+      // 客户端构建产物必须与 src/client 分片一致（防止只改源码不构建/只改产物不写源码）
+      try {
+        const { execFileSync } = await import('node:child_process');
+        const nodeBin229 = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+        execFileSync(nodeBin229, [join(ROOT, 'scripts/build-client.mjs'), '--check'], { cwd: ROOT, stdio: 'pipe' });
+      } catch (e) {
+        problems229.push('lib/client.js 与 src/client 源码不一致（运行 npm run build）');
+      }
+      // 文档统计自动校验：架构数字/架构数据.md 必须与源码一致
+      try {
+        const nodeBinArch = process.env.NODE_BIN ?? (process.platform === 'android' ? 'node' : process.execPath);
+        const { execFileSync: execArch } = await import('node:child_process');
+        execArch(nodeBinArch, [join(ROOT, 'scripts/arch-stats.mjs'), '--check'], { cwd: ROOT, stdio: 'pipe' });
+      } catch (e) {
+        problems229.push('文档架构统计过期（运行 npm run arch-stats）');
+      }
+      // 品牌图标：插件 ./icon 导出 + 文件清单 + 字标资源
+      try {
+        const pkg229 = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+        if (!pkg229.exports || pkg229.exports['./icon'] !== './icon.png') problems229.push('package.json 缺 ./icon → icon.png 导出');
+        for (const f of ['icon.png', 'icon.svg', 'logo-light.png', 'logo-dark.png']) {
+          if (!(pkg229.files || []).includes(f)) problems229.push('files 缺 ' + f);
+          if (!readFileSync(join(ROOT, f)).length) problems229.push(f + ' 为空');
+        }
+      } catch (e) { problems229.push('校验品牌图标资源失败：' + String((e && e.message) || e)); }
     }
     if (problems229.length === 0) pass('save-reload-ui', '保存并重载：config.set 触发 reloadSelf（延迟 loader.update）、无宿主时回退提示；面板保存/功能/工具开关接自动重载等待 + Toast；按钮文案「保存并重载」；页面越界回弹 + Dock/卡片/动画样式');
     else fail('save-reload-ui', problems229.slice(0, 4).join(' | '));
@@ -11999,6 +12122,73 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     fail('save-reload-ui', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
   }
 }
+/* ── 230. 主动能力生活流基础设施：兴趣/此刻生活/记活动 + B站硬过滤 + 心跳人格提示 ── */
+{
+  const fx = await makeLifeFixture('proactive');
+  try {
+    const { join: j } = await import('node:path');
+    const { writeFileSync: wf, mkdirSync: mkd, readFileSync: rf } = await import('node:fs');
+    installFakeLifeLLM(fx.base);
+    const problems230 = [];
+    const dr = fx.base.deps.dataRoot;
+    const br = fx.base.deps.paths.bot;
+    // ① 兴趣清单解析：喜欢/避开 都读到；缺失不编造
+    mkd(j(br, '生活'), { recursive: true });
+    wf(j(br, '生活', '兴趣.md'), '# 兴趣\n\n## 喜欢\n\n### 音乐\n- 钢琴 独奏\n- 游戏音乐\n\n### 日常\n- 猫咪 日常\n\n## 避开\n- 擦边\n- 热舞\n', 'utf8');
+    const it = fx.base.lifeSim.interests();
+    if (!it.found || it.likes.length !== 3 || it.avoid.length !== 2) problems230.push('兴趣清单没解析正确：' + JSON.stringify({ likes: it.likes, avoid: it.avoid }));
+    if (!it.groups || it.groups.length !== 2) problems230.push('兴趣分组不对');
+    // ② 此刻生活上下文：没计划也能返回结构；有计划后带上 now/prev/next/moodWords
+    const ctx0 = fx.base.lifeSim.nowContext({ now: fx.noon });
+    if (ctx0.hasPlan !== false || !ctx0.interests) problems230.push('无计划时 nowContext 结构不对');
+    await fx.base.lifeSim.runTick({ now: fx.noon });
+    const ctx1 = fx.base.lifeSim.nowContext({ now: fx.noon });
+    if (!ctx1.hasPlan || !ctx1.now || !ctx1.now.detail) problems230.push('有计划时 nowContext 没带当前活动');
+    if (!Array.isArray(ctx1.moodWords)) problems230.push('nowContext 没带心情词');
+    // ③ 记活动进生活流：activity=roam 写 today.jsonl；同 key 不重复写
+    const gid = fx.gid1;
+    const r1 = fx.base.lifeSim.recordActivity({ gid, activity: 'roam', detail: '刷B站看到「钢琴 独奏」', now: fx.noon + 60000, key: 'k-roam-1' });
+    if (!r1.ok || r1.groups < 1) problems230.push('recordActivity 没写进生活流：' + JSON.stringify(r1));
+    const r2 = fx.base.lifeSim.recordActivity({ gid, activity: 'roam', detail: '刷B站看到「钢琴 独奏」', now: fx.noon + 60000, key: 'k-roam-1' });
+    if (!r2.ok) problems230.push('recordActivity 第二次失败');
+    const rowsFile = j(dr, 'content', 'life', 'group_' + gid, 'today.jsonl');
+    const rows = rf(rowsFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const roamRows = rows.filter((x) => x.activity === 'roam');
+    if (roamRows.length < 1) problems230.push('生活流里没有 roam 行');
+    // ④ B站硬过滤：擦边/营销号/太短被剔掉，干净有用的留下
+    const core = await import(new URL('../modules/misc-pack/engines/misc-roam/lib/core.mjs', import.meta.url).href);
+    if (!core.isSafeTopic('崩坏3 动画短片')) problems230.push('正常话题被误判不安全');
+    if (core.isSafeTopic('擦边 热舞')) problems230.push('擦边话题没被判不安全');
+    const screened = core.screenSearchItems([
+      { title: '崩坏3 动画短片 剧情解析', duration: '05:30', description: '剧情梳理' },
+      { title: '深夜福利 热舞 擦边', duration: '03:00', description: '福利' },
+      { title: '营销号 盘点 合集', duration: '10:00', description: '搬运' },
+      { title: '十秒短片', duration: '00:10', description: '太短' },
+    ], { topic: '崩坏3 动画短片', minDurationSec: 30, maxDurationSec: 1800 });
+    if (screened.kept.length !== 1) problems230.push('screenSearchItems 过滤条数不对：' + screened.kept.length + ' / dropped=' + JSON.stringify(screened.dropped));
+    if (!screened.dropped.some((d) => d.reason === 'inappropriate')) problems230.push('擦边视频没被标 inappropriate');
+    if (!screened.dropped.some((d) => d.reason === 'low-quality')) problems230.push('营销号没被标 low-quality');
+    // ⑤ 心跳提示词：带生活心跳/NOREPLY/当下生活/兴趣/人格语气
+    const hb = await import(new URL('../modules/nar-pack/engines/nar-life/lib/heartbeat.mjs', import.meta.url).href);
+    if (typeof hb.buildHeartbeatPrompt !== 'function') problems230.push('buildHeartbeatPrompt 没导出');
+    else {
+      const prompt = hb.buildHeartbeatPrompt({ why: 'current', event: { activity: 'create', detail: '在厨房试新配方', place: '厨房', people: [] } }, { moodWords: ['心情不错'], interests: { likes: ['钢琴 独奏', '烘焙 制作'] } });
+      if (!/生活心跳/.test(prompt) || !/NOREPLY/.test(prompt)) problems230.push('心跳提示缺核心要素');
+      if (!/心情不错/.test(prompt) || !/钢琴 独奏/.test(prompt)) problems230.push('心跳提示没注入心情/兴趣');
+      if (!/像你|不要刻意卖萌/.test(prompt)) problems230.push('心跳提示缺人格语气约束');
+    }
+    // ⑥ 代码层：roam 用了生活流兴趣/此刻生活，且记回生活流；nar-life 暴露新能力
+    const roamSrc = rf(j(ROOT, 'modules/misc-pack/engines/misc-roam/lib/index.mjs'), 'utf8');
+    if (!/interests\(\)/.test(roamSrc) || !/nowContext\(\{ now \}\)/.test(roamSrc)) problems230.push('roam 没接生活流兴趣/此刻生活');
+    if (!/recordActivity/.test(rf(j(ROOT, 'modules/misc-pack/engines/misc-roam/index.mjs'), 'utf8'))) problems230.push('roam 看完视频没记回生活流');
+    if (!/ACTIVITY_DELTAS/.test(rf(j(ROOT, 'modules/nar-pack/engines/nar-life/lib/mood.mjs'), 'utf8')) || !/roam:/.test(rf(j(ROOT, 'modules/nar-pack/engines/nar-life/lib/mood.mjs'), 'utf8'))) problems230.push('mood 没有 roam 活动偏移');
+    if (problems230.length === 0) pass('proactive-life', '主动能力生活流基建：兴趣解析/此刻生活/记活动 + B站擦边硬过滤 + 心跳人格提示');
+    else fail('proactive-life', problems230.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('proactive-life', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  } finally { fx.cleanup(); }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;

@@ -15,6 +15,8 @@
 | [yaml](https://www.npmjs.com/package/yaml) | 2.8.1 | ISC | 配置读写（宿主兼容） |
 | lunar-javascript（`lib/vendor/lunar/`，6tail） | vendored | MIT | 农历 / 干支 / 节气（`/日历`）。完整许可证见 `lib/vendor/lunar/LICENSE` |
 
+| [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) | 设计参考 | Apache-2.0 | **仅参考 HyperOS 色彩令牌与设置项排版**；本插件没有引入 Kotlin/Compose 运行时，也没有复制其源码；图标为按 Miuix 线性风格重绘 |
+
 宿主契约（DSH 提供的包，运行时由宿主注入，不随本包发布）：`@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-client-ui-primitives`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-session`、`@deepseek-ai/schemastery`、`@deepseek-ai/dsh-agent-presets` —— 均为 MIT。
 
 ## 原创部分（MIT）

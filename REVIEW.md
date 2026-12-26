@@ -1,5 +1,131 @@
 # 交付前审查记录
 
+## 4.1.0（2026-12-26）— 主动能力生活流基础设施与素材扩写
+
+- [x] 生活流门面新增 interests / nowContext / recordActivity。
+- [x] B站漫游人格话题池 + 擦边/低质硬过滤 + 提示词约束 + 记回生活流。
+- [x] 心跳提示词注入当下状态/兴趣/人格语气。
+- [x] 事件库/场景/场所/兴趣素材扩写。
+- [x] 新增 proactive-life 断言，check 229/0。
+
+## 4.0.20（2026-12-25）— 保存栏重新设计
+
+- [x] 单行三段式保存栏（状态胶囊 / 重载 / 撤销 + 保存）。
+- [x] 移除被压扁的旧样式，窄屏隐藏重载文字。
+
+## 4.0.19（2026-12-25）— 数组字段 / 自动收起底栏 / 保存栏精简
+
+- [x] 数组配置改胶囊编辑，去掉内滚 textarea。
+- [x] 滚动自动收起 Dock 与保存栏，向上滚/到顶恢复。
+- [x] 保存栏单行精简、与 Dock 间距缩短。
+
+## 4.0.18（2026-12-25）— 滚动记忆隔离
+
+- [x] 二级页不再继承一级页滚动；恢复/归零统一、恢复期间不自记。
+
+## 4.0.17（2026-12-25）— 滚动记忆重做
+
+- [x] document 捕获监听 + 内存缓存 + 内容就绪后延迟恢复 + 用户滚动守卫。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.16（2026-12-25）— 紧凑密度 / 多字体 / 滚动记忆 / 返回描框
+
+- [x] 字号整体降一档，标题/正文/数字分字族。
+- [x] 行高与间距收紧，设置首页分类重排。
+- [x] 滚动按页面独立记忆（返回/切换/重载恢复原位）。
+- [x] 返回按钮加描边与底框。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.14（2026-12-25）— 开关修复
+
+- [x] 开关轨道/滑块圆角与开/关颜色修复。
+
+## 4.0.13（2026-12-25）— 背景与动效补全
+
+- [x] 面板透明透出官方背景；开关、选中、折叠动效补齐。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.12（2026-12-25）— 统一设计规范
+
+- [x] 圆角令牌整体加大并统一到卡片/搜索条/Dock/保存栏/控件。
+- [x] 字号收敛为六档；按钮高度、圆角、字重统一。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.11（2026-12-25）— 安装按钮与字号统一
+
+- [x] 移除重复的悬浮安装按钮，安装入口只保留顶部图标与空态按钮；按钮恢复圆形/胶囊。
+- [x] 全局面板字号统一五档（32/17/15/13/12）。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.10（2026-12-25）— 折叠与全局统一
+
+- [x] 底部栏可收起为胶囊；保存栏按钮收敛。
+- [x] 指引不再自动弹遮罩；平台页统一 Miuix 样式与二级页签。
+- [x] 数值项补时间单位，主按钮对比度修复。
+
+## 4.0.9（2026-12-25）— UI 清理与模块页重排
+
+- [x] 去掉毛玻璃/遮罩/旧版残留样式，统一实色卡片与干净排版。
+- [x] 模块页空态与卡片重排；设置/连接首页化简。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.8（2026-12-25）— 四栏导航 + 两级页面
+
+- [x] 4 个一级域（主页/连接/模块/设置），Dock 4 项。
+- [x] 设置/连接改为列表 → 详情的两级页面；设置项无图标。
+- [x] 模块页按截图卡片重做；末尾时间/单位格式保持。
+- [x] check 228/0、quality、client-render 通过。
+
+## 4.0.7（2026-12-25）— HyperOS 卡片分组设置页 + 时间格式化
+
+- [x] 设置页按 HyperOS/Miuix 卡片分组列表重做（彩色图标、无分割线、胶囊搜索）。
+- [x] 时间/体积/时长统一人话单位；日志、任务、备份、模块列表接入。
+- [x] check 228/0、quality、client-render（可读+min）通过。
+
+## 4.0.6（2026-12-25）— 按预览稿对齐 Miuix 布局
+
+- [x] 主页/设置/模块三页按 `UI预览/miuix-pages-preview.html` 布局实现。
+- [x] 一级域与子页调整（主页单页、设置入系统域）；保存栏仅在配置页显示。
+- [x] check 228/0、quality、client-render（可读+min）通过。
+
+## 4.0.5（2026-12-25）— 移除 Harness Client 依赖，改用宿主主题令牌
+
+- [x] 移除 `@deepseek-ai/dsh-client-ui-primitives` require；本地控件保留 role/aria/disabled/Escape 行为。
+- [x] Miuix 主题令牌改为 `--dsw-alias-*` 映射，移除写死色值与暗色覆盖、硬编码字体。
+- [x] check 228/0、client-render 通过。
+
+## 4.0.4（2026-12-25）— 真·Miuix 主页与设置页
+
+- [x] 主页替换为 Miuix 状态卡 + 信息行 + 平台分组列表；功能入口（刷新/备份/自检/诊断）保留。
+- [x] 系统域新增「设置」子页，复用全部配置开关；子页数更新为 20。
+- [x] check 228/0、client-render（可读+min）、quality 通过。
+
+## 4.0.3（2026-12-25）— 客户端新鲜度守卫 + 布局修复
+
+- [x] 客户端新鲜度守卫：页面启动 rev 与当前首页 graph 比对，变化整页刷新，解决 WebView 落后一版。
+- [x] 真机修复：保存栏/Dock 不再重叠；平台入口改为 Miuix 分组行；品牌字标恢复。
+- [x] check 228/0、build:check、client-render 通过。
+
+## 4.0.2（2026-12-25）— HyperOS / Miuix 界面统一
+
+- [x] 设计参考：compose-miuix-ui/miuix（Apache-2.0）；仅移植色彩令牌/排版/图标风格，无 Kotlin 运行时或源码复制；THIRD_PARTY 已署名。
+- [x] 全局主题：`src/client/styles/miuix.css`；浅色 primary #3482FF / 深色 #277AF7，页面/卡片/分割线/文本令牌统一。
+- [x] 图标：`BnnIcon` 图标集覆盖底部导航/平台/模块/状态/侧栏；BnnBot 品牌图标保留；DSH 原语图标替换。
+- [x] 收起：Dock + 保存栏可收起为小胶囊，localStorage 记忆；保存栏仍可重载/撤销/保存并重载。
+- [x] 动效：页面/卡片/行/胶囊/弹窗动画；`prefers-reduced-motion` 降级。
+- [x] 验证：check 228 通过 / 0 失败；client-render（可读与压缩入口）通过；client-scope/client-logic/rpc-retry/package-audit 通过；构建产物与源码一致。
+- [ ] 待重启 DSH 后真机确认：HyperOS 配色、图标、收起胶囊与动画。
+
+## 未发布（2026-12-25）— 架构清债与工业化构建
+
+- [x] 客户端拆分：`src/client/*` + `src/shared/*` + `src/client/styles/*.css`；构建脚本生成可读 `lib/client.js` 与压缩运行时 `lib/client.min.js`；`build:check` 可重复校验。
+- [x] 死代码：删除 `ConfigPanel` / `BnnCommonConfig`；客户端/服务端 RPC 方法表 52 项双向一致；`modules.list` 只返回自装模块。
+- [x] 热重载：主动释放旧 RPC 路由/拦截器，重试日志限流；`reloadSelf` generation 确认 + 软刷新统一通道（上一轮已落）。
+- [x] 文档：`docs/架构数据.md` 自动生成；ARCHITECTURE / 项目状态 / README / 开发指南 / CONTRIBUTING 数字与构建流程同步。
+- [x] 验证：check 228 通过 / 0 失败；config-matrix 75 键 / 0 死配置；prompt-audit 通过；client-scope / client-logic / client-render（可读与压缩入口）通过；rpc-retry 通过；panel-e2e 只读端点 13/13（运行中引擎的 qqbot 预设仍是旧版本，重启后验证）。
+- [x] 发布物：`files` 仍只含 lib/modules/views/配置/README/LICENSE；`src/` 不发布；无真实凭据/用户数据。
+- [ ] 待重启 DSH 后真机确认：面板加载压缩入口、保存栏软刷新、大屏/小屏像素效果。
+
 ## 3.7.97（2026-12-22）
 
 - 运行时垃圾根因修复：`scripts/lib/tmp-lifecycle.mjs`（隔离 TMPDIR + exit/SIGINT/SIGTERM/SIGHUP/uncaughtException 清理）；18 个 mkdtemp 脚本接入 `markTestProcess()`；`scripts/tmp-clean.mjs` 清理历史残留（本次 25,468 项 / 1.78GB）。

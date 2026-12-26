@@ -14,13 +14,13 @@ QQ 群聊助手和编码会话不是一类东西：它不需要终端、文件�
 | 行 | 作用 |
 |---|---|
 | `persona`（dsh-persona） | QQ 群聊助手人格前缀：短句、自然、不编造群内事实、遵守代码门禁 |
-| `agent-instructions` | 工作区 AGENTS.md 指令（如有） |
+| `agent-instructions` | 工作区 AGENTS.md 指令（如有；上限 32KB，控制每轮固定 token） |
 | `time-context` | 时间上下文 |
-| `skill-filesystem` + `tool-skill` | 技能目录与 `skill` 工具 |
-| `tool-web` | `web_search` / `web_fetch`（QQ 助手需要联网查事实） |
-| `tool-document` | Office 文档渲染/转换/重算 |
+| `tool-web` | `web_search` / `web_fetch`（QQ 助手需要联网查事实；搜索超时 20s，降低等待） |
 | **`bnnqqbot-preset`**（`dsh-bnnqqbot/preset`） | QQ 特化：`tools.restrict` 兜底收窄（当终端/文件/计划/子代理/插件管理来自**宿主全局**时 deny 掉；预设本身已不挂它们）；追加「QQ 会话约定」提示段（order 480） |
-| `compaction` 组 | 上下文压缩 + 工具结果裁剪 |
+| `compaction` 组 | 上下文压缩 + 工具结果裁剪（长对话省钱） |
+
+> 取舍：技能框架（skill-filesystem/tool-skill）与 Office（tool-document）不挂——群聊用不到，但它们的工具 schema/技能目录每轮都占 token、增加延迟。需要时可在独立预设里加回；默认 `qqbot` 保持更轻、更快、更省。
 
 **不挂**：`tool-bash` / `tool-pwsh` / `tool-fs` / `tool-fs-search` / `tool-jobs` / `tool-schedule` / `tool-goal` / `plan-mode` / `tool-subagent` / `plugin-manager`。
 

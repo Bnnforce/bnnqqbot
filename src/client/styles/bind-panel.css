@@ -1,0 +1,559 @@
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Bnn QQBot 面板 —— 视觉层
+   
+   设计取向：
+     · 状态优先 —— 在线/离线一眼看到，不用读字
+     · 卡片分层 —— 边界靠阴影和圆角，不靠线
+     · 克制动效 —— 只在连接态用呼吸，其余保持静止
+     · 主题兼容 —— 全部走 --dsw-alias-* 变量，明暗自动适配
+   ═══════════════════════════════════════════════════════════════════════ */
+/* ── 动效令牌（唯一来源；CONFIG_PANEL_CSS 里同值再声明一次，保证任一
+      样式表单独注入时变量都在。改这里要同步改那边）── */
+:root {
+  --imqb-ease: cubic-bezier(.22, .61, .36, 1);
+  --imqb-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --imqb-dur-fast: .16s;
+  --imqb-dur: .22s;
+  --imqb-dur-slow: .3s;
+  --imqb-press: .97;
+  --imqb-radius-card: 14px;   /* 卡片块（大面） */
+  --imqb-radius-row: 10px;    /* 列表行 / KV 行（中等） */
+  --imqb-radius-pill: 999px;  /* 胶囊（标签/按钮） */
+  --imqb-radius-ctl: 10px;    /* 控件（输入框/下拉） */
+  --imqb-radius-xs: 8px;      /* 小元素（色条/徽标） */
+  --imqb-ease-spring: cubic-bezier(.34, 1.3, .64, 1);
+}
+.imqb-panel {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 32px 20px; text-align: center; font-size: 13px;
+  color: var(--dsw-alias-label-primary); font-family: var(--dsw-font-family);
+}
+.imqb-title { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.imqb-hint { margin: 0; color: var(--dsw-alias-label-secondary); line-height: 1.65; }
+.imqb-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.imqb-link { font-size: 12px; color: var(--dsw-alias-label-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.imqb-icon { font-size: 40px; line-height: 1; }
+.imqb-qr { box-sizing: content-box; border-radius: var(--imqb-radius-card); padding: 10px; max-width: calc(100% - 20px); height: auto; background: #fff; }
+.imqb-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+/* ── 页面容器 ── */
+.imqb-pluginPage {
+  height: 100%; min-height: 0; overflow: auto; box-sizing: border-box;
+  padding: 28px clamp(16px, 4vw, 52px) 40px;
+  color: var(--dsw-alias-label-primary); font-family: var(--dsw-font-family);
+}
+.imqb-pluginPageContent { width: 100%; max-width: 1080px; margin: 0 auto; min-width: 0; box-sizing: border-box; }
+.imqb-pluginPage { overflow-x: hidden; overflow-y: auto; }
+.imqb-pageTitle { margin: 0 0 6px; font-size: 22px; line-height: 1.4; font-weight: 650; letter-spacing: -0.02em; }
+.imqb-pageDescription { margin: 0 0 20px; font-size: 13px; line-height: 1.65; color: var(--dsw-alias-label-secondary); }
+
+/* ── 表单 ── */
+.imqb-form { display: flex; flex-direction: column; gap: 14px; width: min(340px, 100%); box-sizing: border-box; }
+.imqb-credentialsModal { width: min(460px, 100%); max-height: 100%; overflow-y: auto; }
+.imqb-form--credentials { width: 100%; gap: 18px; }
+.imqb-form--credentials .imqb-field { gap: 7px; line-height: 1.5; }
+.imqb-field { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; }
+.imqb-field > span { width: 100%; }
+.imqb-error {
+  margin: 0; padding: 10px 12px; border-radius: var(--imqb-radius-ctl); font-size: 12px; line-height: 1.6;
+  overflow-wrap: anywhere; color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+}
+.imqb-danger { color: var(--dsw-alias-state-error-primary); }
+
+/* ── 状态卡（已绑定 / 过渡态）── */
+.imqb-status {
+  display: flex; flex-direction: column; text-align: left; font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+}
+.imqb-account {
+  display: flex; align-items: center; flex-wrap: wrap; column-gap: 24px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--imqb-radius-card);
+  padding: 0 18px 6px; background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px -12px rgba(0, 0, 0, 0.08);
+}
+.imqb-status-row { display: flex; align-items: center; gap: 14px; padding: 16px 0; }
+.imqb-status-icon { font-size: 26px; line-height: 1; flex: none; }
+.imqb-qqicon { flex: none; display: block; border-radius: var(--imqb-radius-ctl); }
+.imqb-status-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.imqb-status-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.imqb-status-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* ── 连接状态 ── */
+.imqb-conn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 3px 10px; border-radius: var(--imqb-radius-pill);
+  font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.imqb-conn-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }
+.imqb-conn--connected { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent); }
+.imqb-conn--connected .imqb-conn-dot { background: var(--dsw-alias-state-success-primary); }
+.imqb-conn--connecting { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent); }
+.imqb-conn--connecting .imqb-conn-dot { background: var(--dsw-alias-state-warn-primary); }
+.imqb-conn--disconnected { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); }
+.imqb-conn--disconnected .imqb-conn-dot { background: var(--dsw-alias-state-error-primary); }
+.imqb-conn-detail { color: var(--dsw-alias-label-tertiary); }
+.imqb-conn-reason { color: var(--dsw-alias-state-warn-primary); overflow-wrap: anywhere; }
+.imqb-conn-reason--disconnected { color: var(--dsw-alias-state-error-primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .imqb-conn--connecting .imqb-conn-dot { animation: imqb-conn-pulse 1.2s var(--imqb-ease) infinite; }
+}
+@keyframes imqb-conn-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.72); }
+}
+
+/* ── 版本行 ── */
+.imqb-version-row {
+  flex: 1 1 100%; margin: 0; padding-top: 10px; text-align: right;
+  font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
+}
+.imqb-status-sub { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.imqb-status-actions { display: flex; align-items: center; gap: 8px; padding: 4px 0 14px; }
+.imqb-account > .imqb-status-row { flex: 1 1 240px; min-width: 0; }
+.imqb-account > .imqb-status-actions { padding: 12px 0; flex-wrap: wrap; }
+
+/* ── 扫码过渡 ── */
+.imqb-scanned { position: relative; display: inline-block; }
+.imqb-scanned-qr { display: block; border-radius: var(--imqb-radius-card); padding: 10px; filter: blur(6px) saturate(0.6); opacity: 0.5; }
+.imqb-scanned-veil { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; }
+.imqb-scanned-title { margin: 0; font-size: 15px; font-weight: 600; }
+.imqb-scanned-sub { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
+
+/* ── 卡片 ── */
+.imqb-cards { display: flex; flex-direction: column; gap: 18px; }
+.imqb-card {
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--imqb-radius-card);
+  padding: 6px 20px 20px; background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 12px 28px -16px rgba(0, 0, 0, 0.1);
+}
+.imqb-cardTitle { margin: 16px 0 6px; font-size: 15px; font-weight: 600; color: var(--dsw-alias-label-primary); letter-spacing: -0.01em; }
+.imqb-cardHint { margin: 0 0 10px; font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-tertiary); }
+
+/* ── 覆盖：让官方 BoundView 也走新设计（本文件后注入，优先级更高）── */
+.imqb-account {
+  display: flex; align-items: center; flex-wrap: wrap; column-gap: 24px;
+  padding: 20px; margin: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--imqb-radius-card); background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 1px 2px rgba(0,0,0,.03), 0 12px 32px -20px rgba(0,0,0,.18);
+}
+.imqb-account > .imqb-status-row { flex: 1 1 240px; min-width: 0; padding: 0; }
+.imqb-account > .imqb-status-actions { padding: 14px 0 0; flex-wrap: wrap; }
+.imqb-status-row { display: flex; align-items: center; gap: 16px; }
+.imqb-status-icon { font-size: 24px; line-height: 1; flex: none; }
+.imqb-status-meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+.imqb-status-title { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.4; }
+.imqb-status-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.imqb-status-sub { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.imqb-status-actions { display: flex; align-items: center; gap: 8px; }
+.imqb-version-row {
+  flex: 1 1 100%; margin: 0; padding: 0 0 12px; text-align: right;
+  font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.imqb-qqicon { flex: none; display: block; border-radius: var(--imqb-radius-ctl); }
+.imqb-conn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 10px; border-radius: var(--imqb-radius-pill);
+  font-size: 11.5px; font-weight: 600; line-height: 17px; font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2);
+}
+.imqb-conn-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }
+.imqb-conn--connected { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent); }
+.imqb-conn--connected .imqb-conn-dot { background: var(--dsw-alias-state-success-primary); }
+.imqb-conn--connecting { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent); }
+.imqb-conn--connecting .imqb-conn-dot { background: var(--dsw-alias-state-warn-primary); animation: imqb-dotPulse 1.4s var(--imqb-ease) infinite; }
+.imqb-conn--disconnected { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent); }
+.imqb-conn--disconnected .imqb-conn-dot { background: var(--dsw-alias-state-error-primary); }
+.imqb-conn-detail { color: var(--dsw-alias-label-tertiary); font-weight: 400; opacity: .8; }
+.imqb-conn-word { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .imqb-conn--connecting .imqb-conn-dot { animation: none; }
+}
+/* ═══ 模块管理（KernelSU 风格）═══ */
+.imqb-pane-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.imqb-row--mod { align-items: flex-start; gap: 12px; }
+.imqb-mod-icon {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: var(--imqb-radius-xs);
+  display: grid; place-items: center;
+  font-size: 16px; font-weight: 700;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent);
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.imqb-mod-foot {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  font-size: 11px; color: var(--dsw-alias-label-tertiary);
+}
+.imqb-badge--new {
+  color: var(--dsw-alias-state-info-primary, var(--dsw-alias-label-secondary));
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 14%, transparent);
+}
+
+/* ═══ 模块分组（内置 / 自装）═══ */
+.imqb-mod-groups { display: flex; flex-direction: column; gap: 20px; }
+.imqb-mod-group { display: flex; flex-direction: column; gap: 10px; }
+.imqb-mod-group-head {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 30px; padding: 0;
+  font-size: 12.5px; font-weight: 650;
+  color: var(--dsw-alias-label-secondary);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.imqb-mod-group-head::-webkit-details-marker { display: none; }
+.imqb-mod-group-head::marker { content: ""; }
+.imqb-mod-group--fold > .imqb-mod-group-head::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px; height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--imqb-dur-fast) var(--imqb-ease);
+}
+.imqb-mod-group--fold[open] > .imqb-mod-group-head::before { transform: rotate(45deg); }
+.imqb-mod-group-title { flex: 0 0 auto; }
+.imqb-mod-group-head .imqb-count { margin-left: 0; }
+.imqb-mod-group--fold > .imqb-list { margin-top: 10px; }
+.imqb-mod-cats { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.imqb-mod-cat > .imqb-mod-group-head { font-size: 12px; }
+.imqb-mod-cat > .imqb-list { margin-top: 6px; }
+.imqb-mod-err { color: var(--dsw-alias-state-error-primary); }
+.imqb-mod-actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.imqb-mod-state { margin-right: auto; }
+
+/* 安装 / 详情弹窗 */
+/* 弹窗容器：和 pairModal 一样限制宽度，别贴边 */
+.imqb-installModal { width: min(460px, calc(100vw - 32px)); max-height: 100%; overflow: auto; box-sizing: border-box; }
+.imqb-install-help { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--imqb-radius-card); background: var(--dsw-alias-bg-layer-2); }
+.imqb-diag-filter { width: 100%; box-sizing: border-box; padding: 7px 10px; border: .5px solid var(--imqb-line); border-radius: var(--imqb-radius-ctl); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }
+.imqb-diag-filter:focus { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-label-tertiary)); outline-offset: 1px; }
+.imqb-filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.imqb-filter-row .imqb-diag-filter { flex: 1 1 200px; width: auto; }
+.imqb-diag-module, .imqb-diag-select { padding: 7px 10px; border: .5px solid var(--imqb-line); border-radius: var(--imqb-radius-ctl); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }
+.imqb-diag-row--click { cursor: pointer; }
+.imqb-diag-json { flex-basis: 100%; margin: 4px 0 0; padding: 8px; border-radius: var(--imqb-radius-ctl); background: var(--dsw-alias-bg-layer-2); font-size: 11px; overflow-x: auto; }
+.imqb-diag-data { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
+.imqb-install-help .imqb-note { margin: 0; }
+.imqb-install-tree { margin: 2px 0; padding: 8px 10px; border-radius: var(--imqb-radius-ctl); background: color-mix(in srgb, #000 4%, var(--dsw-alias-bg-layer-1)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.7; color: var(--dsw-alias-label-secondary); white-space: pre; overflow-x: auto; }
+/* 进入动画：轻微上浮 + 微缩，退出由宿主 Modal 卸载（不做退出态，避免改业务时序） */
+.imqb-installModal, .imqb-pairModal, .imqb-credentialsModal {
+  animation: imqb-modalIn var(--imqb-dur-slow) var(--imqb-ease-out);
+  will-change: opacity, transform;
+}
+@keyframes imqb-modalIn {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .imqb-installModal, .imqb-pairModal, .imqb-credentialsModal { animation: none; will-change: auto; }
+}
+/* 弹窗内容里所有元素都按 border-box 算 —— 不设的话 input/label 的 padding 会把宽度撑出容器 */
+.imqb-install, .imqb-install * { box-sizing: border-box; }
+.imqb-install { display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0; }
+.imqb-file { display: block; width: 100%; min-width: 0; }
+.imqb-file-btn {
+  display: flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 100%; max-width: 100%; padding: 14px;
+  border: 1.5px dashed var(--dsw-alias-border-l1); border-radius: var(--imqb-radius-ctl);
+  font-size: 13px; font-weight: 550; cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+  transition: border-color var(--imqb-dur-fast) var(--imqb-ease), background var(--imqb-dur-fast) var(--imqb-ease);
+}
+.imqb-file:hover .imqb-file-btn {
+  border-color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-3);
+}
+.imqb-file-meta { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.imqb-install-preview { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--imqb-radius-ctl); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); }
+.imqb-install-err { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-state-error-primary); }
+.imqb-install-warn { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary); }
+.imqb-install-warns { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.7; color: var(--dsw-alias-state-warn-primary); }
+.imqb-detail-files { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.imqb-detail-file { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: var(--imqb-radius-xs); background: var(--dsw-alias-bg-layer-2); font-size: 11.5px; }
+.imqb-danger-fill { color: var(--dsw-alias-state-error-primary); }
+
+
+/* ═══ 三层展开的数据浏览器 ═══
+   关键：只靠「写在后面」压不住 —— 三个 CSS 常量各自注入成独立 <style>，
+   head 里的先后取决于组件挂载顺序（子组件 effect 先于父组件跑），不可控。
+   所以这里全部通过提高选择器特异性来赢，不依赖顺序。
+     .imqb-row            (0,1,0)
+     .imqb-list > .imqb-row--stack  (0,2,0)  ← 赢 */
+.imqb-list > .imqb-row { box-sizing: border-box; max-width: 100%; }
+.imqb-list > .imqb-row--stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 12px;
+}
+.imqb-row--stack > .imqb-row-inline + .imqb-list { margin-top: 8px; }
+.imqb-row--stack > div { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.imqb-row--stack .imqb-list {
+  box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+  padding: 0; margin: 0;
+  animation: imqb-expandIn var(--imqb-dur) var(--imqb-ease-out);
+}
+@keyframes imqb-expandIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .imqb-row--stack .imqb-list, .imqb-edit { animation: none; }
+}
+.imqb-row--stack .imqb-list > .imqb-row {
+  box-sizing: border-box; width: 100%; max-width: 100%; padding: 8px 10px;
+}
+
+.imqb-row-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.imqb-row-inline > button {
+  flex: 0 0 auto;
+  transition: transform var(--imqb-dur-fast) var(--imqb-ease), opacity var(--imqb-dur-fast) var(--imqb-ease);
+}
+.imqb-row-inline > button:active { transform: scale(var(--imqb-press, .97)); }
+.imqb-row-inline .imqb-row-name {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.imqb-row-inline .imqb-row-id {
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.imqb-row-inline .imqb-badge { flex: 0 0 auto; margin-left: auto; }
+
+.imqb-mono-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; font-weight: 500;
+}
+
+.imqb-edit {
+  display: block;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-height: 160px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--imqb-radius-ctl);
+  background: var(--dsw-alias-bg-layer-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.6;
+  color: var(--dsw-alias-label-primary);
+  resize: vertical; outline: none;
+  animation: imqb-expandIn var(--imqb-dur) var(--imqb-ease-out);
+  transition: border-color var(--imqb-dur-fast) var(--imqb-ease), background var(--imqb-dur-fast) var(--imqb-ease);
+}
+.imqb-edit:focus { border-color: var(--dsw-alias-label-tertiary); }
+.imqb-edit-bar {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px;
+  flex-wrap: wrap; box-sizing: border-box; width: 100%;
+}
+
+
+
+/* ── 通用点击行 + 代码块 ── */
+.imqb-tap {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 12px 16px; margin: 0 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--imqb-radius-row);
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font-family: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  transition: border-color var(--imqb-dur-fast) var(--imqb-ease), background var(--imqb-dur-fast) var(--imqb-ease), transform var(--imqb-dur-fast) var(--imqb-ease), box-shadow var(--imqb-dur-fast) var(--imqb-ease);
+}
+.imqb-tap:hover {
+  border-color: var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  transform: translateY(-1px);
+}
+/* 与 tabBtn / row-inline button 同一套反馈：按下略缩，松开回弹 */
+.imqb-tap:active { transform: translateY(0) scale(var(--imqb-press, .97)); transition-duration: var(--imqb-dur-fast); }
+@media (prefers-reduced-motion: reduce) {
+  .imqb-tap:active { transform: none; }
+}
+.imqb-tap--plain { border-color: transparent; background: transparent; margin-bottom: 2px; }
+.imqb-tap--plain:hover { border-color: var(--dsw-alias-border-l2); }
+.imqb-code {
+  margin: 8px 0 0; padding: 14px 16px; max-height: 220px; overflow: auto;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--imqb-radius-row);
+  background: var(--dsw-alias-bg-layer-1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 服务范围的 Segmented 行 —— 去掉生硬边框，用柔和底 */
+.imqb-cfg-group-title {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0; padding: 26px 0 8px;
+  font-size: 11px; font-weight: 700; line-height: 18px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.imqb-cfg-group-title:first-child { padding-top: 2px; border-top: 0; }
+.imqb-cfg-group-title::before {
+  content: ""; flex: none; width: 3px; height: 12px; border-radius: var(--imqb-radius-xs);
+  background: var(--dsw-alias-state-business-primary, var(--dsw-alias-button-primary-fill, #4c7dff));
+}
+
+/* ── reduced-motion 兜底（本表定义的三组动画：连接点呼吸、弹窗进入、展开进入）── */
+@media (prefers-reduced-motion: reduce) {
+  .imqb-conn--connecting .imqb-conn-dot,
+  .imqb-installModal,
+  .imqb-pairModal,
+  .imqb-credentialsModal,
+  .imqb-row--stack .imqb-list,
+  .imqb-edit {
+    animation: none !important;
+  }
+  .imqb-installModal, .imqb-pairModal, .imqb-credentialsModal { will-change: auto; }
+  .imqb-tap:active, .imqb-row-inline > button:active { transform: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   设计系统 v3（现代简约 · 统一节奏 · 丝滑动效）
+   · 间距/阴影/描边全部走令牌，避免各页各写一套
+   · 动效只做「淡入 + 极小位移」，时长 ≤ 220ms，不抢注意力
+   ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  --imqb-space-1: 4px;
+  --imqb-space-2: 6px;
+  --imqb-space-3: 10px;
+  --imqb-space-4: 14px;
+  --imqb-space-5: 18px;
+  --imqb-shadow-1: 0 1px 2px rgba(0, 0, 0, .05);
+  --imqb-shadow-2: 0 4px 14px rgba(0, 0, 0, .07);
+  --imqb-line: color-mix(in srgb, var(--dsw-alias-border-l2) 72%, transparent);
+  --imqb-line-strong: color-mix(in srgb, var(--dsw-alias-border-l1, var(--dsw-alias-border-l2)) 88%, transparent);
+}
+
+/* 统一纵向节奏 */
+.imqb-stack { gap: var(--imqb-space-4); }
+.imqb-pane-head { gap: var(--imqb-space-3); }
+.imqb-block { border-radius: var(--imqb-radius-card); }
+.imqb-hairline {
+  height: 1px; border: 0; margin: var(--imqb-space-2) 0;
+  background: var(--imqb-line);
+}
+
+/* ── 一级区：分段控件（选中块更轻、更薄）── */
+.imqb-sectionbar {
+  gap: 2px; padding: 3px;
+  border-radius: var(--imqb-radius-pill);
+  box-shadow: var(--imqb-shadow-1);
+}
+.imqb-sectionBtn { border-radius: var(--imqb-radius-pill); }
+.imqb-sectionBtn--active {
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: inset 0 0 0 .5px var(--imqb-line), var(--imqb-shadow-1);
+}
+
+/* ── 二级页签：更紧凑；选中项滑入 ── */
+.imqb-subtabbar {
+  position: static; overflow: visible;
+  flex-wrap: wrap; gap: var(--imqb-space-2);
+  padding: 6px; margin: 0 0 var(--imqb-space-4);
+  border-radius: var(--imqb-radius-card);
+  box-shadow: none;
+}
+.imqb-subtabbar .imqb-tabBtn { padding: 7px 13px; font-size: 12.5px; }
+@keyframes imqb-chipIn {
+  from { opacity: .55; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+.imqb-subtabbar .imqb-tabBtn--active {
+  animation: imqb-chipIn var(--imqb-dur) var(--imqb-ease-out);
+  box-shadow: inset 0 0 0 .5px var(--imqb-line), var(--imqb-shadow-1);
+}
+
+/* ── 分区进入：子元素轻错峰（比整体位移更有层次，但幅度极小）── */
+@keyframes imqb-childIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+.imqb-pane-wrap--active .imqb-stack > * {
+  animation: imqb-childIn var(--imqb-dur) var(--imqb-ease-out) backwards;
+}
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(1) { animation-delay: 16ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(2) { animation-delay: 32ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(3) { animation-delay: 48ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(4) { animation-delay: 64ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(5) { animation-delay: 80ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(6) { animation-delay: 96ms; }
+.imqb-pane-wrap--active .imqb-stack > *:nth-child(n+7) { animation-delay: 112ms; }
+
+/* ── 卡片：hover 只加极轻投影，不做位移（避免列表跳动）── */
+.imqb-block { transition: box-shadow var(--imqb-dur-fast) var(--imqb-ease), border-color var(--imqb-dur-fast) var(--imqb-ease); }
+@media (hover: hover) {
+  .imqb-block:hover { box-shadow: var(--imqb-shadow-2); }
+}
+
+/* ── 配置分类导航（配置页内部分类；吸顶 + 横向滑动）── */
+.imqb-cfg-catbar {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; gap: var(--imqb-space-1); align-items: center;
+  overflow-x: auto; overflow-y: hidden;
+  margin: calc(var(--imqb-space-1) * -1) -2px var(--imqb-space-3);
+  padding: 8px 2px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent);
+  backdrop-filter: saturate(180%) blur(12px);
+  -webkit-backdrop-filter: saturate(180%) blur(12px);
+  border-bottom: .5px solid var(--imqb-line);
+  scrollbar-width: none;
+}
+.imqb-cfg-catbar::-webkit-scrollbar { display: none; }
+.imqb-cfg-catBtn {
+  flex: none; padding: 6px 12px;
+  border: .5px solid var(--imqb-line);
+  border-radius: var(--imqb-radius-pill);
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12px; font-weight: 500; letter-spacing: .01em;
+  white-space: nowrap; cursor: pointer;
+  transition: color var(--imqb-dur-fast) var(--imqb-ease), background var(--imqb-dur-fast) var(--imqb-ease), border-color var(--imqb-dur-fast) var(--imqb-ease), transform var(--imqb-dur-fast) var(--imqb-ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.imqb-cfg-catBtn:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+.imqb-cfg-catBtn:active { transform: scale(var(--imqb-press, .97)); }
+.imqb-cfg-catBtn:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-label-tertiary)); outline-offset: 2px; }
+.imqb-cfg-catBtn--active {
+  color: var(--dsw-alias-label-primary); font-weight: 600;
+  background: var(--dsw-alias-bg-layer-3);
+  border-color: transparent;
+  box-shadow: var(--imqb-shadow-1);
+}
+
+/* 分类小节：内部字段统一 12px 间距 */
+.imqb-cfg-sec { display: flex; flex-direction: column; gap: var(--imqb-space-3); }
+.imqb-cfg-sec + .imqb-cfg-sec { margin-top: var(--imqb-space-4); }
+
+/* reduced-motion：v3 新增动画全部关闭 */
+@media (prefers-reduced-motion: reduce) {
+  .imqb-pane-wrap--active .imqb-stack > *,
+  .imqb-subtabbar .imqb-tabBtn--active { animation: none !important; }
+  .imqb-block, .imqb-cfg-catBtn { transition: none !important; }
+  .imqb-block:hover { box-shadow: none; }
+}
+
