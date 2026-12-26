@@ -1,3 +1,3 @@
 		//#region src/client/plugin-version.ts
-		const PLUGIN_VERSION = "4.2.0";
+		const PLUGIN_VERSION = "4.3.0";
 		//#endregion

@@ -1,3 +1,13 @@
+### 4.3.0（2026-12-26）— 全能扩展：MCP / 成本看板 / 轻量插件市场 / 混合检索 / 备份恢复 / 面板二次优化
+
+- **MCP 扩展（平台侧）**：新增 `lib/mcp/index.js`——读取 `{dataRoot}/config/mcp-servers.json`，把 enabled 的 server 通过宿主 `ctx.mcpManager.register` 贡献为 `bnn-<name>`（stdio / streamable-http，命令/参数/URL 严格清洗）；宿主没有 mcpManager 时降级提示不报错；插件 fiber 卸载自动释放。新增 RPC `mcp.list / mcp.set / mcp.remove / mcp.probe / mcp.restart`，面板「设置 › 扩展」可增删改、探活、重启。
+- **模型与成本看板**：新增 `lib/base/cost.js`（state/cost-ledger.json，按天/模型/来源/群聚合，保留 31 天，原子写）；`lib/base/llm.js` 的 callText 成功/失败/异常都记调用次数、耗时、input/output tokens（适配器没返回 usage 时不猜）；`base.cost` 门面；RPC `cost.summary / cost.reset`；面板「设置 › 模型与成本」展示 7/14/30 天趋势、按模型统计、可清空。
+- **轻量插件市场**：新增 `lib/market/index.js`（本地索引 `{dataRoot}/market/index.json`，可从索引 URL 拉取；插件条目 id/name/version/zipUrl/sha256/description/tags）；安装走现有模块安装器（校验 zip → staging → commit，校验 sha256 与模块 id 一致，内置模块不可覆盖）；RPC `market.status / market.refresh / market.install / market.uninstall`；面板「设置 › 扩展」可拉取索引、一键安装/卸载。
+- **知识库混合检索与 HTML 导入**：`searchNotes` 升级为 BM25 + 64 维哈希词袋向量余弦融合（无外部依赖、即时计算，不额外占磁盘）；新增 `vectorOf / cosineScore / htmlToText` 导出；RPC `knowledge.import`（标题/正文/format=html/text，HTML 自动转纯文本）与 `knowledge.reindex`（返回当前检索规模与混合检索状态）。
+- **备份恢复**：RPC `backup.list / backup.restore`（白名单 .zip 文件名、zip-slip 防护复用 unzipTo；恢复后提示重启引擎）。
+- **面板二次优化**：设置域新增「模型与成本」「扩展」两个子页（共 20 个子页，README/发布核对/项目状态同步）；复用现有 Miuix 卡片/页签/按钮与保存栏体系，移动端与 PC 行为一致。
+- 断言 232 → 233（新增 allround）；error-docs / config-matrix / arch-stats 同步（67 RPC）；check 233/0、quality、client-render 通过。
+
 ### 4.2.0（2026-12-26）— 手把手引导向导 + 视觉直接读图 + 私聊流式分段续发 + PC 保存栏收起修复
 
 - **手把手引导向导**（取代旧的使用引导）：5 步可操作向导——平台接入（可跳转 QQ/OneBot 绑定）、常用功能开关（直接调 features.list/set，切换后提示重载）、人格选择（persona.list/select 直接切默认人格 + 跳转编辑/导入）、路径缺失自检与一键补全（paths.overview/ensure，列出缺失项与路径）、完成清单。复用现有 RPC，不新增服务端接口；右上角「使用引导」与设置页入口保持。

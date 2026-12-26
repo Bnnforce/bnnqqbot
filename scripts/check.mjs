@@ -6850,7 +6850,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/232 项/.test(rd142)) problems142.push('README 自检数应写成 232 项（当前实际）');
+    if (!/233 项/.test(rd142)) problems142.push('README 自检数应写成 233 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -12345,6 +12345,70 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('vision-native', problems232.slice(0, 2).join(' | '));
   } catch (error) {
     fail('vision-native', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 233. 全能能力：成本台账 / MCP 配置 / 插件市场 / 知识库混合检索 / 备份恢复 ── */
+{
+  try {
+    const problems233 = [];
+    const { mkdtempSync: mkd233, rmSync: rm233 } = await import('node:fs');
+    const os233 = await import('node:os');
+    const ws233 = mkd233(join(os233.tmpdir(), 'bnn-all-'));
+    try {
+      // ① 成本台账：记账 + 汇总按天/模型/来源 + 上限/裁剪
+      const cost233 = await import(join(ROOT, 'lib/base/cost.js'));
+      cost233.resetCostCache();
+      const dr233 = join(ws233, 'data');
+      cost233.recordCall(dr233, { provider: 'deepseek', model: 'flash', source: 'qqbot-bnn:life-settings', targetId: 'G1', ok: true, ms: 120, inputTokens: 100, outputTokens: 50 });
+      cost233.recordCall(dr233, { provider: 'deepseek', model: 'flash', source: 'qqbot-bnn:life-settings', targetId: 'G1', ok: false, ms: 30 });
+      const sum233 = cost233.costSummary(dr233, { days: 7 });
+      if (sum233.totals.calls !== 2 || sum233.totals.errors !== 1) problems233.push('成本台账总量不对：' + JSON.stringify(sum233.totals));
+      if (sum233.totals.inTokens !== 100 || sum233.totals.outTokens !== 50) problems233.push('成本台账 token 不对：' + JSON.stringify(sum233.totals));
+      if (!sum233.byModel['deepseek/flash'] || sum233.byModel['deepseek/flash'].calls !== 2) problems233.push('成本台账按模型汇总不对');
+      if (!sum233.bySource['qqbot-bnn:life-settings']) problems233.push('成本台账按来源汇总不对');
+      if (!Array.isArray(sum233.byDay) || sum233.byDay.length !== 1) problems233.push('成本台账按天汇总不对');
+      const sum233b = cost233.costSummary(dr233, { days: 1 });
+      if (sum233b.days !== 1) problems233.push('成本台账 days 参数没生效');
+      // ② MCP：配置清洗 / 读写 / 非法拒绝
+      const mcp233 = await import(join(ROOT, 'lib/mcp/index.js'));
+      if (!mcp233.sanitizeServer({ name: 'Demo_1', transport: 'stdio', command: 'npx', args: ['-y', 'x'] })) problems233.push('MCP 合法 stdio 配置被拒');
+      if (mcp233.sanitizeServer({ name: 'Bad Name!', transport: 'stdio', command: 'x' })) problems233.push('MCP 非法名字没被拒');
+      if (mcp233.sanitizeServer({ name: 'nourl', transport: 'streamable-http' })) problems233.push('MCP 缺 URL 没被拒');
+      const w233 = mcp233.writeMcpConfig(dr233, { servers: [{ name: 'demo', transport: 'stdio', command: 'npx', enabled: true }, { name: 'x', transport: 'streamable-http', url: 'https://example.com/mcp' }] });
+      if (w233.servers.length !== 2) problems233.push('MCP 写配置数量不对');
+      const r233 = mcp233.readMcpConfig(dr233);
+      if (r233.servers.length !== 2 || r233.servers[0].name !== 'demo') problems233.push('MCP 读回不一致');
+      // ③ 插件市场：本地索引读写 / 拉取（非法 URL 拒绝）/ zip 限 http(s)
+      const mk233 = await import(join(ROOT, 'lib/market/index.js'));
+      const wr233 = mk233.writeMarketIndex(dr233, { plugins: [{ id: 'demo-mod', name: 'Demo', version: '1.0.0', zipUrl: 'https://example.com/demo.zip', description: 'd', tags: ['t'] }] });
+      if (wr233.plugins.length !== 1 || wr233.plugins[0].id !== 'demo-mod') problems233.push('市场索引写入不对');
+      const rd233 = mk233.readMarketIndex(dr233);
+      if (rd233.plugins.length !== 1 || rd233.plugins[0].version !== '1.0.0') problems233.push('市场索引读取不对');
+      const bad233 = await mk233.fetchMarketIndex('file:///etc/passwd');
+      if (bad233.ok !== false) problems233.push('市场索引非 http(s) 没被拒');
+      const badZip233 = await mk233.fetchZip('ftp://x/y.zip');
+      if (badZip233.ok !== false) problems233.push('市场 zip 非 http(s) 没被拒');
+      // ④ 知识库混合检索：vectorOf/cosineScore/htmlToText 存在且可用，hybrid 结果仍返回
+      const kb233 = await import(join(ROOT, 'lib/base/kinds/knowledge.js'));
+      const v1 = kb233.vectorOf('报名 活动 聚餐'); const v2 = kb233.vectorOf('活动 报名');
+      const cosSame = kb233.cosineScore(v1, v1); const cosCross = kb233.cosineScore(v1, v2);
+      if (!(cosSame > 0.99) || !(cosCross > 0 && cosCross < 1)) problems233.push('轻量向量相似度不对：' + cosSame + '/' + cosCross);
+      if (kb233.htmlToText('<p>你好</p><script>x()</script>') !== '你好') problems233.push('htmlToText 解析不对：' + kb233.htmlToText('<p>你好</p><script>x()</script>'));
+      const { initBase: ib233 } = await import(join(ROOT, 'lib/base/index.js'));
+      const base233 = ib233({ workspace: ws233, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+      await kb233.upsertNote(base233.deps, 'G_233', { kind: 'knowledge', title: '活动通知', body: '本周五晚上聚餐，请报名。' });
+      const hit233 = kb233.searchNotes(base233.deps, 'G_233', '聚餐', { topK: 3 });
+      if (hit233.length !== 1) problems233.push('混合检索没命中：' + JSON.stringify(hit233));
+      // ⑤ RPC 声明覆盖：新方法都有服务端实现（rpc-coverage 也会查），这里确认脚本入口齐全
+      for (const f of ['lib/base/cost.js', 'lib/mcp/index.js', 'lib/market/index.js']) {
+        if (!readFileSync(join(ROOT, f), 'utf8')) problems233.push('缺文件 ' + f);
+      }
+      if (problems233.length === 0) pass('allround', '成本台账 / MCP 配置 / 插件市场索引 / 知识库混合检索 断言通过');
+      else fail('allround', problems233.slice(0, 2).join(' | '));
+    } finally { try { rm233(ws233, { recursive: true, force: true }); } catch { /* ignore */ } }
+  } catch (error) {
+    fail('allround', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 
