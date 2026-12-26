@@ -152,7 +152,7 @@ export default {
 
 ## 六、自检体系
 
-`node scripts/check.mjs` —— **当前 229 项**（数字以运行输出为准），全部是行为断言不是字符串存在性检查。
+`node scripts/check.mjs` —— **当前 230 项**（数字以运行输出为准），全部是行为断言不是字符串存在性检查。
 
 重点几项：
 
@@ -215,7 +215,7 @@ export default {
 ## 九、给合作开发的建议
 
 1. **先读第七节** —— 五类坑都是真实踩过的
-2. **改代码后跑 `node scripts/check.mjs`** —— 229 块，几分钟出结果；细节见 [开发指南](./开发指南.md)
+2. **改代码后跑 `node scripts/check.mjs`** —— 230 块，几分钟出结果；细节见 [开发指南](./开发指南.md)
 3. **改完 `node scripts/dev-sync.mjs` 再重启** —— 插件 JS 不热重载
 4. **新增能力优先做成 module** —— 不要往 base 里塞业务逻辑
 5. **base 加字段要同时加 `base-paths` 白名单** —— 否则模块引用会静默失败

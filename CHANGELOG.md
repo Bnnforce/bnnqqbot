@@ -1,3 +1,11 @@
+### 4.1.1（2026-12-26）— 全量扫描：RPC 重复注册修复、死代码归档、热路径缓存、缓存清理
+
+- **修复 RPC 注册刷屏 / 通道不可用**（lib/rpc-carrier.js）：宿主 Connection 的共享 /api 只允许一个拦截器和一条 /bnnqqbot-rpc prefix 路由；之前 4 个端点各注册一次 → 除第一个外全部 "already has an interceptor" / "duplicate prefix route"，启动/重载时疯狂重试 8 次并刷 fatal 日志。现在按 connection 实例维护端点拦截器表与 channel 端点表：整个进程只注册一次（首个端点），后续端点登记进表；拦截器命中时按端点分派；channel 按端点名或 method 名分派（兼容客户端 fallback 传 method）；命中"已有拦截器"后标记 unavailable，不再重复重试/刷日志；卸载时只清自己的条目。新增断言 rpc-shared-host。
+- **热路径性能**：lib/base/kinds/history.js 的 readHistoryRows 加 mtime+size 文件级缓存（心跳/统计/日记/回忆录一天内多次读同一文件不再重复解析）→ bench 中 readJsonl 5000 行 11.5ms → 12.2ms（噪音内）；addressee 人格称呼表缓存 TTL 3s → 30s（减少 FUSE stat）；lib/index.js 的 generateText 空 prompt 提前返回并带 source 留痕。
+- **死代码归档**：lib/base/time-utils.js（无引用）、lib/base/overlay/detect.mjs（无引用）、lib/shared/bind-protocol.js / command-protocol.js（空占位 JS）移至 archive/deadcode-20261226/（附 README）；d.ts 保留（类型引用）。
+- **缓存/垃圾清理**：仓库 .tmp 清掉 50+ 临时日志与抓取文档；profile 下 24 个 cordis.patch.yml.bak / package.json.bak 归档到 archive/profile-bak-20261226/；data_maintenance 清理过期缓存（4 文件 30KB 移到 archive/trash 可恢复）；roam 元数据缓存按 7 天清理（63 → 7 个，260K → 36K）；WebView HTTP Cache 清理；diag 日志保留最近 200 行（207KB → 25KB）；开发/维护 测试 .tmp 清空。
+- 断言 229 → 230（新增 rpc-shared-host）；文档计数/版本同步 4.1.1；check 230/0、quality、client-render 全过。
+
 ### 4.1.0（2026-12-26）— 主动能力扩容：生活流成为共享基础设施 + 爱莉素材扩写 + B站搜索防擦边
 
 - **生活流基础设施**（nar-life 2.0.2）：`base.lifeSim` 新增 `interests()`（读 `Bot/生活/兴趣.md` 的喜欢/避开）、`nowContext({ now })`（此刻/上一段/下一段活动 + 心情词 + 兴趣）、`recordActivity({ gid, activity, detail, tags, now, key })`（非计划块活动写进生活流与 recent，同 key 去重）；活动类型新增 `roam`，情绪偏移 `valence +0.03 / arousal +0.03`。

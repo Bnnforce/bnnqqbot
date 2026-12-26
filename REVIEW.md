@@ -1,5 +1,11 @@
 # 交付前审查记录
 
+## 4.1.1（2026-12-26）— 全量扫描
+
+- [x] RPC 重复注册修复（共享 /api 拦截器 + channel 表 + method 分派）+ rpc-shared-host 断言。
+- [x] 历史读 mtime 缓存 / addressee 缓存 TTL / generateText 空 prompt 守卫。
+- [x] 死代码归档、缓存与临时文件清理。
+
 ## 4.1.0（2026-12-26）— 主动能力生活流基础设施与素材扩写
 
 - [x] 生活流门面新增 interests / nowContext / recordActivity。

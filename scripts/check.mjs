@@ -6850,7 +6850,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/229 项/.test(rd142)) problems142.push('README 自检数应写成 229 项（当前实际）');
+    if (!/230 项/.test(rd142)) problems142.push('README 自检数应写成 230 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -7805,6 +7805,94 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('rpc-dual-transport', problems162.slice(0, 3).join(' | '));
   } catch (error) {
     fail('rpc-dual-transport', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+/* ── 162b. 共享 /api 拦截器与 /bnnqqbot-rpc channel：同一连接多端点只注册一次 ── */
+{
+  try {
+    const problems162b = [];
+    const { registerPluginRpc } = await import(join(ROOT, 'lib/rpc-carrier.js'));
+    let interceptCalls = 0;
+    let channelCalls = 0;
+    let interceptFn = null;
+    let channelHandler = null;
+    const sharedScoped = {
+      connection: {
+        fetch: { register: () => { throw new Error('should not use fetch here'); } },
+        rpc: {
+          intercept: () => { throw new Error('deep/shared-rpc-test already has an interceptor'); },
+        },
+      },
+      webServer: {},
+      effect: (fn) => fn(),
+    };
+    // 用 host 侧「只允许一个拦截器/一个 channel」的语义模拟真实宿主
+    const host = {
+      interceptors: new Map(),
+      channels: new Map(),
+      connection: {
+        fetch: { register: () => { throw new Error('no-fetch'); } },
+        rpc: {
+          handle: (channel, handler) => {
+            channelCalls += 1;
+            if (host.channels.has(channel)) throw new Error('webserver: duplicate prefix route ' + channel);
+            host.channels.set(channel, handler);
+            channelHandler = handler;
+            return () => Promise.resolve();
+          },
+          intercept: (channel, matches, handler) => {
+            interceptCalls += 1;
+            if (host.interceptors.has(channel)) throw new Error('connection: shared RPC channel ' + channel + ' already has an interceptor');
+            host.interceptors.set(channel, { matches, handler });
+            interceptFn = handler;
+            return () => Promise.resolve();
+          },
+        },
+      },
+      webServer: {},
+      effect: (fn) => fn(),
+    };
+    const makeCtx = () => ({ inject: (_deps, cb) => { cb(host); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined });
+    const h1 = async (method, payload) => ({ ok: true, value: { ep: 'a', method, payload } });
+    const h2 = async (method, payload) => ({ ok: true, value: { ep: 'b', method, payload } });
+    registerPluginRpc(makeCtx(), 'dsh-test/a', h1);
+    registerPluginRpc(makeCtx(), 'dsh-test/b', h2);
+    if (interceptCalls !== 1) problems162b.push('多个端点注册了多次 /api 拦截器：' + interceptCalls);
+    if (channelCalls !== 1) problems162b.push('多个端点注册了多次 channel：' + channelCalls);
+    const interceptor = host.interceptors.get('/api');
+    if (!interceptor) problems162b.push('共享拦截器没装上');
+    else {
+      const va = await interceptor.handler('dsh-test/a', { method: 'm1', payload: {} });
+      const vb = await interceptor.handler('dsh-test/b', { method: 'm2', payload: { x: 1 } });
+      if (va?.ok !== true || va.value?.ep !== 'a') problems162b.push('共享拦截器没转发到端点 a');
+      if (vb?.ok !== true || vb.value?.ep !== 'b') problems162b.push('共享拦截器没转发到端点 b');
+      if (interceptor.matches('dsh-test/unknown')) problems162b.push('共享拦截器匹配了未登记端点');
+    }
+    const ch = host.channels.get('/bnnqqbot-rpc');
+    if (!ch) problems162b.push('共享 channel 没装上');
+    else {
+      const ca = await ch('dsh-test/a', { m: 1 });
+      const cb = await ch('dsh-test/b', { m: 2 });
+      if (ca?.ok !== true || ca.value?.ep !== 'a') problems162b.push('channel 没分派到端点 a');
+      if (cb?.ok !== true || cb.value?.ep !== 'b') problems162b.push('channel 没分派到端点 b');
+      // 客户端 fallback 传的是 method 名（如 admin.status）而非端点名：要能按方法名分派
+      let hitA = 0; let hitB = 0;
+      const hA2 = async (method) => { if (method === 'admin.status') { hitA += 1; return { ok: true, value: { ep: 'A', method } }; } return { ok: false, error: { code: 'qqbot/unknown-method' } }; };
+      const hB2 = async (method) => { if (method === 'config.get') { hitB += 1; return { ok: true, value: { ep: 'B', method } }; } return { ok: false, error: { code: 'qqbot/unknown-method' } }; };
+      const host2 = { interceptors: new Map(), channels: new Map(), connection: { fetch: { register: () => { throw new Error('no-fetch'); } }, rpc: { handle: (channel, handler) => { host2.channels.set(channel, handler); return () => Promise.resolve(); }, intercept: (channel, matches, handler) => { host2.interceptors.set(channel, { matches, handler }); return () => Promise.resolve(); } } }, webServer: {}, effect: (fn) => fn() };
+      const ctx2 = () => ({ inject: (_d, cb) => { cb(host2); return { dispose() {} }; }, effect: (fn) => fn(), get: () => undefined });
+      registerPluginRpc(ctx2(), 'dsh-test/admin', hA2);
+      registerPluginRpc(ctx2(), 'dsh-test/config', hB2);
+      const ch2 = host2.channels.get('/bnnqqbot-rpc');
+      const rA = await ch2('admin.status', {});
+      const rB = await ch2('config.get', {});
+      if (rA?.ok !== true || rA.value?.ep !== 'A') problems162b.push('channel 按 method 没分派到 admin 端点：' + JSON.stringify(rA));
+      if (rB?.ok !== true || rB.value?.ep !== 'B') problems162b.push('channel 按 method 没分派到 config 端点：' + JSON.stringify(rB));
+    }
+    if (problems162b.length === 0) pass('rpc-shared-host', '共享 /api 拦截器与 /bnnqqbot-rpc channel：同连接多端点只注册一次，按端点分派');
+    else fail('rpc-shared-host', problems162b.slice(0, 2).join(' | '));
+  } catch (error) {
+    fail('rpc-shared-host', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 /* ── 163. 同类插件对照文档（长期目标明确要求） ── */
