@@ -6852,7 +6852,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/235 项/.test(rd142)) problems142.push('README 自检数应写成 235 项（当前实际）');
+    if (!/237 项/.test(rd142)) problems142.push('README 自检数应写成 237 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
