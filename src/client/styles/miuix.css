@@ -1350,22 +1350,25 @@
 /* 普通 textarea 不再允许用户拖拽拉高留下大块空白 */
 .bpx-console textarea { resize: vertical; max-height: 180px; }
 
-/* 滚动时自动收起 Dock / 保存栏 / 收起把手 */
+/* 滚动时自动收起 Dock / 收起把手；保存栏是主操作入口，始终可见可点（不参与滚动隐藏） */
 .bpx-console .bpx-bottom,
-.bpx-console .imqb-cfg-actionbar,
 .bpx-console .bpx-bottomCollapse,
 .bpx-console .bpx-collapsedPill {
   transition: transform .22s cubic-bezier(.22,.61,.36,1), opacity .18s ease !important;
 }
 .bpx-console.bpx-chrome-hidden .bpx-bottom,
-.bpx-console.bpx-chrome-hidden .imqb-cfg-actionbar,
 .bpx-console.bpx-chrome-hidden .bpx-bottomCollapse {
   transform: translateY(calc(100% + 24px));
   opacity: 0; pointer-events: none;
 }
-/* 收起后的小胶囊不参与滚动隐藏：必须保持可见可点 */
-.bpx-console.bpx-chrome-hidden .bpx-collapsedPill {
-  opacity: 1; pointer-events: auto;
+/* 收起后的小胶囊与保存栏都不参与滚动隐藏：必须保持可见可点 */
+.bpx-console.bpx-chrome-hidden .bpx-collapsedPill,
+.bpx-console.bpx-chrome-hidden .imqb-cfg-actionbar {
+  transform: none !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  visibility: visible !important;
+  animation: none !important;
 }
 
 /* 保存栏：压成真正的一小行，与 Dock 间距拉近 */

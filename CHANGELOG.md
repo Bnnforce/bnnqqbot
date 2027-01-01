@@ -1,3 +1,12 @@
+### 4.5.0（2027-01-01）— 面板重排 + 能力接入总览 + QQ 官方菜单 + 知识库读缓存
+
+- **能力接入总览**：新增 `lib/integrations/status.js` 与 RPC `integrations.status`——只读汇总宿主服务（llm / attachments / speechToText / textToSpeech / mcpManager）、插件配置（视觉理解 / 图像生成 / 平台接入）、外部扩展（MCP 服务器 / 插件市场索引）与内置能力（工具 / 指令）四类状态（ready / partial / off / missing，附修复入口）；面板设置域新增「能力接入」子页（子页 22 → 23）。
+- **QQ 官方全局自定义菜单**：新增 `lib/base/qq-menu-preset.js`（推荐 10 项，type=send_message 点击即发送对应指令）与 RPC `qqmenu.get / qqmenu.set / qqmenu.preset`（校验 1–10 项、字符长度与 send_message 目标；经 `apiForPlatform('qq').menuGet/menuSet` 走官方接口，无 QQ 连接时明确报错）；面板 QQ 平台「配置」页集成读取当前菜单 / 应用推荐 10 项 / 编辑草稿 / 保存菜单（单聊生效）。
+- **知识库读缓存**：`lib/base/kinds/knowledge.js` 的 `listNotes` 按目录签名缓存索引、`searchNotes` 缓存分块/词频/向量；写入（upsertNote / deleteNote / appendMemory）后失效（新增导出 `invalidateKnowledgeCache`），减少热路径重复解析与向量计算。
+- **面板体验**：保存栏不再随滚动隐藏（始终可见可点）；玩法页按分类分组并支持一键复制 `/玩法`；设置首页常用项前置（玩法 / 人格 / 共享库 / 记忆 / 模型与成本）；配置分类重排（对话与模型 / 媒体在前）；平台诊断补 Discord / Matrix。
+- **修复**：`scripts/release-checklist.mjs` 占位段引用未声明的 `subPageCount`（4.3.0 误改自 `subPHCount`）导致整脚本 TDZ 崩溃、`docs/发布核对.md` 停在 v4.1.0；修复并补 release-doc 回归断言。
+- 自检 234 → 235（新增 panel-reorg：保存栏、能力接入 RPC/组件、QQ 菜单 10 项、玩法分组、设置排序、配置分类）；RPC 67 → 71；面板错误码 46 → 50；配置键 80 不变；文档同步（README 23 子页 / 235 项，配置矩阵 / 架构数据 / 面板错误码 / 静态扫描重生成）。
+
 ### 4.4.0（2026-12-26）— 全能二期：6 平台 / 多格式知识库 / 语音转写 / 图像生成 / 模块模板 / 英文文档
 
 - **平台扩展**：新增 Discord（Gateway WebSocket + REST，心跳/重连/附件 multipart）与 Matrix（client v3 sync 长轮询 + 媒体上传 + redact）适配器，零新依赖；六平台（QQ / OneBot11 / Telegram / Satori / Discord / Matrix）可同时启用，面板「连接」各有一页（配置 + 权限 + 概览 + 日志/诊断）、配置脱敏（hasToken）、按平台 owners/会话隔离；配置键 `platforms.discord/matrix` + 旧扁平键兼容。

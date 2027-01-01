@@ -73,7 +73,11 @@
 			knowledgeImport: "knowledge.import",
 			knowledgeReindex: "knowledge.reindex",
 			backupList: "backup.list",
-			backupRestore: "backup.restore"
+			backupRestore: "backup.restore",
+			integrationsStatus: "integrations.status",
+			qqMenuGet: "qqmenu.get",
+			qqMenuSet: "qqmenu.set",
+			qqMenuPreset: "qqmenu.preset"
 		};
 		/** 概览页签数据拉取（三路并发，单路失败不拖垮整页） */
 		function useBnnSnapshot(active) {
@@ -632,6 +636,137 @@
 					plugins.length === 0 ? h("p", { className: "imqb-note" }, "没有市场条目。可在上方粘贴索引 URL 或手动放置数据根 market/index.json。") : h("div", { className: "imqb-kv" }, plugins.map((p) => h("div", { key: p.id, className: "imqb-kv-row" },
 						h("div", { className: "imqb-kv-main" }, h("span", { className: "imqb-kv-key" }, p.name + " v" + p.version), h("span", { className: "imqb-kv-value" }, p.description || p.id)),
 						h("span", { className: "imqb-kv-value" }, installedIds.has(p.id) ? h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", disabled: busy === "u:" + p.id, onClick: () => { void uninstallMarket(p.id); } }, "卸载") : h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "i:" + p.id || !p.zipUrl, onClick: () => { void installMarket(p.id); } }, p.zipUrl ? "安装" : "无下载地址")))))));
+		}
+		/** 能力接入层总览：宿主服务 / 插件配置 / 扩展 / 内置能力状态（只读）。 */
+		function BnnIntegrationsSection() {
+			const h = react.createElement;
+			const [data, setData] = react.useState(null);
+			const [err, setErr] = react.useState("");
+			const load = react.useCallback(async () => {
+				setErr("");
+				try { setData(await rpcCall(BNN_ENDPOINT, BNN_METHODS.integrationsStatus)); }
+				catch (e) { setErr("读取失败：" + String((e && e.message) || e)); }
+			}, []);
+			react.useEffect(() => { void load(); }, [load]);
+			const stateLabel = { ready: "已接入", partial: "部分可用", off: "未启用", missing: "宿主缺失" };
+			const stateClass = { ready: "imqb-statusPill imqb-statusPill--ok", partial: "imqb-statusPill imqb-statusPill--warn", off: "imqb-statusPill imqb-statusPill--off", missing: "imqb-statusPill imqb-statusPill--fail" };
+			const items = data && Array.isArray(data.items) ? data.items : [];
+			const groups = [{ id: "host", label: "宿主服务" }, { id: "config", label: "插件配置" }, { id: "extension", label: "外部扩展" }, { id: "builtin", label: "内置能力" }];
+			const sum = data && data.summary ? data.summary : { ready: 0, partial: 0, off: 0, missing: 0 };
+			return h("div", { className: "imqb-stack" },
+				h("div", { className: "imqb-pane-head" },
+					h("h4", { className: "imqb-pane-title" }, "能力接入"),
+					h("span", { className: "imqb-count" }, String(sum.ready || 0) + " 已接入 · " + String(sum.partial || 0) + " 部分 · " + String(sum.off || 0) + " 未启用 · " + String(sum.missing || 0) + " 缺失"),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => { void load(); } }, "刷新")),
+				h("p", { className: "imqb-note" }, "看清哪些能力已经接上、哪些还差配置或宿主服务。宿主缺失项需要先在 DSH 里配置对应服务（LLM / 附件 / 语音 / MCP）。"),
+				err ? h("p", { className: "imqb-note imqb-note--error" }, err) : null,
+				!data && !err ? h("p", { className: "imqb-note" }, "读取中…") : null,
+				groups.map((g) => {
+					const list = items.filter((x) => x.group === g.id);
+					if (list.length === 0) return null;
+					return h("div", { key: g.id, className: "miuix-card" },
+						h("div", { className: "miuix-sectionLabel" }, g.label),
+						list.map((it) => h("div", { key: it.id, className: "imqb-kv-row" },
+							h("span", { className: "imqb-kv-key" }, it.label),
+							h("span", { className: "imqb-kv-value" }, h("span", { className: stateClass[it.state] || "imqb-statusPill" }, stateLabel[it.state] || it.state)),
+							h("div", { className: "imqb-cfg-hint" }, it.detail + (it.fix ? " · 入口：" + it.fix : "")))));
+				}));
+		}
+		/** QQ 官方全局自定义菜单：读当前菜单 / 一键写入推荐 10 项 / 按推荐模板编辑后保存。 */
+		function BnnQqMenuSection() {
+			const h = react.createElement;
+			const [state, setState] = react.useState({ loading: true, error: "", items: [], count: 0, limit: 10 });
+			const [preset, setPreset] = react.useState([]);
+			const [draft, setDraft] = react.useState([]);
+			const [busy, setBusy] = react.useState("");
+			const [msg, setMsg] = react.useState("");
+			const [err, setErr] = react.useState("");
+			const load = react.useCallback(async () => {
+				setState((p) => ({ ...p, loading: true, error: "" }));
+				try {
+					const [cur, pre] = await Promise.all([
+						rpcCall(BNN_ENDPOINT, BNN_METHODS.qqMenuGet).catch((e) => ({ __err: String((e && e.message) || e) })),
+						rpcCall(BNN_ENDPOINT, BNN_METHODS.qqMenuPreset),
+					]);
+					const curItems = cur && Array.isArray(cur.items) ? cur.items : [];
+					setState({ loading: false, error: cur && cur.__err ? cur.__err : "", items: curItems, count: curItems.length, limit: (cur && cur.limit) || 10 });
+					setPreset(pre && Array.isArray(pre.items) ? pre.items : []);
+				} catch (e) {
+					setState({ loading: false, error: String((e && e.message) || e), items: [], count: 0, limit: 10 });
+				}
+			}, []);
+			react.useEffect(() => { void load(); }, [load]);
+			const itemCmd = (it) => String((it && (it.send_message ?? it.sendMessage ?? '')) || '');
+			const editFromCurrent = () => {
+				setDraft(state.items.map((it) => ({ name: String(it.name || ''), cmd: itemCmd(it) })));
+				setMsg("");
+				setErr("");
+			};
+			const applyPreset = () => {
+				setDraft(preset.map((it) => ({ name: String(it.name || ''), cmd: String(it.sendMessage || it.cmd || '') })));
+				setMsg("已载入推荐 10 项，可改完再点「保存菜单」");
+				setErr("");
+			};
+			const setDraftAt = (i, key, value) => setDraft((list) => list.map((x, idx) => (idx === i ? { ...x, [key]: value } : x)));
+			const removeAt = (i) => setDraft((list) => list.filter((_, idx) => idx !== i));
+			const addRow = () => setDraft((list) => (list.length >= 10 ? list : [...list, { name: "", cmd: "/" }]));
+			const save = async () => {
+				if (busy) return;
+				const items = draft.filter((x) => String(x.name || '').trim() && String(x.cmd || '').trim());
+				if (items.length === 0) { setErr("至少需要 1 项（名称与指令都不能为空）"); return; }
+				if (items.length > 10) { setErr("最多 10 项"); return; }
+				setBusy("save"); setErr(""); setMsg("");
+				try {
+					await rpcCall(BNN_ENDPOINT, BNN_METHODS.qqMenuSet, { items: items.map((x) => ({ type: "send_message", name: String(x.name).trim(), sendMessage: String(x.cmd).trim() })) });
+					setMsg("已保存 " + items.length + " 项菜单（单聊生效）");
+					await load();
+				} catch (e) { setErr("保存失败：" + String((e && e.message) || e)); }
+				finally { setBusy(""); }
+			};
+			const writePreset = async () => {
+				if (busy) return;
+				setBusy("preset"); setErr(""); setMsg("");
+				try {
+					await rpcCall(BNN_ENDPOINT, BNN_METHODS.qqMenuSet, { items: preset });
+					setMsg("已写入推荐 10 项菜单（单聊生效）");
+					await load();
+				} catch (e) { setErr("写入失败：" + String((e && e.message) || e)); }
+				finally { setBusy(""); }
+			};
+			const currentRows = state.items.map((it, i) => h("div", { key: "cur-" + i, className: "imqb-kv-row" },
+				h("span", { className: "imqb-kv-key" }, String(i + 1) + ". " + String(it.name || '')),
+				h("span", { className: "imqb-kv-value" }, itemCmd(it) || String(it.type || ''))));
+			return h("div", { className: "imqb-stack" },
+				h("div", { className: "imqb-pane-head" },
+					h("h4", { className: "imqb-pane-title" }, "QQ 菜单（单聊 10 项）"),
+					h("span", { className: "imqb-count" }, "当前 " + String(state.count || 0) + " / " + String(state.limit || 10)),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: state.loading, onClick: () => { void load(); } }, state.loading ? "读取中…" : "刷新")),
+				h("p", { className: "imqb-note" }, "QQ 官方自定义菜单只对单聊生效，最多 10 项（名字≤5 个汉字）。写入后用户需重新打开单聊才会刷新菜单。"),
+				state.error ? h("p", { className: "imqb-note imqb-note--error" }, "读取当前菜单失败：" + state.error + "（需要 QQ 官方机器人已连接）") : null,
+				msg ? h("p", { className: "imqb-note" }, msg) : null,
+				err ? h("p", { className: "imqb-note imqb-note--error" }, err) : null,
+				h("div", { className: "miuix-card" },
+					h("div", { className: "miuix-sectionLabel" }, "当前 QQ 菜单（" + String(state.count || 0) + " 项）"),
+					state.count > 0 ? h("div", { className: "imqb-kv" }, currentRows) : h("p", { className: "imqb-note" }, "QQ 菜单还没有配置。点「一键写入推荐 10 项」即可。")),
+				h("div", { className: "miuix-card" },
+					h("div", { className: "miuix-sectionLabel" }, "推荐 10 项（常用优先）"),
+					h("div", { className: "imqb-kv" }, preset.map((it, i) => h("div", { key: "pre-" + i, className: "imqb-kv-row" },
+						h("span", { className: "imqb-kv-key" }, String(i + 1) + ". " + String(it.name || '')),
+						h("span", { className: "imqb-kv-value" }, String(it.sendMessage || ''))))),
+					h("div", { className: "imqb-tabbar" },
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "preset" || preset.length === 0, onClick: () => { void writePreset(); } }, busy === "preset" ? "写入中…" : "一键写入推荐 10 项"),
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: applyPreset }, "按推荐模板编辑"))),
+				draft.length > 0 ? h("div", { className: "miuix-card" },
+					h("div", { className: "miuix-sectionLabel" }, "编辑菜单（" + String(draft.length) + " / 10）"),
+					draft.map((it, i) => h("div", { key: "dr-" + i, className: "imqb-cfg-field" },
+						h("div", { className: "imqb-row-inline" },
+							h("input", { className: "imqb-cfg-input", placeholder: "名字（≤5 汉字）", value: it.name, onChange: (e) => setDraftAt(i, "name", e.target.value) }),
+							h("input", { className: "imqb-cfg-input", placeholder: "点击后发送的指令（如 /签到）", value: it.cmd, onChange: (e) => setDraftAt(i, "cmd", e.target.value) }),
+							h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "ghost", size: "sm", onClick: () => removeAt(i) }, "移除")))),
+					h("div", { className: "imqb-tabbar" },
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: draft.length >= 10, onClick: addRow }, "加一项"),
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "save", onClick: () => { void save(); } }, busy === "save" ? "保存中…" : "保存菜单"))) : null,
+				h("div", { className: "imqb-tabbar" }, h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: editFromCurrent }, "编辑当前菜单")));
 		}
 		/** 备份列表与恢复（Bot/备份/*.zip；恢复走 zip-slip 防护解压到数据根；需重启引擎让缓存失效）。 */
 		function BnnBackupRestoreSection() {
@@ -1947,6 +2082,7 @@
 						h('summary', null, '高级参数（多数人不用动）'),
 						numField('syncTimeoutMs', 'sync 长轮询超时（ms）', '0-60000，默认 30000；0 表示立即返回。', '30000'))) : null,
 				id === 'qq' ? h('p', { className: 'imqb-cfg-hint' }, 'QQ 账号凭据请在下方绑定卡里扫码/手动绑定；这里只控制启用与主人名单。') : null,
+				id === 'qq' ? h(BnnQqMenuSection) : null,
 				h('div', { className: 'imqb-cfg-field' },
 					h('label', { className: 'imqb-cfg-label' }, '按平台主人（每行一个 ID）'),
 					h('textarea', { className: 'imqb-cfg-textarea', rows: 3, value: draft ? draft.owners : '', onChange: (event) => { const v = event.target.value; setDraft((cur) => cur ? { ...cur, owners: v } : cur); } })),
@@ -3073,6 +3209,7 @@
 					["memory", "记忆"],
 					["cost", "模型与成本"],
 					["extensions", "扩展"],
+					["integrations", "能力接入"],
 					["play", "玩法"],
 					["tasks", "任务"],
 					["features", "功能"],
@@ -3614,17 +3751,20 @@
 					.map((id) => CONFIG_CATEGORIES.find(([gid]) => gid === id))
 					.filter(([, label, desc]) => match(label, desc))
 					.map(([gid, label, desc]) => navRow("cfg-" + gid, label, desc, () => setTab("cfg-" + gid)));
+				// 配置分组重排：常用（对话/模型/媒体/知识）在前，权限/平台/数据/日志/系统在后
 				const CONFIG_GROUPS = [
-					["连接与权限", ["access", "platform"]],
 					["对话与模型", ["chat", "session", "model", "media"]],
+					["连接与权限", ["access", "platform"]],
 					["数据与日志", ["data", "knowledge", "logs", "system"]],
 				];
+				// 常用功能往上提：玩法 / 人格 / 共享库 / 记忆 / 模型与成本 放最前；
+				// 进阶与危险项（功能/工具/规则/主人/路径/扩展/运行排查）往下放。
 				const contentRows = [
+					["play", "玩法", "签到、抽签、猜拳、抽卡等群玩法"],
 					["persona", "人格", "角色卡、默认人格与群级人格"],
 					["knowledge", "共享库", "共享知识库与资料扫描"],
 					["memory", "记忆", "群记忆、人物小传与数据浏览"],
 					["cost", "模型与成本", "调用次数、耗时、token 统计"],
-					["play", "玩法", "签到、抽签、猜拳、抽卡等群玩法"],
 					["tasks", "任务", "定时任务与后台周期任务"],
 				].filter(([id, label, desc]) => match(label, desc)).map(([id, label, desc]) => navRow("page-" + id, label, desc, () => setTab(id)));
 				const systemRows = [
@@ -3634,6 +3774,7 @@
 					["owners", "主人", "主人名单与识别策略"],
 					["paths", "路径", "数据目录、备份与自检补全"],
 					["extensions", "扩展", "MCP 服务器与插件市场"],
+					["integrations", "能力接入", "宿主服务与能力接入状态"],
 					["runtime", "运行与排查", "结构化日志、诊断与传输探针"],
 				].filter(([id, label, desc]) => match(label, desc)).map(([id, label, desc]) => navRow("page-" + id, label, desc, () => setTab(id)));
 				const moreRows = [
@@ -3654,29 +3795,44 @@
 					backupMsg ? h("p", { className: backupMsg.startsWith("✅") ? "imqb-note" : "imqb-note imqb-note--error" }, backupMsg) : null);
 			})();
 
+			const PLAY_TAG_ORDER = ["每日", "对战", "随机", "互动", "账户", "工具"];
 			const playPane = (0, react.createElement)("div", { className: "imqb-stack" },
 				(0, react.createElement)("div", { className: "imqb-pane-head" },
-					(0, react.createElement)("h4", { className: "imqb-pane-title" }, "玩法"),
+					(0, react.createElement)("h4", { className: "imqb-pane-title" }, "玩法面板"),
 					(0, react.createElement)("span", { className: "imqb-count" }, PLAY_ITEMS.length + " 个"),
+					(0, react.createElement)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "outline", size: "sm",
+						onClick: () => { void copyPlayCmd("/玩法"); },
+					}, "复制 /玩法"),
 					(0, react.createElement)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 						variant: "outline", size: "sm",
 						onClick: () => { void copyPlayCmd(PLAY_ITEMS.map((x) => x[0]).join(" ")); },
 					}, "复制全部")),
 				(0, react.createElement)("p", { className: "imqb-pane-desc" },
-					"在群里发这些命令就能玩。点任意一项复制命令，回群粘贴即可；积分全玩法共用同一本账。"),
+					"在群里发这些命令就能玩。点任意一项复制命令，回群粘贴即可；积分全玩法共用同一本账。常用玩法已按「每日 → 对战 → 随机 → 互动 → 账户 → 工具」排好。"),
 				playMsg ? (0, react.createElement)("p", { className: "imqb-mgmt-msg" }, playMsg) : null,
-				(0, react.createElement)("div", { className: "imqb-play" },
-					PLAY_ITEMS.map(([cmd, desc, tag]) => (0, react.createElement)("button", {
-						key: cmd, type: "button",
-						className: "imqb-play-item" + (playCopied === cmd ? " imqb-play-item--copied" : ""),
-						title: "点击复制 " + cmd,
-						onClick: () => { void copyPlayCmd(cmd); },
-					},
-						(0, react.createElement)("span", { className: "imqb-play-top" },
-							(0, react.createElement)("code", { className: "imqb-play-cmd" }, cmd),
-							(0, react.createElement)("span", { className: "imqb-play-tag" }, tag)),
-						(0, react.createElement)("span", { className: "imqb-play-desc" }, desc),
-						(0, react.createElement)("span", { className: "imqb-play-copy" }, playCopied === cmd ? "已复制 ✓" : "点击复制")))));
+				...PLAY_TAG_ORDER.map((tag) => {
+					const list = PLAY_ITEMS.filter((x) => x[2] === tag);
+					if (list.length === 0) return null;
+					return (0, react.createElement)("div", { key: tag, className: "imqb-playGroup" },
+						(0, react.createElement)("div", { className: "imqb-playGroupTitle" }, tag + "（" + list.length + "）"),
+						(0, react.createElement)("div", { className: "imqb-play" },
+							list.map(([cmd, desc, tg]) => (0, react.createElement)("button", {
+								key: cmd, type: "button",
+								className: "imqb-play-item" + (playCopied === cmd ? " imqb-play-item--copied" : ""),
+								title: "点击复制 " + cmd,
+								onClick: () => { void copyPlayCmd(cmd); },
+							},
+								(0, react.createElement)("span", { className: "imqb-play-top" },
+									(0, react.createElement)("code", { className: "imqb-play-cmd" }, cmd),
+									(0, react.createElement)("span", { className: "imqb-play-tag" }, tg)),
+								(0, react.createElement)("span", { className: "imqb-play-desc" }, desc),
+								(0, react.createElement)("span", { className: "imqb-play-copy" }, playCopied === cmd ? "已复制 ✓" : "点击复制")))));
+				}),
+				(0, react.createElement)("div", { className: "miuix-card" },
+					(0, react.createElement)("div", { className: "miuix-sectionLabel" }, "把常用玩法放到 QQ 单聊菜单"),
+					(0, react.createElement)("p", { className: "imqb-note" }, "QQ 官方单聊菜单最多 10 项，可在「连接 › QQ 官方 › 配置」里一键写入推荐菜单（玩法/签到/抽签/猜拳/掷骰/抽卡/宝箱/红包/积分/排行榜）。"),
+					(0, react.createElement)(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => goTo("connect", "qq") }, "去 QQ 菜单设置")));
 
 			/* ── 方案 B：5 域外壳 ── */
 			const currentDomain = SECTIONS.find((x) => x[0] === section) || ["", section];
@@ -3789,6 +3945,8 @@
 								seen("cost") ? h(BnnCostSection) : null),
 							h("div", { className: paneWrapClass("extensions"), style: { display: tab === "extensions" ? "" : "none" } },
 								seen("extensions") ? h(BnnExtensionsSection) : null),
+							h("div", { className: paneWrapClass("integrations"), style: { display: tab === "integrations" ? "" : "none" } },
+								seen("integrations") ? h(BnnIntegrationsSection) : null),
 							h("div", { className: paneWrapClass("play"), style: { display: tab === "play" ? "" : "none" } },
 								seen("play") ? playPane : null),
 							h("div", { className: paneWrapClass("tasks"), style: { display: tab === "tasks" ? "" : "none" } },

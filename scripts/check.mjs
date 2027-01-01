@@ -6852,7 +6852,7 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!/10 组/.test(rd142)) problems142.push('README 配置分组数应为 10');
     const cfgKeyCount142 = [...readFileSync(join(ROOT, 'lib/config.js'), 'utf8').matchAll(/^    ([a-zA-Z][a-zA-Z0-9]*): Schema/gm)].length;
     if (!new RegExp(cfgKeyCount142 + ' 项配置').test(rd142)) problems142.push('README 配置项数应为 ' + cfgKeyCount142);
-    if (!/234 项/.test(rd142)) problems142.push('README 自检数应写成 234 项（当前实际）');
+    if (!/235 项/.test(rd142)) problems142.push('README 自检数应写成 235 项（当前实际）');
     if (/140\+ 项|153 项|154 项/.test(rd142)) problems142.push('README 有过期自检数');
     // docs/README 的配置键数也要与实现一致（曾漂成 84）
     const idx142 = readFileSync(join(ROOT, 'docs/README.md'), 'utf8');
@@ -6892,6 +6892,12 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     if (!pj143.scripts || !/release-checklist/.test(pj143.scripts['release-checklist'] || '')) problems143.push('package.json 缺 release-checklist 脚本');
     const shipSrc143 = readFileSync(join(ROOT, 'scripts/ship.mjs'), 'utf8');
     if (!/release-checklist/.test(shipSrc143)) problems143.push('ship 没有先跑发布前核对');
+    // 占位段不能用「后面才声明」的子页计数变量（4.3.0 误改 subPHCount→subPageCount 导致整脚本 TDZ 崩溃、文档停在旧版本）
+    const rcSrc143 = readFileSync(join(ROOT, 'scripts/release-checklist.mjs'), 'utf8');
+    const rcCut143 = rcSrc143.indexOf('== 发布前核对');
+    const rcHead143 = rcCut143 > 0 ? rcSrc143.slice(0, rcCut143) : rcSrc143;
+    if (/subPageCount/.test(rcHead143)) problems143.push('release-checklist 占位段引用了后面才声明的 subPageCount（应使用 subPHCount）');
+    if (!/subPHCount/.test(rcHead143)) problems143.push('release-checklist 占位段缺子页计数（subPHCount）');
     // 发版说明必须是「上一已发布版本 → 本次版本」的全部更新（累积，不是只写最后一条）
     const relSrc143 = readFileSync(join(ROOT, 'scripts/release.mjs'), 'utf8');
     if (!/function changelogSections\(/.test(relSrc143) || !/latestReleasedBefore\(/.test(relSrc143)) problems143.push('release.mjs 没有累积发布说明（只取单版本，丢中间未发版的更新）');
@@ -12501,6 +12507,64 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
     else fail('allround2', problems234.slice(0, 2).join(' | '));
   } catch (error) {
     fail('allround2', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
+  }
+}
+
+/* ── 235. 面板重排与接入层：保存栏不随滚动隐藏 / 接入状态 / QQ 菜单 10 项 / 玩法分组 ── */
+{
+  try {
+    const problems235 = [];
+    const cli235 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    // ① 保存栏不随滚动隐藏（隐藏态只作用于 Dock/收起把手；保存栏强制可见可点）
+    if (!/\.bpx-console\.bpx-chrome-hidden \.imqb-cfg-actionbar \{[^}]*opacity: 1 !important/.test(cli235)) problems235.push('保存栏滚动隐藏态没有强制可见');
+    if (!/\.bpx-console\.bpx-chrome-hidden \.imqb-cfg-actionbar \{[^}]*pointer-events: auto !important/.test(cli235)) problems235.push('保存栏滚动隐藏态没有强制可点');
+    // ② 接入状态层：RPC + 组件 + 宿主服务识别
+    const rpc235 = readFileSync(join(ROOT, 'lib/ui/rpc.js'), 'utf8');
+    for (const k of ['integrationsStatus', 'qqMenuGet', 'qqMenuSet', 'qqMenuPreset']) if (!rpc235.includes(k)) problems235.push('RPC 缺 ' + k);
+    if (!/function BnnIntegrationsSection\(/.test(cli235)) problems235.push('client 缺能力接入组件');
+    if (!/function BnnQqMenuSection\(/.test(cli235)) problems235.push('client 缺 QQ 菜单组件');
+    // ③ QQ 菜单 10 项预设：正好 10 项、名字≤10 字符、都带 sendMessage
+    const preset = await import(join(ROOT, 'lib/base/qq-menu-preset.js'));
+    const items = preset.qqMenuPresetItems();
+    if (items.length !== 10) problems235.push('QQ 菜单预设不是 10 项：' + items.length);
+    for (const it of items) {
+      if (!it.name || !it.sendMessage || !String(it.sendMessage).startsWith('/')) problems235.push('菜单项不合法：' + JSON.stringify(it));
+    }
+    // ④ 玩法面板按分类分组 + 快捷 /玩法
+    if (!/PLAY_TAG_ORDER/.test(cli235) || !/imqb-playGroup/.test(cli235)) problems235.push('玩法面板没按分类分组');
+    if (!/复制 \/玩法/.test(cli235)) problems235.push('玩法面板缺复制 /玩法');
+    // ⑤ 设置首页排序：玩法/人格在前，系统维护在后
+    const homeIdx235 = cli235.indexOf('const contentRows = [');
+    if (homeIdx235 < 0) problems235.push('设置首页缺 contentRows');
+    else {
+      const seg = cli235.slice(homeIdx235, homeIdx235 + 900);
+      const iPlay = seg.indexOf('"play"');
+      const iPersona = seg.indexOf('"persona"');
+      const iCost = seg.indexOf('"cost"');
+      if (!(iPlay >= 0 && iPersona > iPlay && iCost > iPersona)) problems235.push('设置首页常用项顺序不对');
+    }
+    // ⑥ 配置分类顺序：对话与模型在前
+    const catIdx = cli235.indexOf('const CONFIG_CATEGORIES = [');
+    if (catIdx < 0) problems235.push('缺 CONFIG_CATEGORIES');
+    else {
+      const seg = cli235.slice(catIdx, catIdx + 500);
+      if (!/\["chat", "对话与回复"/.test(seg)) problems235.push('配置分类没有把对话放前面');
+    }
+    // ⑦ 接入状态逻辑：宿主缺失/已启用/部分可用
+    const { integrationsStatus } = await import(join(ROOT, 'lib/integrations/status.js'));
+    const st235 = integrationsStatus({ ctx: { get: (k) => (k === 'llm' || k === 'attachments' ? {} : null) }, base: { dataRoot: join(ROOT, '.tmp', 'no-such-root') }, config: { vision: { enabled: true, provider: 'p', model: 'm' }, imageGen: { enabled: false }, platforms: { qq: { enabled: true } } }, modules: null });
+    if (!st235 || st235.ok !== true || !Array.isArray(st235.items)) problems235.push('integrationsStatus 返回不对');
+    else {
+      const byId = Object.fromEntries(st235.items.map((x) => [x.id, x]));
+      if (byId['host.llm']?.state !== 'ready' || byId['host.attachments']?.state !== 'ready') problems235.push('接入状态没识别宿主服务');
+      if (byId['host.speechToText']?.state !== 'missing') problems235.push('接入状态没识别缺失服务');
+      if (byId['config.vision']?.state !== 'ready') problems235.push('视觉已配置应为 ready');
+      if (byId['config.imageGen']?.state !== 'off') problems235.push('图像生成关闭应为 off');
+    }
+    if (problems235.length === 0) pass('panel-reorg', '保存栏滚动不隐藏 + 能力接入状态 + QQ 菜单 10 项 + 玩法分组/快捷 + 设置常用项前置 + 配置分类重排');
+    else fail('panel-reorg', problems235.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('panel-reorg', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 140));
   }
 }
 
