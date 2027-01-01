@@ -12701,6 +12701,46 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 238. 图片下载 SSRF 校验（lookup 而非 c-ares）+ 原生看图优先于 ocr_image（4.6.2） ── */
+{
+  try {
+    const problems238 = [];
+    // ① SSRF 地址判定：IPv4 私有段 + IPv6 私有/回环/链路本地/组播/IPv4 映射
+    const att238 = await import(join(ROOT, 'lib/transport/attachment.js'));
+    if (typeof att238.isPrivateAddress !== 'function') problems238.push('attachment.js 没导出 isPrivateAddress');
+    else {
+      for (const ip of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.1.1', '169.254.1.1', '224.0.0.1', '::1', '::', 'fc00::1', 'fd12::34', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1']) {
+        if (att238.isPrivateAddress(ip) !== true) problems238.push('私有地址没拦住：' + ip);
+      }
+      for (const ip of ['8.8.8.8', '36.155.186.210', '2409:8c20:818:111::dd', '::ffff:8.8.8.8']) {
+        if (att238.isPrivateAddress(ip) !== false) problems238.push('公网地址被误拦：' + ip);
+      }
+    }
+    // ② 解析改用系统 lookup（Android/Termux 的 c-ares resolve4 会 ECONNREFUSED），resolve4 仅兜底
+    const attSrc238 = readFileSync(join(ROOT, 'lib/transport/attachment.js'), 'utf8');
+    if (!/lookup\(hostname, \{ all: true, family: 0 \}\)/.test(attSrc238)) problems238.push('assertSafeHostname 没用系统 lookup 解析');
+    if (!/resolve4\(hostname\)/.test(attSrc238)) problems238.push('assertSafeHostname 缺 resolve4 兜底');
+    if (!/media\.download-fail/.test(attSrc238)) problems238.push('下载失败没写诊断');
+    // ③ 入站看图链路：无附件服务/无本地图片都有诊断；原生看图优先于 ocr_image
+    const inb238 = readFileSync(join(ROOT, 'lib/transport/inbound.js'), 'utf8');
+    if (!/inbound\.image-skip/.test(inb238)) problems238.push('buildImageBlocks 缺跳过诊断');
+    const media238 = readFileSync(join(ROOT, 'lib/base/media.js'), 'utf8');
+    if (/视觉理解未启用：先在配置里打开 vision\.enabled 并填 provider\/model/.test(media238)) problems238.push('media.js 仍把「未启用」和「未配 provider/model」混成同一句');
+    if (!/识屏\/OCR 未配置视觉模型/.test(media238)) problems238.push('media.js 缺「未配置视觉模型」的独立提示');
+    const mmedia238 = readFileSync(join(ROOT, 'modules/misc-pack/engines/misc-media/index.mjs'), 'utf8');
+    if (!/不要调用本工具/.test(mmedia238)) problems238.push('ocr_image 工具描述没强调已附带图片直接看');
+    if (/被问到图片里的文字时先用 ocr_image/.test(mmedia238)) problems238.push('misc-media 提示词仍在引导先调 ocr_image');
+    const tg238 = readFileSync(join(ROOT, 'lib/prompt/tool-guide.js'), 'utf8');
+    if (!/不要调用 ocr_image/.test(tg238)) problems238.push('tool-guide 没强调原生看图优先');
+    const catalog238 = readFileSync(join(ROOT, 'docs/工具清单.md'), 'utf8');
+    if (!/不要调用本工具/.test(catalog238)) problems238.push('docs/工具清单.md 未同步 ocr_image 新描述（运行 node scripts/tools-catalog.mjs）');
+    if (problems238.length === 0) pass('vision-download', '图片下载 SSRF 校验改用系统 lookup + IPv6 私有段拦截 + 下载/看图诊断 + 原生看图优先于 ocr_image');
+    else fail('vision-download', problems238.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('vision-download', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;

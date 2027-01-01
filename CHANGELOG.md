@@ -1,3 +1,11 @@
+### 4.6.2（2027-01-01）— 修复图片下载静默失败（SSRF 校验误用 c-ares）+ 原生看图优先于 ocr_image
+
+- **修复 QQ 图片/文件下载全部静默失败**：`lib/transport/attachment.js` 的 `assertSafeHostname` 用 `dns.promises.resolve4`（c-ares），在 Android/Termux 上实测报 `queryA ECONNREFUSED` → 所有图片/视频/文件下载失败、`downloadedFiles` 为空 → 入站组装不出 image block，模型只看到 `Image: <URL>` 文本 → 退化成调用 `ocr_image`，而识屏模型未配置时报「视觉理解未启用」。改用 `dns.promises.lookup`（系统 getaddrinfo，实测可解析 `multimedia.nt.qq.com.cn`），`resolve4` 仅兜底；同时补全 SSRF 地址判定：IPv6 回环/未指定/唯一本地 fc00::/7/链路本地 fe80::/10/组播 ff00::/8 与 IPv4 映射地址，导出 `isPrivateAddress` 供自检。
+- **下载/看图诊断**：新增 diag `media.downloaded / media.download-skip / media.download-fail` 与 `inbound.image-skip`（无附件服务 / 附件未下载成图片），失败不再静默。
+- **原生看图优先，ocr_image 只作兜底**：`ocr_image` 工具描述、misc-media 提示词、`lib/prompt/tool-guide.js` 新增「看图」分类——消息已附带图片（模型能直接看到）时直接看图回答，**不要调用 ocr_image**；只有图片只有本地路径/URL 且模型看不到图时才用（需配置 `vision.provider/model`）。
+- **误报文案修复**：`lib/base/media.js` 区分「识屏/OCR 未启用（vision.enabled=false）」与「识屏/OCR 未配置视觉模型（缺 provider/model）」，不再把已开启的视觉理解说成未启用，并注明模型原生看图不受此项影响。
+- 自检 237 → 238（新增 `vision-download`：私有/公网地址判定 + lookup 接线 + 诊断 + 文案/提示词）；`docs/工具清单.md` / `docs/配置矩阵.md` / `docs/架构数据.md` 重生成。
+
 ### 4.6.1（2027-01-01）— 修复成本台账从不入账 + 共享库表单窄屏挤压 + embedding 缓存压缩
 
 - **修复「模型与成本」恒为 0**：`lib/index.js` 的 `base.generateText` 调 `llm.callText` 时没传 `dataRoot`，`recordCall` 收到空串直接跳过 → `state/cost-ledger.json` 从未落盘，面板永远是 0 次调用。现传 `dataRoot: base.dataRoot`，后台生成（日记/群史/回忆录/生活模拟/小测等走 `generateText`）都会按天/模型/来源入账；新增 `cost-wiring` 断言（静态接线 + callText 失败路径落账行为验证）。

@@ -268,7 +268,7 @@ export default {
     /* ── 只读工具 ── */
     ctx.tool({
       name: 'ocr_image',
-      description: '识别图片文字（OCR）。传本地绝对路径或 http(s) 图片 URL；被问到图里的文字/截图内容时用，不要凭空编造。',
+      description: '识别图片文字（OCR，需要先配置识屏模型）。仅当图片以本地路径或 http(s) URL 提供、且当前对话里没有直接附带图片（你看不到图）时才用；如果消息里已附带图片（你能直接看到），请直接阅读图片内容，不要调用本工具。',
       parameters: { type: 'object', properties: { image: { type: 'string', description: '绝对路径或 http(s) URL' }, prompt: { type: 'string', description: '可选：额外要求（如只取表格/翻译）' } }, required: ['image'] },
       run: async (args) => {
         if (!ctx.base.media?.ocrImage) return { ok: false, error: '媒体能力未就绪' };
@@ -298,7 +298,7 @@ export default {
 
     ctx.prompt({
       name: 'misc-media:hint',
-      text: '媒体能力：/朗读 <文本>（TTS 语音）、/识屏（识别图片文字）、/画图 <描述>（图像生成，需配置）、/表情包 添加/发送/列表/删除。被问到图片里的文字时先用 ocr_image 识别，不要编造；语音合成未配置时照实说明原因。',
+      text: '媒体能力：/朗读 <文本>（TTS 语音）、/识屏（识别图片文字）、/画图 <描述>（图像生成，需配置）、/表情包 添加/发送/列表/删除。消息里已附带图片时优先直接看图回答，不要调用 ocr_image；只有图片只有路径/URL 且你看不到图时才用 ocr_image（需配置 vision.provider/model，未配置就照实说明）；语音合成未配置时照实说明原因。',
     });
   },
 };
