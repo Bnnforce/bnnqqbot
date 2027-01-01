@@ -279,7 +279,7 @@ QQ 机器人自己的工具（记忆/玩法/群管/B站等）由主插件在 hos
 | `reasoningEffort` | （空） | 思考强度（reasoningEffort）：留空跟随模型默认；模型目录声明了可选值（如 low/medium/high）时面板直接列出 |
 | `imageGen` | — | 图像生成（OpenAI 兼容 images API，默认关闭；见下） |
 | `vision` / `sendFile` | — | 视觉理解（默认开启：支持图片输入的模型直接读图；`vision.provider/model` 用于 /识屏）/ 图像生成（默认关闭，OpenAI 兼容 images API） / 文件发送开关 |
-| `media` / `backup` / `dedup` / `outbox` / `send` / `diag` / `logging` / `knowledge` / `recentMedia` / `newcomer` / `pairing` / `llm` / `qq` / `onebot` | — | 富媒体下载与清理、备份上限、入站去重、出站队列、发送节奏（速率 / 突发 / 分条间隔 / 频控重试）、结构化日志保留天数、启动时自动扫描资料进共享库 |
+| `media` / `backup` / `dedup` / `outbox` / `send` / `diag` / `logging` / `knowledge` / `recentMedia` / `newcomer` / `pairing` / `llm` / `qq` / `onebot` | — | 富媒体下载与清理、备份上限、入站去重、出站队列、发送节奏（速率 / 突发 / 分条间隔 / 频控重试）、结构化日志保留天数、启动时自动扫描资料进共享库；`knowledge.embedding*` 可启用 embedding 语义检索（默认关闭，失败自动降级关键词检索） |
 | `toolsRead` | true | 注册只读工具（数据查询与官方 OpenAPI 只读能力） |
 | `toolsWrite` | true | 注册写工具（会改数据；含管理类官方接口） |
 | `toolsPlay` | true | 注册玩法工具（积分/抽签/骰子等） |

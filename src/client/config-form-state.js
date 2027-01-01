@@ -133,7 +133,7 @@
 		/** 与 ConfigSchema 的 logging 默认值一致 */
 		const DEFAULT_LOGGING = { keepDays: 7 };
 		/** 与 ConfigSchema 的 knowledge 默认值一致 */
-		const DEFAULT_KNOWLEDGE = { autoScan: true };
+		const DEFAULT_KNOWLEDGE = { autoScan: true, embeddingEnabled: false, embeddingBaseUrl: "", embeddingApiKey: "", embeddingModel: "", embeddingTimeoutMs: 20000 };
 		/** 与 ConfigSchema 的 send 默认值一致 */
 		const DEFAULT_SEND = { ratePerSec: 5, burst: 10, chunkGapMs: 300, rateLimitRetryDelaysMs: [700, 2000] };
 		/** 与 ConfigSchema 的 dedup 默认值一致 */
@@ -240,7 +240,12 @@
 				keepDays: Number(form.logging.keepDays ?? DEFAULT_LOGGING.keepDays)
 			};
 			if (form.knowledge !== void 0) normalized.knowledge = {
-				autoScan: form.knowledge.autoScan !== false
+				autoScan: form.knowledge.autoScan !== false,
+				embeddingEnabled: form.knowledge.embeddingEnabled === true,
+				embeddingBaseUrl: String(form.knowledge.embeddingBaseUrl ?? "").trim(),
+				embeddingApiKey: String(form.knowledge.embeddingApiKey ?? "").trim(),
+				embeddingModel: String(form.knowledge.embeddingModel ?? "").trim(),
+				embeddingTimeoutMs: Number(form.knowledge.embeddingTimeoutMs ?? DEFAULT_KNOWLEDGE.embeddingTimeoutMs)
 			};
 			if (form.send !== void 0) normalized.send = {
 				ratePerSec: Number(form.send.ratePerSec ?? DEFAULT_SEND.ratePerSec),

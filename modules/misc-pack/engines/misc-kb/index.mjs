@@ -79,6 +79,14 @@ export default {
       if (!k) throw new Error('基础层知识记忆库未接上（ctx.base.kinds.knowledge 缺失）');
       return k;
     };
+    /** P0 语义检索：优先混合（embedding），未启用/失败自动降级回 BM25+哈希向量 */
+    const searchHits = async (gk, q, opts = {}) => {
+      const k = needK();
+      if (typeof k.searchNotesHybrid === 'function') {
+        try { return await k.searchNotesHybrid(depsOf(), gk, q, opts); } catch { /* 降级 */ }
+      }
+      return k.searchNotes(depsOf(), gk, q, opts);
+    };
     /** 旧 kb.json（只读，用于一次性迁移） */
     const legacyAll = () => {
       try { return ctx.data && typeof ctx.data.json === 'function' ? (ctx.data.json('kb.json', {}) || {}) : {}; } catch { return {}; }
@@ -169,7 +177,7 @@ export default {
       if (raw.startsWith('搜索 ') || raw.startsWith('search ')) {
         const q = raw.slice(raw.indexOf(' ') + 1).trim();
         if (!q) return '格式：' + cmd + ' 搜索 <关键词>';
-        const hits = needK().searchNotes(depsOf(), gk, q, { topK: 3 });
+        const hits = await searchHits(gk, q, { topK: 3 });
         if (!hits.length) return '没有找到相关内容。';
         return ['🔎 搜索：' + q.slice(0, 40), ''].concat(hits.map((h, i) => (i + 1) + '. 《' + h.title + '》' + (h.scope === 'global' && gk !== 'global' ? '（共享）' : '') + ' ' + String(h.text).replace(/\n/g, ' ').slice(0, 220))).join('\n');
       }
@@ -241,7 +249,7 @@ export default {
         const gk = gkOf(p); const q = String(p.args || '').trim();
         await ensureMigrated(gk);
         if (!q) return '格式：/问 <问题>';
-        const hits = needK().searchNotes(depsOf(), gk, q, { topK: 3 });
+        const hits = await searchHits(gk, q, { topK: 3 });
         if (!hits.length) return '知识库里没有找到相关内容（先 /知识 添加 或 导入）。';
         const lines = ['🔎 **关于**：' + q.slice(0, 60), ''];
         hits.forEach((h, i) => { lines.push((i + 1) + '. 《' + h.title + '》' + (h.scope === 'global' && gk !== 'global' ? '（共享）' : '') + ' ' + h.text.slice(0, 300).replace(/\n/g, ' ')); lines.push(''); });
@@ -261,7 +269,7 @@ export default {
         if (!q) return { ok: false, error: '缺少 query' };
         const topK = Math.max(1, Math.min(5, Number(args?.top_k) || 3));
         await ensureMigrated(gk);
-        const hits = needK().searchNotes(depsOf(), gk, q, { topK }).map((h) => ({ title: h.title, text: h.text, noteId: h.noteId }));
+        const hits = (await searchHits(gk, q, { topK })).map((h) => ({ title: h.title, text: h.text, noteId: h.noteId }));
         return { ok: true, query: q, hits, count: hits.length, note: hits.length ? '' : '知识库里没有找到相关内容' };
       },
     });
@@ -280,7 +288,7 @@ export default {
         const topK = Math.max(1, Math.min(5, Number(args?.top_k) || 3));
         const kind = String(args?.kind ?? '').trim();
         await ensureMigrated(gk);
-        const hits = needK().searchNotes(depsOf(), gk, q, { topK: kind ? 8 : topK })
+        const hits = (await searchHits(gk, q, { topK: kind ? 8 : topK }))
           .filter((h) => !kind || h.kind === kind).slice(0, topK)
           .map((h) => ({ title: h.title, text: h.text, kind: h.kind, noteId: h.noteId }));
         return { ok: true, query: q, hits, count: hits.length, note: hits.length ? '' : '知识记忆库里没有找到相关内容' };

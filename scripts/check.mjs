@@ -12568,6 +12568,103 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 236. P0 向量化知识库：embedding 配置/调用/缓存/混合检索/降级/重建 ── */
+{
+  try {
+    const problems236 = [];
+    const { initBase: ib236 } = await import(join(ROOT, 'lib/base/index.js'));
+    const emb236 = await import(join(ROOT, 'lib/base/embedding.js'));
+    const { describeConfigSchema: dcs236 } = await import(join(ROOT, 'lib/config-meta.js'));
+    // ① 配置键存在且分组正确
+    const desc236 = dcs236();
+    const fields236 = [];
+    const walk236 = (fs) => { for (const f of fs || []) { fields236.push(f); if (f.type === 'object') walk236(f.fields); } };
+    walk236(desc236.fields);
+    const byPath236 = Object.fromEntries(fields236.map((f) => [f.path, f]));
+    for (const k of ['knowledge.embeddingEnabled', 'knowledge.embeddingBaseUrl', 'knowledge.embeddingApiKey', 'knowledge.embeddingModel', 'knowledge.embeddingTimeoutMs']) {
+      if (!byPath236[k]) problems236.push('config 缺键 ' + k);
+    }
+    if (byPath236['knowledge.embeddingEnabled'] && byPath236['knowledge.embeddingEnabled'].group !== 'knowledge') problems236.push('embedding 键不在知识记忆组');
+    // ② embedding 模块就绪条件
+    if (emb236.embeddingReady({ enabled: true, baseUrl: '', model: 'm' })) problems236.push('缺 baseUrl 不应 ready');
+    if (emb236.embeddingReady({ enabled: false, baseUrl: 'https://x/v1', model: 'm' })) problems236.push('未启用不应 ready');
+    if (!emb236.embeddingReady({ enabled: true, baseUrl: 'https://x/v1', model: 'm' })) problems236.push('合法配置应 ready');
+    const ws236 = mkdtempSync(join(tmpdir(), 'bnn-emb-236-'));
+    const quiet236 = { info() {}, warn() {}, error() {}, debug() {} };
+    const config236 = { personaScaffold: false, knowledge: { autoScan: false, embeddingEnabled: true, embeddingBaseUrl: 'https://embed.test/v1', embeddingApiKey: 'sk-test', embeddingModel: 'm1', embeddingTimeoutMs: 20000 } };
+    const base236 = ib236({ workspace: ws236, logger: quiet236, config: config236 });
+    const kb236 = base236.kinds.knowledge;
+    emb236.resetEmbeddingMemoryCache();
+    let calls236 = 0;
+    const vecOf236 = (t) => {
+      const s = String(t || '');
+      if (/星|银河|夜空/.test(s)) return [1, 0, 0];
+      if (/聚餐|报名/.test(s)) return [0, 1, 0];
+      return [0, 0, 1];
+    };
+    const fetchOk236 = async (url, init) => {
+      calls236 += 1;
+      const body = JSON.parse(init.body);
+      const inputs = Array.isArray(body.input) ? body.input : [body.input];
+      if (!/\/embeddings$/.test(url) || body.model !== 'm1' || init.headers.authorization !== 'Bearer sk-test') problems236.push('embedding 请求格式不对：' + url);
+      return { ok: true, status: 200, json: async () => ({ data: inputs.map((t, i) => ({ index: i, embedding: vecOf236(t) })) }) };
+    };
+    // ③ 两篇笔记：天文（无「银河」字面）/ 活动
+    const G236 = 'G_EMB_236';
+    await kb236.upsertNote(base236.deps, G236, { kind: 'knowledge', title: '天文', body: '夜空的繁星很密集', byId: 'U1' });
+    await kb236.upsertNote(base236.deps, G236, { kind: 'knowledge', title: '活动', body: '本周五聚餐报名找群主', byId: 'U1' });
+    // ④ 混合检索：语义命中《天文》（via=embedding）
+    const hits236 = await kb236.searchNotesHybrid(base236.deps, G236, '银河', { topK: 3, shared: false, fetchImpl: fetchOk236 });
+    if (!hits236.length || hits236[0].title !== '天文' || hits236[0].via !== 'embedding') problems236.push('语义检索没召回《天文》：' + JSON.stringify(hits236.slice(0, 2)));
+    // ⑤ 缓存命中：同一文本再次向量化不再请求 fetch；文件落盘且不泄漏 apiKey
+    const before236 = calls236;
+    const embAgain236 = await emb236.embedWithCache(base236.deps, ['天文\n夜空的繁星很密集'], { fetchImpl: fetchOk236 });
+    if (!embAgain236.ok || embAgain236.fetched !== 0 || calls236 !== before236) problems236.push('向量缓存没命中（重复请求）');
+    const cacheFile236 = join(base236.dataRoot, 'content', 'knowledge', '_embeddings.json');
+    if (!existsSync(cacheFile236)) problems236.push('向量缓存没落盘');
+    else {
+      try {
+        const raw236 = readFileSync(cacheFile236, 'utf8');
+        const cj236 = JSON.parse(raw236);
+        if (cj236.model !== 'm1' || !cj236.entries || !Object.keys(cj236.entries).length) problems236.push('缓存文件内容不对');
+        if (/sk-test/.test(raw236)) problems236.push('缓存文件泄漏 apiKey');
+      } catch { problems236.push('缓存文件不是合法 JSON'); }
+    }
+    // ⑥ 未启用时降级：via=lexical 且不发请求
+    const baseOff236 = ib236({ workspace: ws236, logger: quiet236, config: { personaScaffold: false, knowledge: { autoScan: false, embeddingEnabled: false, embeddingBaseUrl: 'https://embed.test/v1', embeddingModel: 'm1' } } });
+    const offHits236 = await kb236.searchNotesHybrid(baseOff236.deps, G236, '聚餐', { topK: 3, shared: false, fetchImpl: fetchOk236 });
+    if (!offHits236.length || offHits236[0].via !== 'lexical' || offHits236[0].title !== '活动') problems236.push('未启用 embedding 时降级不对：' + JSON.stringify(offHits236.slice(0, 1)));
+    // ⑦ 接口失败降级：HTTP 500 → 关键词结果；embedTexts 失败/超时/维度语义
+    const fetchFail236 = async () => ({ ok: false, status: 500, text: async () => 'boom' });
+    const failHits236 = await kb236.searchNotesHybrid(base236.deps, G236, '聚餐', { topK: 3, shared: false, fetchImpl: fetchFail236 });
+    if (!failHits236.length || failHits236[0].via !== 'lexical' || failHits236[0].title !== '活动') problems236.push('embedding 接口失败没降级：' + JSON.stringify(failHits236.slice(0, 1)));
+    const failEmb236 = await emb236.embedTexts(base236.deps, ['x'], { fetchImpl: fetchFail236 });
+    if (failEmb236.ok !== false || !/HTTP 500/.test(String(failEmb236.error))) problems236.push('embedTexts 失败语义不对：' + JSON.stringify(failEmb236));
+    const fetchTimeout236 = async () => { throw new Error('The operation was aborted due to timeout'); };
+    const toEmb236 = await emb236.embedTexts(base236.deps, ['x'], { fetchImpl: fetchTimeout236 });
+    if (toEmb236.ok !== false || !/超时/.test(String(toEmb236.error))) problems236.push('embedTexts 超时语义不对：' + JSON.stringify(toEmb236));
+    const fetchBadDim236 = async (u, init) => { const body = JSON.parse(init.body); const ins = Array.isArray(body.input) ? body.input : [body.input]; return { ok: true, status: 200, json: async () => ({ data: ins.map((t, i) => ({ index: i, embedding: i === 0 ? [1, 0] : [1, 0, 0] })) }) }; };
+    const dimEmb236 = await emb236.embedTexts(base236.deps, ['a', 'b'], { fetchImpl: fetchBadDim236 });
+    if (dimEmb236.ok !== false || !/维度/.test(String(dimEmb236.error))) problems236.push('embedding 维度不一致没拒绝：' + JSON.stringify(dimEmb236));
+    // ⑧ reindex：首次覆盖两篇；二次全缓存不再请求；未启用跳过
+    emb236.resetEmbeddingMemoryCache();
+    const ri1 = await kb236.reindexEmbeddings(base236.deps, G236, { fetchImpl: fetchOk236 });
+    if (!ri1.ok || ri1.chunks < 2 || ri1.notes !== 2) problems236.push('reindexEmbeddings 统计不对：' + JSON.stringify(ri1));
+    const ri2 = await kb236.reindexEmbeddings(base236.deps, G236, { fetchImpl: fetchFail236 });
+    if (!ri2.ok || ri2.embedded !== 0 || ri2.cached !== ri2.chunks) problems236.push('reindexEmbeddings 二次命中缓存不对：' + JSON.stringify(ri2));
+    const riOff236 = await kb236.reindexEmbeddings(baseOff236.deps, G236);
+    if (riOff236.ok !== false || riOff236.skipped !== true) problems236.push('未启用时 reindex 应 skipped');
+    // ⑨ embeddingStatus 不含 apiKey
+    const st236 = kb236.embeddingStatus(base236.deps);
+    if (!st236.ready || st236.model !== 'm1' || /sk-test/.test(JSON.stringify(st236))) problems236.push('embeddingStatus 不对：' + JSON.stringify(st236));
+    try { rmSync(ws236, { recursive: true, force: true }); } catch { /* ignore */ }
+    if (problems236.length === 0) pass('knowledge-embedding', 'embedding 配置 5 键 + 调用/超时/维度/失败 + 缓存落盘与命中 + 语义召回 + 降级 lexical + reindex 统计');
+    else fail('knowledge-embedding', problems236.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('knowledge-embedding', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;

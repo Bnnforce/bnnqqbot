@@ -1,3 +1,12 @@
+### 4.6.0（2027-01-01）— P0 向量化知识库：embedding 语义检索 + 本地向量缓存 + 混合排序 + 自动降级
+
+- **配置**：`knowledge` 组新增 5 键 `embeddingEnabled / embeddingBaseUrl / embeddingApiKey / embeddingModel / embeddingTimeoutMs`（默认关闭；apiKey 只写不读、不回显，回显 `hasKey`；面板「知识记忆」组自动可调）。
+- **embedding 客户端**：新增 `lib/base/embedding.js`（纯 fetch，零依赖）：OpenAI 兼容 `POST {baseUrl}/embeddings`，批量 ≤32、AbortSignal 超时（5000–120000ms）、返回数量/维度校验；本地向量缓存 `content/knowledge/_embeddings.json`（按「模型 + 文本 sha1」复用，4000 条上限按最近使用裁剪，原子写，换模型自动失效）。
+- **混合检索**：`knowledge.js` 新增 `searchNotesHybrid`——BM25 归一 ×0.55 + dense 余弦 ×0.45（候选上限 300 chunk），embedding 未启用/接口失败/超时自动降级回 BM25 + 64 维哈希向量（结果带 `via: embedding|lexical`）；新增 `reindexEmbeddings` / `embeddingStatus`。
+- **调用方**：`/问`、`/知识 搜索`、`/知识库 搜索`、`search_kb`、`memory_search` 统一走异步混合检索（失败降级不报错）；`knowledge.reindex` RPC 改为构建 embedding 缓存（未启用返回说明），`knowledge.status` 增加 embedding 状态（不含 apiKey）。
+- **自检** 235 → 236（新增 `knowledge-embedding`：配置 5 键/就绪条件/调用/超时/维度/HTTP 失败/缓存命中与落盘不泄漏 key/语义召回/未启用与接口失败降级/reindex 统计）；`config-matrix` / `arch-stats` / `error-docs` 重生成。
+- **文档**：新增 `docs/方案-向量化知识库.md`；README 配置说明同步。
+
 ### 4.5.0（2027-01-01）— 面板重排 + 能力接入总览 + QQ 官方菜单 + 知识库读缓存
 
 - **能力接入总览**：新增 `lib/integrations/status.js` 与 RPC `integrations.status`——只读汇总宿主服务（llm / attachments / speechToText / textToSpeech / mcpManager）、插件配置（视觉理解 / 图像生成 / 平台接入）、外部扩展（MCP 服务器 / 插件市场索引）与内置能力（工具 / 指令）四类状态（ready / partial / off / missing，附修复入口）；面板设置域新增「能力接入」子页（子页 22 → 23）。
