@@ -1,3 +1,11 @@
+### 4.6.1（2027-01-01）— 修复成本台账从不入账 + 共享库表单窄屏挤压 + embedding 缓存压缩
+
+- **修复「模型与成本」恒为 0**：`lib/index.js` 的 `base.generateText` 调 `llm.callText` 时没传 `dataRoot`，`recordCall` 收到空串直接跳过 → `state/cost-ledger.json` 从未落盘，面板永远是 0 次调用。现传 `dataRoot: base.dataRoot`，后台生成（日记/群史/回忆录/生活模拟/小测等走 `generateText`）都会按天/模型/来源入账；新增 `cost-wiring` 断言（静态接线 + callText 失败路径落账行为验证）。
+- **修复共享库「添加一篇」手机布局**：原先 `.imqb-cfg-actions` 里塞了选择框 + 保存按钮 + 导入文件字段，窄屏下被 flex 拉成高块/竖排按钮/右侧截断。拆成标题、正文、动作行（选择框自适应 + 保存按钮不换行）、导入行（整行独占，文件控件全宽）；`.imqb-cfg-actions` 改居中对齐 + 可换行，窄屏选择框铺满、按钮平分；分组统计里 32 位群 id 截成前 8 位（悬停 title 保留完整）。
+- **面板共享库**：新增「重建向量索引」按钮（调 `knowledge.reindex`，未启用 embedding 时给出说明不报错）；统计卡新增「语义检索」状态行（未启用 / 已开启缺配置 / 已启用 + 模型 + 缓存条数）。
+- **embedding 缓存体积**：向量缓存上限 4000 → 1200 条，向量按 6 位小数存（避免 1536 维向量 JSON 过大、每次写入十几 MB）；方案文档同步。
+- 自检 236 → 237（新增 `cost-wiring`）；构建产物、架构数据同步。
+
 ### 4.6.0（2027-01-01）— P0 向量化知识库：embedding 语义检索 + 本地向量缓存 + 混合排序 + 自动降级
 
 - **配置**：`knowledge` 组新增 5 键 `embeddingEnabled / embeddingBaseUrl / embeddingApiKey / embeddingModel / embeddingTimeoutMs`（默认关闭；apiKey 只写不读、不回显，回显 `hasKey`；面板「知识记忆」组自动可调）。

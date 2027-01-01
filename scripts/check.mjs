@@ -12665,6 +12665,42 @@ const mjsFiles = all.filter((p) => p.endsWith('.mjs') && p.startsWith('lib/'));
   }
 }
 
+/* ── 237. 成本台账接线 + 共享库表单布局修复（4.6.1） ── */
+{
+  try {
+    const problems237 = [];
+    // ① generateText 调 callText 必须传 dataRoot（否则 recordCall 收到空串，成本面板永远 0）
+    const idx237 = readFileSync(join(ROOT, 'lib/index.js'), 'utf8');
+    const gtAt237 = idx237.indexOf('base.generateText = async');
+    const gtSeg237 = gtAt237 >= 0 ? idx237.slice(gtAt237, gtAt237 + 2400) : '';
+    if (!/dataRoot:\s*base\.dataRoot/.test(gtSeg237)) problems237.push('generateText 没把 dataRoot 传给 callText（成本台账不会被记录）');
+    // ② 行为验证：callText 失败路径也要落账（带 dataRoot）
+    const { callText: callText237 } = await import(join(ROOT, 'lib/base/llm.js'));
+    const cost237 = await import(join(ROOT, 'lib/base/cost.js'));
+    const dr237 = mkdtempSync(join(tmpdir(), 'bnn-cost-237-'));
+    cost237.resetCostCache();
+    const fakeLlm237 = { stream: async function* () { throw new Error('mock stream boom'); } };
+    const rr237 = await callText237({ llm: fakeLlm237, provider: 'p', model: 'm', user: 'hello', dataRoot: dr237, retries: 0 });
+    if (rr237.ok !== false) problems237.push('mock 失败调用应返回 ok:false');
+    const sum237 = cost237.costSummary(dr237, { days: 7 });
+    if (sum237.totals.calls < 1 || sum237.totals.errors < 1) problems237.push('失败调用没记进成本台账：' + JSON.stringify(sum237.totals));
+    if (!existsSync(join(dr237, 'state', 'cost-ledger.json'))) problems237.push('成本台账文件没落盘');
+    try { rmSync(dr237, { recursive: true, force: true }); } catch { /* ignore */ }
+    // ③ 共享库表单布局：选择框/按钮同行自适应 + 导入独占一行 + 文件控件全宽（修复 4.6.0 手机截图竖排挤压）
+    const cli237 = readFileSync(join(ROOT, 'lib/client.js'), 'utf8');
+    if (!/\.imqb-cfg-actions \{[^}]*align-items: center[^}]*flex-wrap: wrap/.test(cli237)) problems237.push('配置动作行没做居中对齐+可换行');
+    if (!/\.imqb-cfg-actions > \.imqb-diag-select \{[^}]*flex: 1 1 200px/.test(cli237)) problems237.push('动作行选择框没做自适应宽度');
+    if (!/\.imqb-fileInput \{[^}]*width: 100%/.test(cli237)) problems237.push('文件选择控件没做整行宽度');
+    if (!/imqb-cfg-actions imqb-kbActions/.test(cli237) || !/imqb-cfg-field imqb-kbImport/.test(cli237)) problems237.push('共享库添加表单结构没拆开（导入应独占一行）');
+    if (!/imqb-kbActions > \.imqb-diag-select \{[^}]*flex-basis: 100%/.test(cli237)) problems237.push('窄屏下选择框没铺满');
+    if (!/String\(g\.group\)\.length > 10/.test(cli237)) problems237.push('分组统计没缩短 32 位群 id');
+    if (problems237.length === 0) pass('cost-wiring', 'generateText 传 dataRoot + callText 失败落账 + 成本台账文件 + 共享库表单动作行/导入/窄屏/群 id 截断');
+    else fail('cost-wiring', problems237.slice(0, 3).join(' | '));
+  } catch (error) {
+    fail('cost-wiring', '抛错：' + (error instanceof Error ? error.message : String(error)).slice(0, 160));
+  }
+}
+
 /* ── 输出 ── */
 const failed = results.filter((r) => !r.ok);
 let prevAt = 0;

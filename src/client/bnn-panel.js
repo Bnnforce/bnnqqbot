@@ -1067,6 +1067,16 @@
 					await load();
 				} catch (e) { setErr("扫描失败：" + String((e && e.message) || e)); } finally { setBusy(""); }
 			};
+			const reindex = async () => {
+				setBusy("reindex");
+				setMsg("");
+				setErr("");
+				try {
+					const r = await rpcCall(BNN_ENDPOINT, BNN_METHODS.knowledgeReindex, { scope: "all" }, 120000);
+					setMsg("向量索引：" + String((r && r.note) || "完成"));
+					await load();
+				} catch (e) { setErr("重建向量索引失败：" + String((e && e.message) || e)); } finally { setBusy(""); }
+			};
 			const stats = data && data.stats ? data.stats : { total: 0, chars: 0, groups: [], bySource: {}, lastScanAt: "" };
 			const all = data && Array.isArray(data.items) ? data.items : [];
 			const kw = filter.trim().toLowerCase();
@@ -1078,28 +1088,32 @@
 					h("h4", { className: "imqb-pane-title" }, "共享知识库"),
 					h(ValuePulse, { className: "imqb-count", value: stats.total }, stats.total + " 篇 / " + stats.chars + " 字"),
 					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: busy === "scan", onClick: () => { void scan(false); } }, busy === "scan" ? "扫描中…" : "扫描资料"),
-					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: busy === "scan", onClick: () => { void scan(true); } }, "强制重扫")),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: busy === "scan", onClick: () => { void scan(true); } }, "强制重扫"),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", disabled: busy === "reindex", onClick: () => { void reindex(); } }, busy === "reindex" ? "构建中…" : "重建向量索引")),
 				h("p", { className: "imqb-note" }, "QQ 端与 DSH 面板共用的知识库：共享库（global）所有群可见，自动扫描 场景/事件库/人格/旧事实库/项目资料/图库索引；QQ 端用 /知识 添加/导入/搜索 或 /知识库 记本群；这里可以直接增删。"),
 				h("div", { className: "imqb-kv" },
-					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "分组"), h("span", { className: "imqb-kv-value" }, groupList.length ? groupList.map((g) => (g.shared ? "共享 " : g.group + " ") + g.count).join(" / ") : "空")),
+					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "分组"), h("span", { className: "imqb-kv-value" }, groupList.length ? groupList.map((g) => (g.shared ? "共享" : (String(g.group).length > 10 ? String(g.group).slice(0, 8) + "…" : String(g.group))) + " " + g.count).join(" / ") : "空")),
 					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "来源"), h("span", { className: "imqb-kv-value" }, bySource || "空")),
-					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "上次扫描"), h("span", { className: "imqb-kv-value" }, stats.lastScanAt ? fmtRelativeTime(stats.lastScanAt) : "从未"))),
+					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "上次扫描"), h("span", { className: "imqb-kv-value" }, stats.lastScanAt ? fmtRelativeTime(stats.lastScanAt) : "从未")),
+					h("div", { className: "imqb-kv-row" }, h("span", { className: "imqb-kv-key" }, "语义检索"), h("span", { className: "imqb-kv-value" }, (data && data.embedding) ? (data.embedding.enabled ? (data.embedding.ready ? "已启用（模型 " + (data.embedding.model || "-") + "，缓存 " + (data.embedding.cached || 0) + " 条）" : "已开启但缺 baseUrl / 模型") : "未启用（BM25 + 哈希向量；在 设置›知识记忆 配置 embedding 开启）") : "—"))),
 				msg ? h("p", { className: "imqb-note" }, msg) : null,
 				err ? h("p", { className: "imqb-note imqb-note--error" }, err) : null,
 				h("div", { className: "imqb-stack" },
 					h("h4", { className: "imqb-pane-title" }, "添加一篇"),
 					h("div", { className: "imqb-cfg-field" },
-						h("input", { className: "imqb-cfg-input", type: "text", placeholder: "标题（如 报销流程 / 办公资料）", value: title, onChange: (e) => setTitle(e.target.value) })),
+						h("span", { className: "imqb-cfg-label" }, "标题"),
+						h("input", { className: "imqb-cfg-input", type: "text", placeholder: "如 报销流程 / 办公资料", value: title, onChange: (e) => setTitle(e.target.value) })),
 					h("div", { className: "imqb-cfg-field" },
-						h("textarea", { className: "imqb-cfg-input", rows: 4, placeholder: "正文（Markdown；QQ 端 /知识 搜索 与模型 memory_search 都能检索到）", value: text, onChange: (e) => setText(e.target.value) })),
-					h("div", { className: "imqb-cfg-actions" },
+						h("span", { className: "imqb-cfg-label" }, "正文"),
+						h("textarea", { className: "imqb-cfg-input", rows: 4, placeholder: "Markdown；QQ 端 /知识 搜索 与模型 memory_search 都能检索到", value: text, onChange: (e) => setText(e.target.value) })),
+					h("div", { className: "imqb-cfg-actions imqb-kbActions" },
 						h("select", { className: "imqb-diag-select", value: scope, onChange: (e) => setScope(e.target.value) },
 							h("option", { value: "global" }, "共享库（所有群可见）"),
 							groupList.filter((g) => !g.shared).map((g) => h("option", { key: g.group, value: g.group }, "群 " + g.group))),
-						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "add", onClick: () => { void add(); } }, busy === "add" ? "保存中…" : "保存"),
-						h("label", { className: "imqb-cfg-field", style: { margin: 0 } },
-							h("span", { className: "imqb-cfg-label" }, "或导入文件（txt/md/csv/json/html/docx/xlsx/pdf，≤20MB）"),
-							h("input", { className: "imqb-cfg-input", type: "file", accept: ".txt,.md,.markdown,.csv,.json,.html,.htm,.docx,.xlsx,.pdf", disabled: importing, onChange: (e) => { void importFile(e); } })))),
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "primary", size: "sm", disabled: busy === "add", onClick: () => { void add(); } }, busy === "add" ? "保存中…" : "保存")),
+					h("div", { className: "imqb-cfg-field imqb-kbImport" },
+						h("span", { className: "imqb-cfg-label" }, "或导入文件（txt / md / csv / json / html / docx / xlsx / pdf，≤20MB）"),
+						h("input", { className: "imqb-cfg-input imqb-fileInput", type: "file", accept: ".txt,.md,.markdown,.csv,.json,.html,.htm,.docx,.xlsx,.pdf", disabled: importing, onChange: (e) => { void importFile(e); } }))),
 				h("div", { className: "imqb-stack" },
 					h("h4", { className: "imqb-pane-title" }, "已有条目（" + items.length + "）"),
 					h("input", { className: "imqb-diag-filter", type: "search", placeholder: "筛选：标题 / 来源 / 群 id", value: filter, onChange: (e) => setFilter(e.target.value) }),

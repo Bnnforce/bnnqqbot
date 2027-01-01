@@ -28,10 +28,21 @@
    统一节奏：字段 14px 上下、标题与控件 8px 间距、帮助文案再 2px 内缩。
    控件一律右侧对齐且不参与拉伸，避免长短不一的控件把标题挤歪。 */
 .imqb-cfg-actions {
-				display: flex;
-				gap: 8px;
-				margin-top: 8px;
-			}
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; min-width: 0;
+}
+/* 表单动作行：选择框自适应占满，按钮不换行不拉伸；附录字段（如导入文件）整行独占 */
+.imqb-cfg-actions > .imqb-diag-select { flex: 1 1 200px; min-width: 0; max-width: 100%; height: auto; align-self: center; }
+.imqb-cfg-actions > button, .imqb-cfg-actions > .bnn-uiBtn { flex: none; white-space: nowrap; }
+.imqb-cfg-actions > .imqb-cfg-field { flex: 1 1 100%; padding: 0; margin: 0; }
+.imqb-cfg-actions > .imqb-cfg-field + .imqb-cfg-field { border-top: 0; }
+/* 文件选择控件：整行宽，不因 flex 挤压成竖排按钮 */
+.imqb-fileInput { box-sizing: border-box; width: 100%; max-width: 100%; padding: 8px 10px; line-height: 1.4; }
+@media (max-width: 480px) {
+  .imqb-kbActions > .imqb-diag-select { flex-basis: 100%; }
+  .imqb-kbActions > button, .imqb-kbActions > .bnn-uiBtn { flex: 1 1 auto; }
+  .imqb-kbImport .imqb-cfg-label { font-size: 12px; line-height: 1.5; }
+}
 			.imqb-cfg-field { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; }
 .imqb-cfg-field + .imqb-cfg-field { border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .imqb-cfg-head { display: flex; align-items: center; gap: 10px; min-height: 30px; min-width: 0; }
